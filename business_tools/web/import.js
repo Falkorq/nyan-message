@@ -49,7 +49,7 @@
     const accounts=state.overview?.accounts || [];
     account.replaceChildren(...accounts.map(a=>{const o=node('option',a.name);o.value=a.id;return o;}));
     const selected=$('account').value;if(selected)account.value=selected;
-    if(!accounts.length){message('Сначала дождитесь загрузки статистики и списка аккаунтов.');$('import-upload').disabled=true;return;}
+    if(!accounts.length){message('Сначала дождитесь загрузки данных подключения.');$('import-upload').disabled=true;return;}
     if(!busy)await poll();
   };
   file.onchange=()=>{message('');$('import-upload').disabled=busy || !file.files.length;};
@@ -58,7 +58,7 @@
     if(!selected || busy)return;
     if(!/\.json$/i.test(selected.name)){message('Выберите result.json из экспорта одного чата.');return;}
     if(selected.size>128*1024*1024){message('Максимальный размер файла — 128 МБ. Экспортируйте один чат без медиа.');return;}
-    if(!account.value){message('Выберите свой аккаунт.');return;}
+    if(!account.value){message('Для импорта нужно подключение к боту.');return;}
     busy=true;message('');$('import-upload').disabled=true;progress.textContent='Загружаем файл…';
     const xhr=new XMLHttpRequest();xhr.open('POST',`/api/import/preview?account=${encodeURIComponent(account.value)}`);
     xhr.setRequestHeader('Authorization',`tma ${tg?.initData || ''}`);xhr.timeout=180000;

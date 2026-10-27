@@ -34,7 +34,7 @@ class BusinessPipelineTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(h.ctx['load_message'](('c',200,1)))
 
     async def test_edit_before_original_and_same_second_cannot_overwrite(self):
-        h=self.h;raw=h.message(1,'правка',int(time.time())-100)
+        h=self.h;raw=h.message(1,'правка',int(time.time()))
         raw['edited_business_message']['date']=raw['edited_business_message']['edit_date']
         await h.feed(raw)
         original=h.message(2,'старое');original['business_message']['date']=raw['edited_business_message']['date']
@@ -43,19 +43,16 @@ class BusinessPipelineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(h.cipher.open_payload(dict(old=stored))['old']['text'],'правка')
         self.assertEqual(h.repo.stat(1,100,200)[0]['total_messages'],1)
 
-    async def test_deletion_before_late_original_stays_deleted(self):
+    async def test_deletion_without_original_is_noop(self):
         h=self.h
-        await h.feed(h.delete(1));await h.feed(h.message(2))
-        self.assertIsNone(h.ctx['load_message'](('c',200,1)))
+        await h.feed(h.delete(1))
+        self.assertEqual(h.db.execute('SELECT COUNT(*) FROM message_versions').fetchone()[0],0)
+        self.assertEqual(h.db.execute('SELECT COUNT(*) FROM archive_versions').fetchone()[0],0)
+        await h.feed(h.message(2))
+        self.assertIsNotNone(h.ctx['load_message'](('c',200,1)))
         self.assertEqual(h.repo.stat(1,100,200)[0]['total_messages'],1)
-        self.assertEqual(h.repo.analytics(1,100,200)['metrics']['p_deleted'],1)
+        self.assertEqual(h.repo.analytics(1,100,200)['metrics']['p_deleted'],0)
         self.assertEqual(h.db.execute('SELECT COUNT(*) FROM outbox').fetchone()[0],0)
-        await h.feed(h.delete(3,mid=2))
-        h.db.execute('DELETE FROM message_versions WHERE message_id=2');h.db.commit()
-        await h.feed(h.message(4,mid=2))
-        self.assertIsNone(h.ctx['load_message'](('c',200,2)))
-        self.assertEqual(h.repo.stat(1,100,200)[0]['total_messages'],2)
-        self.assertEqual(h.repo.analytics(1,100,200)['metrics']['p_deleted'],2)
 
     async def test_filtered_own_notifications_still_count_events(self):
         h=self.h

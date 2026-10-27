@@ -13,13 +13,12 @@ from telebot import types
 from telebot.asyncio_helper import ApiTelegramException
 
 from profile_monitor.style import icon, styled_button, truncate_html, TEXT_EMOJI_IDS
-from .service import format_until, duration_text, STAT_VIEWS
+from .service import duration_text, STAT_VIEWS
 from .analytics import PERIODS
 
 
 log = logging.getLogger(__name__)
 PAGE_SIZE = 6
-MUTELIST_LIMIT = 40
 MOSCOW = timezone(timedelta(hours=3))
 SECTIONS = {'overview':'Обзор', 'replies':'Ответы', 'activity':'Активность',
             'events':'Удаления и правки', 'media':'Медиа', 'words':'Слова',
@@ -94,36 +93,25 @@ class BusinessToolsUI:
         self.service = service
         self.repo = repository
         self.routes = routes
+        self.memberships = None
         self.placeholder = Path(placeholder_path)
 
     def register(self):
         bot = self.bot
         guard = guarded_callback(bot)
 
-        @bot.message_handler(commands=["mute", "unmute", "mutelist", "chatstats"])
+        @bot.message_handler(commands=["chatstats", "wrapped"])
         async def commands(msg):
             if not self.authorized_message(msg):
                 return
             await self.handle_command(msg)
 
-        @bot.callback_query_handler(func=lambda c: c.data and c.data.startswith("bt:mutes:"))
+        @bot.callback_query_handler(func=lambda c: c.data and c.data.startswith(("bt:mutes:","bt:unmute:")))
         @guard
-        async def mutes_callback(call):
+        async def retired_rules(call):
             if not await self.authorized_callback(call): return
-            await self.render_mutes(call.message.chat.id, call.message.message_id, int(call.data.split(":")[2]))
-
-        @bot.callback_query_handler(func=lambda c: c.data and c.data.startswith("bt:unmute:"))
-        @guard
-        async def unmute_callback(call):
-            if not await self.authorized_callback(call): return
-            parts = call.data.split(":")
-            if len(parts) != 5:
-                raise ValueError("bad callback data")
-            _, _, account_id, chat_id, page = parts
-            self.repo.unmute(self.owner(call.from_user.id), int(account_id), int(chat_id))
-            await self.render_mutes(call.message.chat.id, call.message.message_id, int(page))
             call._answered = True
-            await bot.answer_callback_query(call.id, "✅ Мут снят")
+            await bot.answer_callback_query(call.id, "Этот раздел больше не используется. Настройки доставки: /notifications", show_alert=True)
 
         @bot.callback_query_handler(func=lambda c: c.data and c.data.startswith("bt:stats:"))
         @guard
@@ -292,73 +280,53 @@ class BusinessToolsUI:
 
     async def handle_command(self, msg):
         owner_id = self.owner(msg.from_user.id)
+        if self.memberships is not None and not self.memberships.pro(owner_id):
+            from basic_stats import basic_statistics
+            data = basic_statistics(self.repo, owner_id)
+            return await self.bot.send_message(msg.chat.id,
+                f"Free · последние 7 дней\n\nСообщений: {data['messages']}\nПравок: {data['edits']}\nУдалений: {data['deleted']}\n\n"
+                'Рейтинги, подробная статистика, карточки и импорт доступны в Pro: /subscription.')
         command, *tail = (msg.text or "").split(maxsplit=1)
         command = command.split("@")[0]
         args = tail[0].split() if tail else []
+        if command == '/wrapped':
+            if not os.getenv('WEBAPP_URL'):
+                await self.bot.send_message(msg.chat.id, 'Карточки станут доступны после подключения веб-приложения статистики.')
+                return
+            from .webapp import validate_url
+            url = validate_url(os.environ['WEBAPP_URL']).rstrip('/')+'/#cards'
+            markup = types.InlineKeyboardMarkup()
+            markup.add(types.InlineKeyboardButton('Создать карточку',web_app=types.WebAppInfo(url)))
+            await self.bot.send_message(msg.chat.id,
+                'Топ собеседников или общие итоги в картинке. Выберите период, проверьте предпросмотр и нажмите «Отправить в бота».',reply_markup=markup)
+            return
         try:
-            if command == "/mute":
-                if not args:
-                    text = f"{icon('question')} Использование: <code>/mute @username 1h</code>"
-                else:
-                    row, until = self.service.mute_target(owner_id, args[0], args[1] if len(args) > 1 else None)
-                    text = f"{icon('disabled')} {escape(self.service.chat_name(row))} в муте {format_until(until)}"
-            elif command == "/unmute":
-                if not args:
-                    text = f"{icon('question')} Использование: <code>/unmute @username</code>"
-                else:
-                    row, removed = self.service.unmute_target(owner_id, args[0])
-                    text = (f"{icon('success')} Мут снят с {escape(self.service.chat_name(row))}" if removed
-                            else f"{icon('warning')} Пользователь не найден или не находится в муте")
-            elif command == "/mutelist":
-                text = self.mutes_text(owner_id)
+            if not args:
+                view = self.service.overview(owner_id,sort='messages')
+                text = view['text'] + '\n\n' + '\n'.join(
+                    f"{escape(self.service.chat_name(r))} · {r['total_messages']}" for r in view['rows'])
+                text += '\n\nПодробно: <code>/chatstats @username</code> или «Статистика» в /menu'
             else:
-                if not args:
-                    view = self.service.overview(owner_id,sort='messages')
-                    text = view['text'] + '\n\n' + '\n'.join(
-                        f"{escape(self.service.chat_name(r))} · {r['total_messages']}" for r in view['rows'])
-                    text += '\n\nПодробно: <code>/chatstats @username</code> или «Статистика» в /menu'
+                if len(args) > 1 and not args[1].isdigit():
+                    raise ValueError("После имени чата укажите числовой ID аккаунта")
+                account_id = int(args[1]) if len(args) > 1 else None
+                matches = self.repo.matching_chats(owner_id, args[0], account_id)
+                if len(matches) == 1:
+                    row = matches[0]
+                    text = self.service.stats_text(owner_id, row["account_id"], row["chat_id"])
+                elif matches:
+                    choices = "\n".join(
+                        f"• {escape(self.account_name(row['account_id']))}: "
+                        f"<code>/chatstats {escape(args[0])} {row['account_id']}</code>"
+                        for row in matches
+                    )
+                    text = f"{icon('info')} Этот чат есть у нескольких аккаунтов:\n{choices}"
                 else:
-                    if len(args) > 1 and not args[1].isdigit():
-                        raise ValueError("После имени чата укажите числовой ID аккаунта")
-                    account_id = int(args[1]) if len(args) > 1 else None
-                    matches = self.repo.matching_chats(owner_id, args[0], account_id)
-                    if len(matches) == 1:
-                        row = matches[0]
-                        text = self.service.stats_text(owner_id, row["account_id"], row["chat_id"])
-                    elif matches:
-                        choices = "\n".join(
-                            f"• {escape(self.account_name(row['account_id']))}: "
-                            f"<code>/chatstats {escape(args[0])} {row['account_id']}</code>"
-                            for row in matches
-                        )
-                        text = f"{icon('info')} Этот чат есть у нескольких аккаунтов:\n{choices}"
-                    else:
-                        text = f"{icon('warning')} Чат не найден"
+                    text = f"{icon('warning')} Чат не найден"
         except (ValueError, LookupError) as exc:
             text = f"{icon('warning')} {escape(str(exc))}"
         await self.bot.send_message(msg.chat.id, text, parse_mode="HTML")
 
-    async def render_mutes(self, chat_id, message_id, page):
-        rows = self.repo.active_mutes(self.owner(chat_id))
-        total = len(rows); page = max(0, min(page, max(0, (total - 1) // PAGE_SIZE)))
-        shown = rows[page * PAGE_SIZE:(page + 1) * PAGE_SIZE]
-        lines = [f"{icon('disabled')} <b>Автоудаление (приостановлено)</b>", ""]
-        buttons = []
-        for row in shown:
-            name = self.service.chat_name(row)
-            lines.append(f"{escape(name)} — {format_until(row['until_at'])}")
-            if row["last_error"]:
-                lines.append(f"{icon('warning')} Ошибка удаления: {escape(row['last_error'])}")
-            buttons.append([button("Отключить автоудаление · " + name[:24],
-                                   f"bt:unmute:{row['account_id']}:{row['chat_id']}:{page}")])
-        if not shown:
-            lines.append(f"{icon('disabled')} Список мутов пуст")
-        nav = []
-        if page: nav.append(button("◀", f"bt:mutes:{page-1}"))
-        if (page + 1) * PAGE_SIZE < total: nav.append(button("▶", f"bt:mutes:{page+1}"))
-        if nav: buttons.append(nav)
-        buttons.append([button("◀ Назад", "ny:menu")])
-        await self.edit(chat_id, message_id, "\n".join(lines), keyboard(*buttons))
 
     async def render_stats(self, chat_id, message_id, page, sort="recent", state=None):
         state = state or self.state(chat_id,message_id)
@@ -453,16 +421,6 @@ class BusinessToolsUI:
         label = self.service.account_labels.get(account_id, str(account_id))
         return f"{label} · {str(account_id)[-4:]}"
 
-    def mutes_text(self, owner_id):
-        rows = self.repo.active_mutes(owner_id)
-        if not rows:
-            return f"{icon('info')} Список мутов пуст"
-        hidden = len(rows) - MUTELIST_LIMIT
-        lines = [f"{escape(self.service.chat_name(row))} — {format_until(row['until_at'])}"
-                 for row in rows[:MUTELIST_LIMIT]]
-        if hidden > 0:
-            lines.append(f"… и ещё {hidden} (полный список — «Автоудаление (приостановлено)» в /menu)")
-        return f"{icon('disabled')} <b>Автоудаление (приостановлено)</b>\n\n" + "\n".join(lines)
 
     async def edit(self, chat_id, message_id, text, markup):
         with open(self.placeholder, "rb") as image:
@@ -478,6 +436,10 @@ class BusinessToolsUI:
 
     async def authorized_callback(self, call):
         if call.from_user.id in self.routes and call.message.chat.id == call.from_user.id:
+            if self.memberships is not None and not self.memberships.pro(self.owner(call.from_user.id)):
+                call._answered = True
+                await self.bot.answer_callback_query(call.id, 'Расширенная статистика доступна в Pro: /subscription', show_alert=True)
+                return False
             return True
         call._answered = True
         try:

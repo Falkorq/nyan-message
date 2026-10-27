@@ -14,6 +14,8 @@ from encrypted_backup import restore_backup
 from erasure_guard import ErasureGuard
 from message_crypto import MessageCipher
 from offsite_backup import prepare_bundle, join_bundle, send_bundle, deliver_once, backup_loop
+from aiohttp import ClientOSError
+from telebot.asyncio_helper import RequestTimeout, ApiTelegramException
 
 
 class OffsiteBackupTests(unittest.TestCase):
@@ -63,6 +65,42 @@ class OffsiteBackupTests(unittest.TestCase):
 
 
 class DeliveryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_transient_network_errors_retry_with_fresh_streams(self):
+        for error in (TimeoutError(),ClientOSError(104,'synthetic reset'),RequestTimeout('synthetic timeout')):
+            with self.subTest(error=type(error).__name__),tempfile.TemporaryDirectory() as folder:
+                part=Path(folder)/'part';part.write_bytes(b'encrypted')
+                manifest=Path(folder)/'manifest';manifest.write_bytes(b'{}')
+                reads=[]
+                async def send(recipient,document,**kwargs):
+                    reads.append(document.read())
+                    if len(reads)==1:raise error
+                with patch('offsite_backup.asyncio.sleep',new_callable=AsyncMock) as sleep:
+                    await send_bundle(SimpleNamespace(send_document=send),123,[part],manifest)
+                self.assertEqual(reads,[b'encrypted',b'encrypted',b'{}'])
+                sleep.assert_any_await(3)
+
+    async def test_network_retries_stop_after_five_attempts(self):
+        with tempfile.TemporaryDirectory() as folder:
+            part=Path(folder)/'part';part.write_bytes(b'encrypted')
+            manifest=Path(folder)/'manifest';manifest.write_bytes(b'{}')
+            bot=SimpleNamespace(send_document=AsyncMock(side_effect=TimeoutError()))
+            with patch('offsite_backup.asyncio.sleep',new_callable=AsyncMock) as sleep:
+                with self.assertRaises(TimeoutError):await send_bundle(bot,123,[part],manifest)
+            self.assertEqual(bot.send_document.await_count,5)
+            self.assertEqual([call.args[0] for call in sleep.await_args_list],[3,4,5,5])
+            self.assertTrue(all(call.args[1].closed for call in bot.send_document.await_args_list))
+
+    async def test_permanent_errors_and_cancellation_do_not_retry(self):
+        errors=(PermissionError('synthetic permission'),ApiTelegramException('sendDocument',None,{'error_code':403,'description':'synthetic forbidden'}),asyncio.CancelledError())
+        for error in errors:
+            with self.subTest(error=type(error).__name__),tempfile.TemporaryDirectory() as folder:
+                part=Path(folder)/'part';part.write_bytes(b'encrypted')
+                manifest=Path(folder)/'manifest';manifest.write_bytes(b'{}')
+                bot=SimpleNamespace(send_document=AsyncMock(side_effect=error))
+                with patch('offsite_backup.asyncio.sleep',new_callable=AsyncMock) as sleep:
+                    with self.assertRaises(type(error)):await send_bundle(bot,123,[part],manifest)
+                bot.send_document.assert_awaited_once();sleep.assert_not_awaited()
+
     async def test_success_schedule_survives_restart_and_failure_is_not_success(self):
         with tempfile.TemporaryDirectory() as folder:
             db_path = Path(folder)/'db.sqlite3'

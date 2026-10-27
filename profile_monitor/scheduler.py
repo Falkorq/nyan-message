@@ -40,11 +40,11 @@ class ProfileScheduler:
             try:
                 await self.service.check_row(row)
             except FloodWaitError as exc:
-                self.repo.set_error(row["owner_id"], row["user_id"], f"FloodWait {exc.seconds}s")
+                self.repo.set_error(row["owner_id"], row["user_id"], exc)
                 if pause_between:
                     # Один FloodWait — сигнал о лимите на весь аккаунт: прерываем цикл целиком.
                     await asyncio.sleep(0)
-                    return
+                return
             except asyncio.CancelledError:
                 raise
             except ValueError as exc:

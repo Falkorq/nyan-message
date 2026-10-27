@@ -10,6 +10,8 @@ import sqlite3
 import tempfile
 import time
 import zipfile
+from aiohttp import ClientError, ClientResponseError, ClientSSLError
+from telebot.asyncio_helper import RequestTimeout
 
 from business_tools.backup import backup_database
 from erasure_guard import ErasureGuard
@@ -99,10 +101,17 @@ async def send_bundle(bot, recipient, parts, manifest):
                                 'Сохраните все части и manifest.json.')
                 break
             except Exception as exc:
-                if getattr(exc, 'error_code', None) != 429 or attempt == 4:
+                if attempt == 4:
                     raise
-                await asyncio.sleep(max(1, int((exc.result_json or {}).get(
-                    'parameters', {}).get('retry_after', 1))))
+                if getattr(exc, 'error_code', None) == 429:
+                    delay=max(1,int((exc.result_json or {}).get('parameters',{}).get('retry_after',1)))
+                elif (isinstance(exc,(TimeoutError,ClientError,RequestTimeout,OSError))
+                      and not isinstance(exc,(FileNotFoundError,PermissionError,IsADirectoryError,ClientSSLError))
+                      and not (isinstance(exc,ClientResponseError) and exc.status<500)):
+                    delay=min(3+attempt,5)
+                else:
+                    raise
+                await asyncio.sleep(delay)
         await asyncio.sleep(1)
 
 

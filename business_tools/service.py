@@ -19,7 +19,20 @@ MEDIA_NAMES = {
     "photo": "Фото", "video": "Видео", "voice": "Голосовые", "video_note": "Видеосообщения",
     "document": "Файлы", "audio": "Аудио", "sticker": "Стикеры", "animation": "GIF",
     "location": "Геопозиции", "venue": "Места", "poll": "Опросы", "contact": "Контакты",
+    "gift": "Подарки", "unique_gift": "Коллекционные подарки",
+    "pinned_message": "Закрепления сообщений", "rich_message": "Сообщения с оформлением",
+    "paid_media": "Платные медиа", "checklist": "Списки задач", "live_photo": "Живые фото",
+    "story": "Истории", "game": "Игры", "dice": "Игральные эмодзи",
+    "invoice": "Счета", "successful_payment": "Оплаты", "giveaway": "Розыгрыши",
+    "giveaway_winners": "Победители розыгрышей", "giveaway_completed": "Итоги розыгрышей",
+    "web_app_data": "Данные мини-приложений", "passport_data": "Данные Telegram Passport",
+    "connected_website": "Подключения сайтов", "text": "Текстовые сообщения",
 }
+
+
+def media_name(kind):
+    from telebot.util import content_type_service
+    return MEDIA_NAMES.get(kind, 'Служебные события' if kind in content_type_service else 'Другие сообщения')
 MEDIA_ICONS = {
     "photo": "photos", "video": "video", "voice": "voice",
     "video_note": "video_note", "document": "document", "audio": "audio",
@@ -176,7 +189,7 @@ class BusinessToolsService:
         try:
             await self._delete_command(msg.business_connection_id, msg.chat.id, msg.message_id)
         except Exception as exc:
-            log.warning("Команда %s выполнена, но сообщение %s не удалено: %s", command, msg.message_id, exc)
+            log.warning("Команда %s выполнена, но сообщение %s не удалено: %s", command, msg.message_id, type(exc).__name__)
             response += (f"\n{icon('warning')} Команда выполнена, но Telegram не разрешил "
                          "удалить её из чата. Проверьте права Business-бота и доступ к этому чату.")
         self.enqueue(owner_id, response)
@@ -312,12 +325,12 @@ class BusinessToolsService:
                             if key.startswith('p_media_'):
                                 kind=key[len('p_media_'):];counts[kind]=m['o_media_'+kind]+m[key]
                     items=[(k,n) for k,n in sorted(counts.items()) if n]
-                    lines += [f'{escape(MEDIA_NAMES.get(k,k))}: {n}' for k,n in items[max(0,page)*5:(max(0,page)+1)*5]] or ['Пока нет медиа']
+                    lines += [f'{escape(media_name(k))}: {n}' for k,n in items[max(0,page)*5:(max(0,page)+1)*5]] or ['Пока нет медиа']
                     lines.append('Оба автора · '+('накопленные итоги' if period=='all' else 'доступная история'))
                 else:
                     lines.append(names[side])
                     items=[(k[len(f'{side}_media_'):],n) for k,n in m.items() if k.startswith(f'{side}_media_') and n]
-                    lines += [f'{escape(MEDIA_NAMES.get(k,k))}: {n}' for k,n in sorted(items)[max(0,page)*5:(max(0,page)+1)*5]] or ['Пока нет медиа']
+                    lines += [f'{escape(media_name(k))}: {n}' for k,n in sorted(items)[max(0,page)*5:(max(0,page)+1)*5]] or ['Пока нет медиа']
             else:
                 for side_key in selected:
                     lines += ['', '<b>'+names[side_key]+'</b>']

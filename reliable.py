@@ -8,7 +8,7 @@ import time
 
 log = logging.getLogger(__name__)
 ALLOWED_UPDATES = ['message', 'callback_query', 'business_connection', 'business_message',
-                   'edited_business_message', 'deleted_business_messages']
+                   'edited_business_message', 'deleted_business_messages', 'pre_checkout_query']
 
 
 class AtomicConnection(sqlite3.Connection):
@@ -54,9 +54,10 @@ class InboxFull(RuntimeError):
 
 
 class DurableInbox:
-    def __init__(self, db, cipher, max_rows=10000, max_bytes=64*1024*1024):
+    def __init__(self, db, cipher, max_rows=10000, max_bytes=64*1024*1024, max_attempts=20):
         self.db, self.cipher = db, cipher
         self.max_rows, self.max_bytes = max_rows, max_bytes
+        self.max_attempts = max_attempts
         self.last_poll = 0
         db.executescript('''
           CREATE TABLE IF NOT EXISTS incoming_updates(
@@ -72,8 +73,10 @@ class DurableInbox:
           CREATE TABLE IF NOT EXISTS delivery_cooldowns(recipient_id INTEGER PRIMARY KEY,until_at REAL NOT NULL);
         ''')
         columns={row[1] for row in db.execute('PRAGMA table_info(incoming_updates)')}
-        for column, definition in [('lane',"TEXT NOT NULL DEFAULT 'global'"),('retry_at','REAL NOT NULL DEFAULT 0')]:
+        for column, definition in [('lane',"TEXT NOT NULL DEFAULT 'global'"),('retry_at','REAL NOT NULL DEFAULT 0'),('quarantined_at','INTEGER')]:
             if column not in columns: db.execute(f'ALTER TABLE incoming_updates ADD COLUMN {column} {definition}')
+        db.execute('CREATE INDEX IF NOT EXISTS incoming_lane_pending ON incoming_updates(lane,done_at,quarantined_at,update_id)')
+        db.execute('CREATE INDEX IF NOT EXISTS incoming_retry ON incoming_updates(done_at,quarantined_at,retry_at)')
         db.commit()
 
     @property
@@ -90,21 +93,43 @@ class DurableInbox:
                 uid = raw['update_id']
                 if self.db.execute('SELECT 1 FROM incoming_updates WHERE update_id=?', (uid,)).fetchone():
                     continue
-                normalized=normalize(raw)
+                try:
+                    normalized=normalize(raw)
+                except Exception as exc:
+                    # Preserve the original update encrypted, without blocking the batch.
+                    event=next((raw[k] for k in ('business_message','edited_business_message','deleted_business_messages','business_connection') if isinstance(raw.get(k),dict)),{})
+                    connection=event.get('business_connection_id') or (event.get('id') if 'business_connection' in raw else None)
+                    account=None
+                    if connection and self.db.execute("SELECT 1 FROM sqlite_master WHERE name='connections'").fetchone():
+                        known=self.db.execute('SELECT account_id FROM connections WHERE connection_id=?',(connection,)).fetchone()
+                        account=known[0] if known else None
+                    sealed=json.dumps(self.cipher.seal(json.dumps({'kind':'raw_retry','raw':raw,'connection_id':connection,'account_id':account},ensure_ascii=False),'incoming'))
+                    self.db.execute('INSERT INTO incoming_updates(update_id,payload,received_at,lane,quarantined_at,last_error) VALUES(?,?,?,?,?,?)',
+                                    (uid,sealed,int(time.time()),'quarantine',int(time.time()),type(exc).__name__))
+                    log.error('Incoming update %s quarantined during normalization (%s)',uid,type(exc).__name__)
+                    continue
                 body = json.dumps(normalized, ensure_ascii=False)
                 connection=normalized.get('connection_id') or raw.get('business_connection',{}).get('id')
                 lane='business:'+connection if connection else 'control'
                 sealed = json.dumps(self.cipher.seal(body, 'incoming'), ensure_ascii=False)
                 self.db.execute('INSERT INTO incoming_updates(update_id,payload,received_at,lane) VALUES(?,?,?,?)',
                                 (uid, sealed, int(time.time()),lane))
-            size = self.db.execute('SELECT COUNT(*),COALESCE(SUM(length(payload)),0) FROM incoming_updates WHERE done_at IS NULL').fetchone()
+            size = self.db.execute('SELECT COALESCE(SUM(quarantined_at IS NULL),0),COALESCE(SUM(length(payload)),0) FROM incoming_updates WHERE done_at IS NULL').fetchone()
             if size[0] > self.max_rows or size[1] > self.max_bytes:
                 raise InboxFull('incoming_capacity')
             self.db.execute('INSERT OR REPLACE INTO polling_checkpoint VALUES(1,?)',
                             (max(u['update_id'] for u in updates)+1,))
 
     def next(self):
-        return self.db.execute('SELECT i.* FROM incoming_updates i WHERE i.done_at IS NULL AND i.retry_at<=? AND NOT EXISTS(SELECT 1 FROM incoming_updates p WHERE p.done_at IS NULL AND p.lane=i.lane AND p.update_id<i.update_id) ORDER BY i.update_id LIMIT 1',(time.time(),)).fetchone()
+        return self.db.execute('SELECT i.* FROM incoming_updates i WHERE i.done_at IS NULL AND i.quarantined_at IS NULL AND i.retry_at<=? AND NOT EXISTS(SELECT 1 FROM incoming_updates p WHERE p.done_at IS NULL AND p.quarantined_at IS NULL AND p.lane=i.lane AND p.update_id<i.update_id) ORDER BY i.update_id LIMIT 1',(time.time(),)).fetchone()
+
+    def retry(self, uid):
+        row=self.db.execute('SELECT * FROM incoming_updates WHERE update_id=? AND quarantined_at IS NOT NULL AND payload IS NOT NULL',(uid,)).fetchone()
+        if row is None:
+            raise ValueError('No quarantined update with this ID')
+        self.payload(row)  # Authenticate before making it eligible again.
+        self.db.execute('UPDATE incoming_updates SET quarantined_at=NULL,attempts=0,retry_at=0,last_error=NULL WHERE update_id=?',(uid,))
+        self.db.commit()
 
     def payload(self, row):
         # Business text remains field-encrypted inside this envelope.
@@ -141,16 +166,19 @@ class DurableInbox:
         self.db.commit()
 
     def health(self):
-        row = self.db.execute('SELECT COUNT(*),MIN(received_at),COALESCE(MAX(attempts),0) FROM incoming_updates WHERE done_at IS NULL').fetchone()
+        row = self.db.execute('SELECT COUNT(*),MIN(received_at),COALESCE(MAX(attempts),0) FROM incoming_updates WHERE done_at IS NULL AND quarantined_at IS NULL').fetchone()
         return dict(pending=row[0], oldest_seconds=max(0,int(time.time())-row[1]) if row[1] else 0,
-                    attempts=row[2], poll_age=max(0,int(time.time())-self.last_poll) if self.last_poll else None)
+                    attempts=row[2], quarantined=self.db.execute('SELECT COUNT(*) FROM incoming_updates WHERE quarantined_at IS NOT NULL').fetchone()[0],
+                    poll_age=max(0,int(time.time())-self.last_poll) if self.last_poll else None)
 
-    async def poll(self, get_updates, normalize):
+    async def poll(self, get_updates, normalize, priority=None):
         while True:
             try:
                 batch = await get_updates(offset=self.offset, limit=100, timeout=25,
                                           allowed_updates=ALLOWED_UPDATES, request_timeout=35)
                 self.persist(batch, normalize)
+                if priority is not None:
+                    await priority(batch)
                 self.last_poll = int(time.time())
                 self.db.execute('INSERT OR REPLACE INTO receiver_runtime VALUES(1,?)',(self.last_poll,))
                 self.db.commit()
@@ -161,19 +189,27 @@ class DurableInbox:
                 log.error('Приём приостановлен (%s); offset не повышен', type(exc).__name__)
                 await asyncio.sleep(5)
 
-    async def work(self, dispatch):
+    async def work(self, dispatch, normalize=None):
         while True:
             row = self.next()
             if row is None:
                 await asyncio.sleep(.1)
                 continue
             try:
-                await dispatch(row['update_id'], self.payload(row))
+                payload=self.payload(row)
+                if payload.get('kind')=='raw_retry':
+                    if normalize is None:raise ValueError('Normalizer required for replay')
+                    payload=normalize(payload['raw'])
+                    if 'received_at' in payload:payload['received_at']=row['received_at']*1000
+                await dispatch(row['update_id'], payload)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
                 self.db.execute('UPDATE incoming_updates SET attempts=attempts+1,last_error=?,retry_at=? WHERE update_id=?',
                                 (type(exc).__name__,time.time()+min(60,2**min(row['attempts'],5)),row['update_id']))
+                if row['attempts']+1 >= self.max_attempts:
+                    self.db.execute('UPDATE incoming_updates SET quarantined_at=? WHERE update_id=?',(int(time.time()),row['update_id']))
+                    log.error('Incoming update %s quarantined after repeated errors (%s)',row['update_id'],type(exc).__name__)
                 self.db.commit()
                 log.error('Входящее событие %s ожидает повторения (%s)', row['update_id'], type(exc).__name__)
                 await asyncio.sleep(.05)

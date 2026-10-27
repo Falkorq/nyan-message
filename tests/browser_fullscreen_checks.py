@@ -1,4 +1,4 @@
-import hashlib,hmac,json,time
+import hashlib,hmac,json,time,os
 from pathlib import Path
 from urllib.parse import urlencode
 from playwright.sync_api import sync_playwright
@@ -10,7 +10,7 @@ fields['hash']=hmac.new(secret,'\n'.join(f'{k}={v}' for k,v in sorted(fields.ite
 auth=urlencode(fields)
 checks=[];errors=[]
 with sync_playwright() as p:
-    browser=p.chromium.launch(executable_path=r'C:\Program Files\Google\Chrome\Application\chrome.exe',headless=True)
+    browser=p.chromium.launch(executable_path=os.getenv('UX_BROWSER_PATH',r'C:\Program Files\Google\Chrome\Application\chrome.exe'),headless=True)
     for width,height,theme in [(320,712,'light'),(375,812,'dark'),(430,932,'light'),(812,375,'dark')]:
         landscape=width>height
         safe={'top':0 if landscape else 47,'bottom':21 if landscape else 34,'left':44 if landscape else 0,'right':44 if landscape else 0}
@@ -18,17 +18,17 @@ with sync_playwright() as p:
         ctx=browser.new_context(viewport={'width':width,'height':height},has_touch=True,is_mobile=True)
         page=ctx.new_page();page.on('pageerror',lambda e:errors.append(str(e)))
         page.route('https://telegram.org/**',lambda r:r.abort())
-        script='''window.events={};localStorage.setItem('stats-theme',THEME);
+        script='''window.events={};localStorage.setItem('nyan-interface',JSON.stringify({theme:THEME}));
         window.Telegram={WebApp:{initData:AUTH,safeAreaInset:SAFE,contentSafeAreaInset:CONTENT,
         ready(){},expand(){},onEvent(name,callback){events[name]=callback},
         BackButton:{onClick(){},show(){},hide(){}},isVersionAtLeast(){return false},showAlert(){},close(){}}};'''
         for a,b in [('THEME',json.dumps(theme)),('AUTH',json.dumps(auth)),('SAFE',json.dumps(safe)),('CONTENT',json.dumps(content))]:script=script.replace(a,b)
         page.add_init_script(script)
-        page.goto('http://127.0.0.1:8765');page.wait_for_load_state('networkidle')
+        page.goto(os.getenv('UX_TEST_URL','http://127.0.0.1:8768'));page.wait_for_load_state('networkidle')
         page.wait_for_function("document.querySelectorAll('.chat-row').length===50")
         bounds=page.evaluate('''() => {
           const rect=s=>{const r=document.querySelector(s).getBoundingClientRect();return {top:r.top,bottom:r.bottom,left:r.left,right:r.right}};
-          return {brand:rect('.brand'),nav:rect('.bottom-nav'),button:rect('.bottom-nav button'),
+          return {brand:rect('.page-title-row'),nav:rect('.bottom-nav'),button:rect('.bottom-nav button'),
           overflow:document.documentElement.scrollWidth>innerWidth,
           padding:parseFloat(getComputedStyle(document.querySelector('main')).paddingTop)};
         }''')
@@ -42,12 +42,12 @@ with sync_playwright() as p:
         page.locator('.bottom-nav button').first.focus()
         page.keyboard.press('Tab')
         assert page.evaluate("getComputedStyle(document.activeElement).outlineStyle")=='solid'
-        page.locator('.brand').click()
+        page.locator('#title').click()
         page.screenshot(path=str(out/f'fullscreen-{width}-{theme}.png'))
-        page.locator('#more-tab').tap()
-        sheet=page.locator('#action-sheet').bounding_box()
+        page.locator('.list-period').tap()
+        sheet=page.locator('#period-sheet').bounding_box()
         assert sheet['y']>=safe['top']+content['top'],sheet
-        page.locator('#action-sheet .sheet-close').tap()
+        page.locator('#period-sheet .sheet-close').tap()
         page.evaluate("Telegram.WebApp.safeAreaInset.top=10;Telegram.WebApp.contentSafeAreaInset.top=20;events.safeAreaChanged();events.contentSafeAreaChanged();events.fullscreenChanged();")
         assert page.locator('main').evaluate("e=>parseFloat(getComputedStyle(e).paddingTop)")==30
         page.evaluate("Telegram.WebApp.safeAreaInset.top=0;Telegram.WebApp.contentSafeAreaInset.top=0;events.fullscreenChanged();")

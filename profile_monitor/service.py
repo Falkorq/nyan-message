@@ -117,7 +117,7 @@ class ProfileMonitorService:
             raise
 
 
-def display_value(field, value):
+def display_value(field, value, limit=250):
     if field == "photo_id":
         return "есть" if value else "нет"
     if value is None or value == "":
@@ -125,6 +125,7 @@ def display_value(field, value):
     if field == "username":
         return "@" + value
     text = str(value).replace("\n", " ")
+    if limit is None:return str(value)
     return text[:250] + ("…" if len(text) > 250 else "")
 
 

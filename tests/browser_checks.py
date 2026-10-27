@@ -31,8 +31,8 @@ with sync_playwright() as p:
     results.append({'scenario':'server-pagination-65-chats','passed':True})
     page.locator('.chat-row').first.click();page.wait_for_function("() => document.querySelector('.contact-header') && document.getElementById('content').getAttribute('aria-busy')==='false'")
     check(page,'chat-overview')
-    for label in ('Ритм','Медиа','Изменения'):
-     page.get_by_role('button',name=label,exact=True).click();expect(page.get_by_role('button',name=label,exact=True)).to_have_attribute('aria-pressed','true');page.wait_for_function("() => document.getElementById('content').getAttribute('aria-busy')==='false'");check(page,'chat-'+{'Ритм':'rhythm','Медиа':'media','Изменения':'events'}[label])
+    for label in ('Ритм и события','Обзор и медиа'):
+     page.get_by_role('button',name=label,exact=True).click();expect(page.get_by_role('button',name=label,exact=True)).to_have_attribute('aria-pressed','true');page.wait_for_function("() => document.getElementById('content').getAttribute('aria-busy')==='false'");check(page,'chat-'+{'Ритм и события':'rhythm-events','Обзор и медиа':'overview-media'}[label])
     page.get_by_role('button',name='Действия с чатом',exact=True).click();page.get_by_role('button',name='Закрепить чат',exact=True).click();
     page.get_by_role('button',name='Вернуться к чатам',exact=True).click();page.wait_for_function("() => document.querySelector('input[type=search]')!==null")
     page.get_by_role('button',name='Закреплённые',exact=True).click();page.wait_for_function("() => document.querySelectorAll('.chat-row').length===1");check(page,'pinned-server-filter');page.get_by_role('button',name='Все',exact=True).click();page.wait_for_function("() => document.querySelectorAll('.chat-row').length===50");
@@ -40,7 +40,7 @@ with sync_playwright() as p:
     assert page.locator('.chat-row').count()==1;check(page,'server-search')
     page.get_by_role('searchbox',name='Поиск по чатам').fill('неттакогособеседника');page.wait_for_timeout(700);page.wait_for_load_state('networkidle');assert page.locator('.chat-row').count()==0;check(page,'search-empty')
     page.get_by_role('button',name='Очистить поиск',exact=True).click();page.wait_for_function("() => document.querySelectorAll('.chat-row').length===50")
-    page.get_by_role('button',name='Действия и настройки',exact=True).click();assert page.get_by_role('button',name='Уведомления',exact=True).is_visible();check(page,'settings')
+    page.locator('#navigation [data-screen=settings]').click();assert page.locator('#notify-enabled').is_visible();check(page,'settings')
    ctx.close()
  for actor,name,text in [(500,'not-connected','Аккаунт ещё не подключён'),(600,'waiting-first-event','Ждём первое событие'),(700,'disconnected','Соединение отключено'),(999,'no-invitation','Нет доступа')]:
   ctx,page=page_for(actor);assert text in page.locator('body').inner_text(),name;check(page,name);ctx.close()

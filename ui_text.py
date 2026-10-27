@@ -9,6 +9,7 @@ from profile_monitor.style import icon
 TITLE_ICONS = {
     'Nyan message': 'bot', 'Добро пожаловать в Nyan': 'bot',
     'Подключить аккаунт': 'account', 'Состояние бота': 'success',
+    'Проверка подключения': 'account',
     'Уведомления о сообщениях': 'notifications', 'Мои данные': 'saved',
     'Данные и приватность': 'info', 'Помощь': 'question',
     'Статистика чатов': 'chat_stats', 'Старые правила автоудаления': 'history',
@@ -38,7 +39,12 @@ def menu_html(text):
     title, separator, body = text.partition('\n')
     if not separator:
         return escape(text)
-    heading = (icon(TITLE_ICONS[title]) + ' ') if title in TITLE_ICONS else ''
+    title_icon=TITLE_ICONS.get(title)
+    if title.startswith('Nyan message ·'):
+        title_icon='bot'
+    elif title.startswith('Статистика ·'):
+        title_icon='chat_stats'
+    heading = (icon(title_icon) + ' ') if title_icon else ''
     lines = []
     for line in body.split('\n'):
         value = escape(line)

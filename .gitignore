@@ -8,8 +8,10 @@ __pycache__/
 .venv/
 profile_data/
 *.zip
+*.sha256
 backups/
 ssl/
+outputs/
 
 *.aes
 *.session

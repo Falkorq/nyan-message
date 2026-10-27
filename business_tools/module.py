@@ -53,12 +53,12 @@ class BusinessToolsModule:
             )
         except ApiTelegramException as exc:
             if exc.error_code in (400, 403) and "BOT_ACCESS_FORBIDDEN" in str(exc):
-                log.warning("Telegram запретил удаление Business-сообщения %s: %s", msg.message_id, exc)
+                log.warning("Telegram запретил удаление Business-сообщения %s: %s", msg.message_id, type(exc).__name__)
                 return None
-            log.exception("Ошибка business tools для сообщения %s", msg.message_id)
+            log.error("Ошибка business tools для сообщения %s (%s)", msg.message_id,type(exc).__name__)
             return None
-        except Exception:
-            log.exception("Ошибка business tools для сообщения %s", msg.message_id)
+        except Exception as exc:
+            log.error("Ошибка business tools для сообщения %s (%s)", msg.message_id,type(exc).__name__)
             return None
 
     def consume_self_deleted(self, connection_id, chat_id, message_id):

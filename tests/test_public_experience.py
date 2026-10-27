@@ -29,7 +29,7 @@ class PublicExperienceTests(unittest.IsolatedAsyncioTestCase):
         return call.kwargs['caption'], call.kwargs['reply_markup'].to_dict()['inline_keyboard']
 
     async def test_core_pages_have_short_captions_context_actions_and_back(self):
-        for page in ('connect','status','notifications','data','help','privacy','stats','rules'):
+        for page in ('connect','check','status','notifications','data','help','privacy','stats','rules'):
             await self.ui.page(100,page)
             text, rows = self.last_page()
             self.assertLessEqual(telegram_length(text, 'HTML'),900,(page,telegram_length(text, 'HTML')))
@@ -100,7 +100,7 @@ class PublicSiteTests(unittest.IsolatedAsyncioTestCase):
         h=Harness();self.addCleanup(h.close)
         service=BusinessToolsService(h.bot,h.repo,None,{})
         async with TestClient(TestServer(create_app('test-token',h.repo,service,h.routes))) as client:
-            for route,title in [('/help','Помощь с Nyan'),('/privacy','Данные и приватность'),('/privacy.html','Данные и приватность'),('/terms','Условия использования')]:
+            for route,title in [('/help','Помощь с Nyan'),('/privacy','Политика конфиденциальности'),('/privacy.html','Политика конфиденциальности'),('/terms','Пользовательское соглашение')]:
                 response=await client.get(route)
                 self.assertEqual(response.status,200)
                 self.assertIn('text/html',response.headers['Content-Type'])

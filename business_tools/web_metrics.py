@@ -5,7 +5,7 @@ from collections import Counter
 from datetime import datetime
 
 from .analytics import MOSCOW, day_of, histogram_summary, period_bounds, observation_windows, day_is_known
-from .service import MEDIA_NAMES
+from .service import media_name
 
 
 def period_totals(row, metrics, period, now=None):
@@ -79,7 +79,7 @@ def series(repository, owner, account, period, now, chat=None, metrics_override=
 
 def media_data(metrics, legacy=None):
     kinds = set(legacy or {}) | {k.split('_media_', 1)[1] for k in metrics if '_media_' in k}
-    return [{'kind': k, 'name': MEDIA_NAMES.get(k, k), 'own': metrics[f'o_media_{k}'],
+    return [{'kind': k, 'name': media_name(k), 'own': metrics[f'o_media_{k}'],
              'peer': metrics[f'p_media_{k}'],
              'total': (legacy or {}).get(k, metrics[f'o_media_{k}'] + metrics[f'p_media_{k}'])}
             for k in sorted(kinds) if (legacy or {}).get(k, 0) or metrics[f'o_media_{k}'] or metrics[f'p_media_{k}']]
@@ -87,6 +87,7 @@ def media_data(metrics, legacy=None):
 
 def mine_data(metrics):
     return {'messages': metrics['o_n'], 'voice': metrics['o_media_voice'],
+            'length_mean': round(metrics['o_chars']/metrics['o_n'],1) if metrics['o_n'] else 0,
             'voice_seconds': metrics['o_voice_seconds'], 'voice_missing': metrics['o_voice_missing'],
             'deleted': metrics['o_deleted'], 'edits': metrics['o_edits'], 'starts': metrics['o_starts']}
 
@@ -102,6 +103,12 @@ def enrich_overview(repository, owner, account, period, rows, now=None):
         values = [row['metrics'][f'h_{i}'] for i in range(24)]
         hours = [a + b for a, b in zip(hours, values)]
     return {'days': chart, 'hours': hours, 'mine': mine_data(metrics),
+            'media_summary': {'voice':metrics['o_media_voice']+metrics['p_media_voice'],
+                             'voice_seconds':metrics['o_voice_seconds']+metrics['p_voice_seconds'],
+                             'video_note':metrics['o_media_video_note']+metrics['p_media_video_note'],
+                             'video':metrics['o_media_video']+metrics['p_media_video'],
+                             'edits':metrics['o_edits']+metrics['p_edits'],
+                             'deleted':metrics['o_deleted']+metrics['p_deleted']},
             'media': media_data(metrics), 'coverage': {'since': min([progress.get(f'continuous_{a}', now) for a in repository.check_account(owner, account)] or [now]),
             'recovering': not bool(progress.get('backfill_complete')), 'detailed': metrics['o_n'] + metrics['p_n'],
             'total': sum(r['total_messages'] for r in rows),

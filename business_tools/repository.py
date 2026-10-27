@@ -23,8 +23,11 @@ class BusinessToolsRepository(AnalyticsRepository):
         self.db = db
         self.routes = routes
         self.message_cipher = message_cipher
+        from message_archive import MessageArchive
+        self.archive = MessageArchive(db, routes, message_cipher)
 
     def migrate(self):
+        self.archive.migrate()
         exists = self.db.execute("SELECT 1 FROM sqlite_master WHERE name='business_stats_progress'").fetchone()
         if not exists:
             backup_database(self.db, cipher=self.message_cipher)

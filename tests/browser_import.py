@@ -23,7 +23,7 @@ with sync_playwright() as p:
         page.add_init_script('localStorage.setItem("stats-theme",'+json.dumps(theme)+');window.Telegram={WebApp:{initData:'+json.dumps(auth)+',ready(){},expand(){},BackButton:{onClick(){},show(){},hide(){}},isVersionAtLeast(){return false;}}};')
         page.goto('http://127.0.0.1:8765');page.wait_for_load_state('networkidle')
         page.wait_for_function("() => document.getElementById('content').getAttribute('aria-busy')==='false'")
-        page.locator('#app-menu').click();page.locator('#import-open').click()
+        page.locator('#navigation [data-screen=settings]').click();page.locator('#import-open').click()
         if number:
             expect(page.locator('#import-another')).to_be_visible()
             page.locator('#import-another').click()

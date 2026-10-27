@@ -56,6 +56,8 @@ class ProfileRepository:
         columns = {row[1] for row in self.db.execute("PRAGMA table_info(profile_watchers)")}
         if "access_hash" not in columns:
             self.db.execute("ALTER TABLE profile_watchers ADD COLUMN access_hash INTEGER")
+        if 'last_attempt_at' not in columns:
+            self.db.execute('ALTER TABLE profile_watchers ADD COLUMN last_attempt_at INTEGER NOT NULL DEFAULT 0')
         # БД старых версий могла создать watchers без строки настроек; без неё INNER JOIN
         # в due() навсегда исключает владельца из проверки.
         self.db.execute(
@@ -130,7 +132,7 @@ class ProfileRepository:
     def due(self, now):
         return self.db.execute(
             "SELECT w.* FROM profile_watchers w JOIN profile_settings s ON s.owner_id=w.owner_id "
-            "WHERE w.enabled=1 AND COALESCE(w.last_checked_at,0)+s.interval_seconds<=? ORDER BY COALESCE(w.last_checked_at,0)",
+            "WHERE w.enabled=1 AND MAX(COALESCE(w.last_checked_at,0),w.last_attempt_at)+s.interval_seconds<=? ORDER BY MAX(COALESCE(w.last_checked_at,0),w.last_attempt_at)",
             (now,),
         ).fetchall()
 
@@ -160,9 +162,12 @@ class ProfileRepository:
         )
 
     def set_error(self, owner_id, user_id, error):
+        # Store a safe diagnostic, never a network exception's URL or response body.
+        seconds = getattr(error, 'seconds', None)
+        label = f'FloodWait {int(seconds)}s' if type(error).__name__ == 'FloodWaitError' and isinstance(seconds, (int, float)) else type(error).__name__
         self.db.execute(
-            "UPDATE profile_watchers SET last_checked_at=?,last_error=? WHERE owner_id=? AND user_id=?",
-            (int(time.time()), type(error).__name__, owner_id, user_id),
+            "UPDATE profile_watchers SET last_attempt_at=?,last_error=? WHERE owner_id=? AND user_id=?",
+            (int(time.time()), label, owner_id, user_id),
         )
         self.db.commit()
 

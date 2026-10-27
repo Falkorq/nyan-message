@@ -5,6 +5,8 @@ import hmac
 import json
 import os
 import re
+import unicodedata
+import regex as unicode_regex
 from collections import Counter
 from pathlib import Path
 
@@ -38,7 +40,10 @@ def text_metrics(record):
     text = record.get('text') or record.get('caption') or ''
     if not isinstance(text,str):
         raise EncryptionError('Для статистики зашифрованной записи нужен расчётный снимок.')
-    return len(text), Counter(re.findall(r'[а-яёa-z]{3,}',text.lower()))
+    # Letter runs with combining marks preserve words in other alphabets; digits,
+    # underscores and numeric Unicode symbols are separators, never words.
+    words=unicode_regex.findall(r'\p{L}[\p{L}\p{M}]*',unicodedata.normalize('NFC',text).lower())
+    return len(text), Counter(word for word in words if len(word)>=3)
 
 
 class MessageCipher:
@@ -193,13 +198,21 @@ class MessageCipher:
         return True
 
     def validate_database_key(self, db):
-        for table in ('messages','outbox'):
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='incoming_updates'").fetchone():
+            for row in db.execute('SELECT payload FROM incoming_updates WHERE payload IS NOT NULL'):
+                try:
+                    envelope=json.loads(row[0])
+                    self._check(envelope)
+                    self.open(envelope, 'incoming')
+                except (ValueError, KeyError, TypeError):
+                    raise EncryptionError('Проверка ключа входящих событий не пройдена.') from None
+        for table in ('messages','outbox','archive_versions'):
             if not db.execute('SELECT 1 FROM sqlite_master WHERE type="table" AND name=?',(table,)).fetchone():
                 continue
-            for row in db.execute(f'SELECT data FROM {table}'):
+            for row in db.execute(f'SELECT data FROM {table} WHERE data IS NOT NULL'):
                 try:
                     value=json.loads(row[0])
-                    if table=='messages':
+                    if table in ('messages','archive_versions'):
                         self.validate_record(value)
                     else:
                         for field in ('old','new'):

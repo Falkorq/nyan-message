@@ -1,0 +1,174 @@
+"""Provider-neutral ordering, receipts and reconciliation for Pro purchases."""
+import asyncio
+import logging
+import os
+import secrets
+import time
+from decimal import Decimal, InvalidOperation
+
+from memberships import PERIOD_SECONDS, TERMS_VERSION
+from payment_providers import CryptoPay, XRocket, PaymentError, payment_url
+
+log = logging.getLogger(__name__)
+
+
+class Billing:
+    def __init__(self, memberships, routes, providers=None, base_url='', amount='149'):
+        self.memberships, self.db, self.routes = memberships, memberships.db, routes
+        self.providers = providers or {}
+        self.base_url = base_url.rstrip('/')
+        self.amount = str(Decimal(amount).quantize(Decimal('.01')))
+        if not Decimal(self.amount).is_finite() or not Decimal('1') <= Decimal(self.amount) <= Decimal('100000'):
+            raise ValueError('Invalid PRO_PRICE_RUB')
+        self.lock = asyncio.Lock()
+
+    @classmethod
+    def from_env(cls, memberships, routes):
+        providers = {}
+        if os.getenv('CRYPTO_PAYMENTS_ENABLED', '1') == '1':
+            if os.getenv('CRYPTOPAY_TOKEN'):
+                providers['cryptobot'] = CryptoPay(os.environ['CRYPTOPAY_TOKEN'], os.getenv('CRYPTOPAY_TESTNET', '1') == '1')
+            if os.getenv('XROCKET_TOKEN') and os.getenv('XROCKET_WEBHOOK_SECRET'):
+                providers['xrocket'] = XRocket(os.environ['XROCKET_TOKEN'], os.environ['XROCKET_WEBHOOK_SECRET'],
+                                             os.getenv('XROCKET_TESTNET', '1') == '1')
+        base = os.getenv('WEBAPP_URL', '').rstrip('/')
+        if providers:
+            payment_url(base)
+        return cls(memberships, routes, providers, base, os.getenv('PRO_PRICE_RUB', '149'))
+
+    def order(self, order_id, owner=None):
+        row = self.db.execute('SELECT * FROM purchase_orders WHERE id=?', (order_id,)).fetchone()
+        if not row or (owner is not None and row['owner_id'] != owner):
+            raise PaymentError('order_unavailable')
+        return dict(row)
+
+    def accept(self, provider, invoice):
+        if invoice.status != 'paid':
+            return False
+        return self.memberships.credit(provider, invoice.id, invoice.order_id, invoice.amount, invoice.currency)
+
+    def validate_invoice(self, order, invoice):
+        try:
+            valid = (invoice.order_id == order['id'] and Decimal(invoice.amount).is_finite()
+                     and Decimal(invoice.amount) == Decimal(order['amount'])
+                     and invoice.currency == order['currency'] and bool(invoice.id))
+        except (InvalidOperation, TypeError, ValueError):
+            valid = False
+        if not valid:
+            raise PaymentError('invoice_mismatch')
+
+    async def create(self, owner, provider, terms):
+        if owner not in self.routes.values() or terms != TERMS_VERSION or provider not in self.providers:
+            raise PaymentError('purchase_unavailable')
+        async with self.lock:
+            row = self.db.execute("SELECT * FROM purchase_orders WHERE owner_id=? AND provider=? "
+                "AND status IN ('creating','active') AND created_at>? ORDER BY created_at DESC LIMIT 1",
+                (owner, provider, int(time.time())-3600)).fetchone()
+            if row:
+                order = dict(row)
+                if order['pay_url']:
+                    return order
+                try:
+                    invoice = await self.providers[provider].get(order)
+                except PaymentError as exc:
+                    if provider == 'xrocket' and exc.code == 'invoice_not_found' and not order['invoice_id']:
+                        self.db.execute("UPDATE purchase_orders SET status='failed' WHERE id=? AND credited_at IS NULL", (order['id'],))
+                        self.db.commit()
+                        row = None
+                    else:
+                        raise
+            if not row:
+                # Bound invoice creation, including failed/ambiguous attempts.
+                count = self.db.execute('SELECT COUNT(*) FROM purchase_orders WHERE owner_id=? AND created_at>?',
+                                        (owner, int(time.time())-3600)).fetchone()[0]
+                if count >= 5:
+                    raise PaymentError('too_many_orders')
+                order_id = secrets.token_hex(16)
+                quote = getattr(self.providers[provider], 'quote', None)
+                amount, currency = await quote(self.amount, 'RUB') if quote else (self.amount, 'RUB')
+                self.db.execute('INSERT INTO purchase_orders(id,owner_id,provider,amount,currency,period_seconds,created_at,terms_version) '
+                    'VALUES(?,?,?,?,?,?,?,?)', (order_id, owner, provider, amount, currency, PERIOD_SECONDS,
+                                               int(time.time()), terms))
+                self.db.commit()
+                order = self.order(order_id)
+                try:
+                    invoice = await self.providers[provider].create(order, self.base_url+'/payments/webhooks/'+provider)
+                except PaymentError as exc:
+                    if exc.definitive:
+                        self.db.execute("UPDATE purchase_orders SET status='failed',failure_code=? WHERE id=? AND credited_at IS NULL", (exc.code,order_id))
+                        self.db.commit()
+                    if exc.code == 'client_id_already_taken' and provider == 'xrocket':
+                        invoice = await self.providers[provider].get(order)
+                    else:
+                        raise
+            self.validate_invoice(order, invoice)
+            url = payment_url(invoice.url)
+            current = self.order(order['id'])
+            if current['invoice_id'] is not None and current['invoice_id'] != invoice.id:
+                raise PaymentError('invoice_mismatch')
+            # A signed webhook can arrive while create() awaits the provider.
+            self.db.execute("UPDATE purchase_orders SET invoice_id=?,pay_url=?,issued_at=COALESCE(issued_at,?),status=CASE WHEN credited_at IS NULL THEN 'active' ELSE 'paid' END WHERE id=?",
+                            (invoice.id, url, int(time.time()),order['id']))
+            self.db.commit()
+            self.accept(provider, invoice)
+            return self.order(order['id'])
+
+    async def check(self, order_id, owner=None, force=False):
+        order = self.order(order_id, owner)
+        if order['credited_at'] is not None:
+            return order
+        provider = self.providers.get(order['provider'])
+        now = int(time.time())
+        if not force and now < order['next_check_at']:
+            return order
+        if now-order['checked_at'] < (10 if force else 60):
+            return order
+        self.db.execute('UPDATE purchase_orders SET checked_at=? WHERE id=?', (now, order_id))
+        self.db.commit()
+        try:
+            if provider is None:
+                raise PaymentError('provider_unavailable')
+            invoice = await provider.get(order)
+            self.validate_invoice(order, invoice)
+            if invoice.order_id != order_id or (order['invoice_id'] is not None and invoice.id != order['invoice_id']):
+                raise PaymentError('invoice_mismatch')
+        except (PaymentError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            # A lookup failure says nothing about whether the buyer paid. Keep
+            # the order and its receipt identifiers; a verified webhook can
+            # still credit it while background checks back off across restarts.
+            current = self.order(order_id)
+            if current['credited_at'] is not None:
+                return current
+            error = exc if isinstance(exc, PaymentError) else PaymentError('invalid_invoice_response')
+            failures = current['check_failures']+1
+            base, ceiling = (900,21600) if error.code=='invoice_not_found' else (60,3600)
+            delay = min(ceiling,base*2**min(failures-1,10))
+            self.db.execute('UPDATE purchase_orders SET check_failures=?,next_check_at=?,failure_code=? '
+                            'WHERE id=? AND credited_at IS NULL',
+                            (failures,int(time.time())+delay,error.code,order_id))
+            self.db.commit()
+            raise error from None
+        self.accept(order['provider'], invoice)
+        self.db.execute('UPDATE purchase_orders SET check_failures=0,next_check_at=0,failure_code=NULL WHERE id=?',(order_id,))
+        if invoice.status in ('expired', 'cancelled'):
+            self.db.execute('UPDATE purchase_orders SET status=? WHERE id=? AND credited_at IS NULL', (invoice.status, order_id))
+        self.db.commit()
+        return self.order(order_id)
+
+    async def reconcile(self):
+        while True:
+            rows = self.db.execute("SELECT id FROM purchase_orders WHERE credited_at IS NULL AND status IN ('creating','active') "
+                "AND provider<>'stars' AND created_at>? AND checked_at<? AND next_check_at<=? ORDER BY checked_at LIMIT 30",
+                (int(time.time())-3*86400, int(time.time())-60,int(time.time()))).fetchall()
+            for row in rows:
+                try:
+                    await self.check(row[0])
+                except PaymentError as exc:
+                    order = self.order(row[0])
+                    log.warning('Payment reconciliation deferred provider=%s order=%s code=%s http=%s retry_in=%ss',
+                                order['provider'], order['id'], exc.code, exc.http_status,
+                                max(0,order['next_check_at']-int(time.time())))
+                except (ValueError, KeyError):
+                    log.warning('Payment reconciliation deferred code=invalid_invoice_response')
+                await asyncio.sleep(1)
+            await asyncio.sleep(30)

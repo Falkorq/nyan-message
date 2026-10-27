@@ -32,6 +32,8 @@ from profile_monitor.access import MTProtoAccess
 
 load_dotenv()
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+from safe_logging import install as install_safe_logging
+install_safe_logging()
 log = logging.getLogger(__name__)
 
 try:
@@ -119,6 +121,8 @@ try:
 except EncryptionError as exc:
     db.close()
     raise SystemExit(str(exc)) from None
+erasure_guard = ErasureGuard(db_path.with_name('erasure-guard.aes'), message_cipher)
+erasure_guard.initialize(db, allow_empty=os.getenv('ALLOW_EMPTY_ERASURE_LEDGER')=='1')
 from business_tools.backup import backup_database
 if not db.execute("SELECT 1 FROM sqlite_master WHERE name='business_stats_progress'").fetchone():
     backup_database(db, "before-update", cipher=message_cipher)
@@ -181,7 +185,7 @@ db.commit()
 access = AccessManager(db, routes, account_labels, set(routes))
 try:
     mtproto_access = MTProtoAccess(routes, set(my_account_ids) | {my_chat_id},
-                                  (os.getenv("MTPROTO_ALLOWED_USER_IDS") or "6640457762,6851862358,803489862"))
+                                  os.getenv("MTPROTO_ALLOWED_USER_IDS", ""))
 except ValueError as exc:
     raise SystemExit(str(exc)) from None
 bot = AsyncTeleBot(TOKEN)
@@ -195,7 +199,22 @@ for invited_id in mtproto_access.allowed_ids - mtproto_access.operator_ids:
         db.execute('INSERT INTO initial_access_seeds VALUES(?)',(invited_id,))
 db.commit()
 product = ProductState(db, routes)
-product.erasure_guard = ErasureGuard(db_path.with_name('erasure-guard.aes'), message_cipher)
+from memberships import Memberships
+from billing import Billing
+from billing_ui import BillingUI
+from stars_payments import StarsPayments
+legacy_accounts = set(access.protected_ids) | {row['user_id'] for row in access.list()}
+memberships = Memberships(db, {routes[a] for a in legacy_accounts if a in routes})
+product.memberships = memberships
+billing = Billing.from_env(memberships, routes)
+stars_payments = StarsPayments(bot, billing, int(os.getenv('PRO_PRICE_STARS', '149')))
+from subscription_lifecycle import SubscriptionLifecycle
+subscription_notices = SubscriptionLifecycle(bot, billing)
+from growth import Growth
+growth = Growth(db, routes, admin_ids,
+    {int(os.getenv('SUBSCRIPTION_TEST_USER_ID') or '0')}, os.getenv('BOT_USERNAME',''))
+product.growth = growth
+product.erasure_guard = erasure_guard
 mtproto_access.collection_check = lambda owner: any(product.allows(a) for a,o in routes.items() if o==owner)
 delivery_budget = DeliveryBudget(db)
 current_delivery = ContextVar('current_delivery', default=None)
@@ -397,9 +416,12 @@ def load_message(key):
 def enqueue(recipient_id, payload):
     if not product.notifications(recipient_id, payload.get("event"), ((payload.get("old") or payload.get("new") or {}).get("sender_id")==payload.get("account_id")) if payload.get("account_id") is not None else None):
         return
-    if (db.execute("SELECT COUNT(*) FROM outbox WHERE recipient_id=?", (recipient_id,)).fetchone()[0] >= 2000
-            or db.execute("SELECT COUNT(*) FROM outbox").fetchone()[0] >= 20000):
-        raise RuntimeError("outbox_capacity")
+    if (db.execute("SELECT COUNT(*) FROM outbox WHERE recipient_id=? AND failed=0", (recipient_id,)).fetchone()[0] >= 2000
+            or db.execute("SELECT COUNT(*) FROM outbox WHERE failed=0").fetchone()[0] >= 20000):
+        db.execute('CREATE TABLE IF NOT EXISTS notification_drops(recipient_id INTEGER PRIMARY KEY,count INTEGER NOT NULL,last_at INTEGER NOT NULL)')
+        db.execute('INSERT INTO notification_drops VALUES(?,1,?) ON CONFLICT(recipient_id) DO UPDATE SET count=count+1,last_at=excluded.last_at', (recipient_id,int(time.time())))
+        log.warning('Уведомление пропущено: очередь доставки заполнена; событие сохраняется')
+        return
     db.execute(
         "INSERT INTO outbox(recipient_id, data, created_at) VALUES (?, ?, ?)",
         (recipient_id, json.dumps(message_cipher.protect_payload(payload), ensure_ascii=False), int(time.time())),
@@ -425,12 +447,12 @@ async def recipient_for(connection_id):
     return routes.get(connection.user.id) if connection.is_enabled else None
 
 
-async def store_connection(connection):
+async def store_connection(connection, telemetry_key=None):
     account_id = connection.user.id
     recipient_id = routes.get(account_id)
     known = db.execute("SELECT enabled FROM connections WHERE connection_id=?", (connection.id,)).fetchone()
     if recipient_id is None and not known:
-        log.warning("Игнорирую неизвестный аккаунт %s; выдайте доступ через /grant %s", account_id, account_id)
+        log.info("Подключение аккаунта %s сохранено; ожидается регистрация через /start", account_id)
     db.execute(
         "INSERT INTO connections VALUES (?, ?, ?, ?) "
         "ON CONFLICT(connection_id) DO UPDATE SET account_id=excluded.account_id, "
@@ -446,10 +468,20 @@ async def store_connection(connection):
                    (json.dumps({name:bool(getattr(rights,name,False)) for name in ('can_reply','can_read_messages','can_delete_sent_messages','can_delete_all_messages')} if rights else {}), account_id))
         db.commit()
         if not known or known['enabled'] != int(connection.is_enabled):
+            tracker = getattr(product, 'growth', None)
+            if tracker is not None:
+                tracker.connected(recipient_id,connection.is_enabled,
+                    'connection:'+str(telemetry_key or (connection.id+':'+str(int(time.time())))))
             business_tools.repo.reset_continuity(account_id)
         log.info("Состояние Business-подключения обновлено")
         if not known or known['enabled'] != int(connection.is_enabled):
-            enqueue_html_notification(recipient_id, 'Аккаунт подключён. Откройте /status: отправьте, измените и удалите тестовое сообщение в разрешённом чате. Статистика: /chatstats.' if connection.is_enabled else 'Соединение отключено. Сбор новых сообщений остановлен. Подключение: /connect.')
+            enqueue_html_notification(recipient_id,
+                'Аккаунт подключён.\n\n'
+                'Если Telegram показывает уведомление о доступе бота: подтверждайте его, только если вы подключили Nyan самостоятельно. '
+                'Если нет — отклоните подключение и проверьте активные сеансы Telegram.\n\n'
+                'Для первого теста откройте /connect → «Включить уведомления о моих сообщениях», '
+                'затем отправьте, измените и удалите своё сообщение в выбранном чате. Состояние: /status.'
+                if connection.is_enabled else 'Соединение отключено. Сбор новых сообщений остановлен. Подключение: /connect.')
 
 
 @bot.business_connection_handler()
@@ -460,7 +492,36 @@ async def on_connection(connection):
 from public_ui import PublicUI
 public_ui = PublicUI(bot, db, routes, account_labels, product, inbox, lambda: business_tools,
                      lambda: profile_monitor, mtproto_access)
+def register_public_user(actor):
+    if os.getenv('PUBLIC_REGISTRATION', '1') != '1' or not access.join(actor):
+        return False
+    product.ensure(actor, routes[actor])
+    db.execute('UPDATE connections SET recipient_id=? WHERE account_id=?', (routes[actor], actor))
+    db.commit()
+    # A BusinessConnection can arrive before the first private /start.
+    # Restore coverage from that saved connection without resuming a user's pause.
+    enabled = db.execute('SELECT MAX(enabled) FROM connections WHERE account_id=?', (actor,)).fetchone()[0]
+    product.observe(actor, bool(enabled))
+    return True
+
+public_ui.join = register_public_user
+public_ui.growth = growth
+subscription_ui = BillingUI(bot, billing, stars_payments if os.getenv('STARS_PAYMENTS_ENABLED', '1') == '1' else None)
+from test_subscription_ui import TestSubscriptionUI, DEFAULT_TEST_ACCOUNT
+test_subscriptions = TestSubscriptionUI(bot, billing, admin_ids,
+    int(os.getenv('SUBSCRIPTION_TEST_USER_ID') or str(DEFAULT_TEST_ACCOUNT)))
+subscription_ui.test_controls = test_subscriptions
+subscription_ui.renderer = public_ui
+subscription_ui.lifecycle = subscription_notices
+test_subscriptions.renderer = public_ui
+public_ui.subscription = subscription_ui.screen
 public_ui.register()
+subscription_ui.register()
+stars_payments.register()
+test_subscriptions.register()
+from growth_admin import GrowthAdmin
+growth_admin = GrowthAdmin(growth,bot,public_ui)
+growth_admin.register()
 
 
 @bot.message_handler(commands=["grant", "revoke", "access"])
@@ -483,6 +544,7 @@ async def on_access(msg):
         if command == "/grant":
             newly_admitted = user_id not in routes
             access.grant(user_id, args[1] if len(args) > 1 else None)
+            memberships.complimentary(user_id, True)
             refresh_saved_routes()
             product.ensure(user_id, user_id)
             if newly_admitted:
@@ -500,6 +562,7 @@ async def on_access(msg):
         else:
             removed = access.revoke(user_id)
             if removed:
+                memberships.complimentary(user_id, False)
                 product.observe(user_id,False)
                 db.execute('UPDATE account_state SET collecting=0,cutoff=? WHERE account_id=?',(int(time.time()*1000),user_id))
                 db.commit()
@@ -636,11 +699,11 @@ business_tools = BusinessToolsModule(
     bot, db, routes, account_labels, os.getenv("PROFILE_DATA_DIR", "profile_data"),
     enqueue_html_notification, os.getenv("UI_BANNER_PATH", "banner.jpg"), message_cipher=message_cipher,
 )
+business_tools.ui.memberships = memberships
 
 
-if not product.erasure_guard.path.exists():
-    product.erasure_guard.record(0, 0)
 product.erasure_guard.apply(product, inbox)
+business_tools.repo.archive.seed_existing()
 
 CONTENT_TYPES = list(dict.fromkeys(
     content_type_media + content_type_service + ["paid_media", "checklist", "live_photo", "rich_message", None]
@@ -659,6 +722,7 @@ def normalize_update(raw):
             return {'kind': kind, 'connection_id': msg.business_connection_id,
                     'account_id': account_for(msg.business_connection_id), 'chat_id': msg.chat.id,
                     'message_id': msg.message_id, 'received_at': int(time.time()*1000),
+                    'event_at': (msg.edit_date or msg.date) if kind=='edited_business_message' else msg.date,
                     'record': message_cipher.protect_record(record_from_message(msg))}
     if 'deleted_business_messages' in raw:
         event = raw['deleted_business_messages']
@@ -671,30 +735,51 @@ def normalize_update(raw):
 def apply_business(uid, payload, recipient):
     connection, chat = payload['connection_id'], payload['chat_id']
     account = account_for(connection)
-    if not product.allows(account, payload['received_at']):
+    record = payload.get('record') or {}
+    event_at = (payload['received_at']//1000 if payload['kind']=='delete' else
+                payload.get('event_at', record.get('edit_at') or record.get('sent_at')))
+    if event_at is None or not product.allows(account, event_at):
         return
-    db.execute('UPDATE account_state SET last_event=? WHERE account_id=?', (int(time.time()), account))
+    state = db.execute('SELECT since,erased_through FROM account_state WHERE account_id=?',(account,)).fetchone()
     if payload['kind'] == 'delete':
+        accepted_deletions = 0
         for mid in payload['message_ids']:
             key = (connection, chat, mid)
             old = load_message(key)
+            if not old or (old.get('sent_at') or 0)*1000 < state['erased_through']:
+                continue
             if not inbox.accept_version(key, old or {}, uid, deleted=True):
                 continue
+            accepted_deletions += 1
+            db.execute('UPDATE account_state SET last_event=? WHERE account_id=?', (event_at, account))
+            business_tools.repo.archive.record(recipient,account,key,str(uid),'delete',old)
             self_deleted = business_tools.consume_self_deleted(*key)
             business_tools.service.record_deletion(recipient, account, key, old, self_deleted)
             if old and not self_deleted and not (only_others_enabled(recipient) and old.get('sender_id') == account):
                 enqueue(recipient, dict(event='delete', old=old, account_id=account))
             db.execute('DELETE FROM messages WHERE connection_id=? AND chat_id=? AND message_id=?', key)
+        tracker = getattr(product, 'growth', None)
+        if tracker is not None and accepted_deletions:
+            tracker.business(recipient,uid,'delete',accepted_deletions,now=payload['received_at']//1000)
         return
     key = (connection, chat, payload['message_id'])
     new = payload['record']
+    old = load_message(key)
+    subject = (old or new) if payload['kind']=='edited_business_message' else new
+    subject_at = subject.get('sent_at') or 0
+    if subject_at*1000 < state['erased_through']:
+        return
+    if payload['kind']=='edited_business_message' and not old and subject_at < state['since']:
+        return
     if not inbox.accept_version(key, new, uid):
         tombstone=db.execute('SELECT deleted FROM message_versions WHERE connection_id=? AND chat_id=? AND message_id=?',key).fetchone()
         if tombstone and tombstone[0] and payload['kind']=='business_message':
             # Late metadata may complete statistics, never revive the message body.
             business_tools.repo.record_message(connection,account,recipient,key[2],new)
         return
-    old = load_message(key)
+    db.execute('UPDATE account_state SET last_event=? WHERE account_id=?', (event_at, account))
+    business_tools.repo.archive.record(recipient,account,key,str(uid),
+        'edit' if payload['kind']=='edited_business_message' else 'message',new)
     if payload['kind'] == 'business_message':
         business_tools.repo.record_message(connection, account, recipient, key[2], new)
     else:
@@ -704,13 +789,33 @@ def apply_business(uid, payload, recipient):
         if changed and old and not message_cipher.records_equal(old, new) and not (only_others_enabled(recipient) and new.get('sender_id') == account):
             enqueue(recipient, dict(event='edit', old=old, new=new, account_id=account))
     save_message(key, new)
+    tracker = getattr(product, 'growth', None)
+    if tracker is not None:
+        tracker.business(recipient,uid,payload['kind'],now=payload['received_at']//1000)
 
 
 async def dispatch_incoming(uid, payload):
     if payload['kind'] == 'control':
         raw = payload['raw']
-        if 'business_connection' in raw:
-            await store_connection(types.BusinessConnection.de_json(raw['business_connection']))
+        tracker = getattr(product,'growth',None)
+        if tracker is not None:
+            message = raw.get('message') or (raw.get('callback_query') or {}).get('message') or {}
+            sender = (raw.get('callback_query') or {}).get('from') or message.get('from') or {}
+            actor = sender.get('id')
+            text = message.get('text') or ''
+            action = text.split()[0].split('@')[0] if text.split() else ''
+            subscription_start=action=='/start' and text.split(maxsplit=1)[1:]==['subscription']
+            if actor in routes and message.get('chat',{}).get('type')=='private' and message['chat']['id']==actor and (action!='/start' or subscription_start):
+                data = (raw.get('callback_query') or {}).get('data') or ''
+                kind = ('checkout_open' if data=='bill:pay' else 'subscription_view' if data=='bill:menu' or action=='/subscription' or subscription_start
+                        else 'payment_attempt' if data.startswith(('bill:buy:','bill:stars:')) else 'callback' if data else 'command')
+                tracker.ui(routes[actor],'telegram:'+str(uid),kind)
+        if (raw.get('message') or {}).get('successful_payment'):
+            # Do not let the SDK swallow a receipt-processing exception: the
+            # durable worker must retry it before advancing its checkpoint.
+            await stars_payments.successful(types.Message.de_json(raw['message']))
+        elif 'business_connection' in raw:
+            await store_connection(types.BusinessConnection.de_json(raw['business_connection']),str(uid))
         else:
             await bot.process_new_updates([types.Update.de_json(raw)])
         inbox.done(uid)
@@ -726,9 +831,9 @@ async def dispatch_incoming(uid, payload):
 async def durable_polling():
     async def get_updates(**kwargs):
         return await asyncio_helper.get_updates(TOKEN, **kwargs)
-    processor = asyncio.create_task(inbox.work(dispatch_incoming), name='incoming-worker')
+    processor = asyncio.create_task(inbox.work(dispatch_incoming, normalize_update), name='incoming-worker')
     try:
-        await inbox.poll(get_updates, normalize_update)
+        await inbox.poll(get_updates, normalize_update, priority=stars_payments.prioritize)
     finally:
         processor.cancel()
         await asyncio.gather(processor, return_exceptions=True)
@@ -738,7 +843,8 @@ async def durable_polling():
 def describe(record):
     if record["type"] == "text":
         return record.get("text") or "(пустой текст)"
-    result = record["type"]
+    from business_tools.service import media_name
+    result = {'voice':'Голосовое сообщение','video_note':'Видеосообщение'}.get(record['type'],media_name(record['type']))
     if record.get("details"):
         result += "\n" + record["details"]
     if record.get("caption"):
@@ -1014,6 +1120,7 @@ async def maintain_storage():
             now = int(time.time())
             with db:
                 db.execute('DELETE FROM messages WHERE created_at<?',(now-retention_days*86400,))
+                business_tools.repo.archive.prune(now-retention_days*86400)
                 db.execute('DELETE FROM outbox WHERE created_at<?',(now-7*86400,))
                 db.execute('DELETE FROM business_stats_events WHERE detected_at<?',(now-90*86400,))
                 # Compact seen rows only when a durable version guard prevents recounting.
@@ -1021,19 +1128,19 @@ async def maintain_storage():
                            'SELECT 1 FROM message_versions v WHERE v.connection_id=business_stats_seen.connection_id '
                            'AND v.chat_id=business_stats_seen.chat_id AND v.message_id=business_stats_seen.message_id)',(now-90*86400,))
                 db.execute('DELETE FROM profile_changes WHERE created_at<?',(now-90*86400,))
-                expired_photos=db.execute('SELECT id,local_path FROM profile_photos WHERE created_at<? LIMIT 500',(now-90*86400,)).fetchall()
-                for photo in expired_photos:
-                    db.execute('DELETE FROM profile_photos WHERE id=?',(photo['id'],))
-                    if photo['local_path'] and not db.execute('SELECT 1 FROM profile_photos WHERE local_path=?',(photo['local_path'],)).fetchone():
-                        photo_path=Path(photo['local_path']).resolve()
-                        if photo_path.is_relative_to(Path(os.getenv('PROFILE_DATA_DIR','profile_data')).resolve()):
-                            photo_path.unlink(missing_ok=True)
+                from profile_monitor.retention import retire_photos
+                retire_photos(db,now-90*86400)
                 db.execute('DELETE FROM business_stats_ui WHERE updated_at<?',(now-7*86400,))
                 db.execute('DELETE FROM business_self_deletions WHERE created_at<?',(now-86400,))
                 if db.execute("SELECT 1 FROM sqlite_master WHERE name='business_avatar_cache'").fetchone():
-                    db.execute('DELETE FROM business_avatar_cache WHERE expires_at<?',(now,))
+                    db.execute('DELETE FROM business_avatar_cache WHERE (image IS NULL AND expires_at<?) OR (image IS NOT NULL AND expires_at<?)',(now,now-7*86400))
                 db.execute('DELETE FROM data_confirmations WHERE expires_at<?',(now,))
+            from profile_monitor.retention import cleanup_files
+            cleanup_files(db,os.getenv('PROFILE_DATA_DIR','profile_data'))
             inbox.prune()
+            tracker = getattr(product,'growth',None)
+            if tracker is not None:
+                tracker.prune()
             # Pending inbox is never aged out: health reports the oldest event for operator action.
             db.execute("INSERT OR REPLACE INTO business_stats_progress VALUES('maintenance_at',?)",(int(time.time()),))
             db.commit()
@@ -1049,6 +1156,8 @@ async def main():
     worker = asyncio.create_task(supervise_outbox())
     recovery = asyncio.create_task(business_tools.recover_history())
     maintenance = asyncio.create_task(maintain_storage())
+    payment_worker = asyncio.create_task(billing.reconcile())
+    subscription_worker = asyncio.create_task(subscription_notices.run())
     web_runner = None
     try:
         await profile_monitor.start()
@@ -1059,7 +1168,8 @@ async def main():
                                             routes, os.getenv('WEBAPP_HOST', '127.0.0.1'),
                                             int(os.getenv('WEBAPP_PORT', '8080')),
                                             os.getenv('WEBAPP_SSL_CERT'), os.getenv('WEBAPP_SSL_KEY'),
-                                            profile_module=profile_monitor, product=product, inbox=inbox)
+                                            profile_module=profile_monitor, product=product, inbox=inbox,
+                                            memberships=memberships, billing=billing,growth_admin=growth_admin)
             log.info('Mini App запущен на порту %s', os.getenv('WEBAPP_PORT', '8080'))
         # The name is managed in BotFather. Reapplying it on each restart can
         # hit Telegram's long setMyName flood limit and must not stop polling.
@@ -1067,10 +1177,13 @@ async def main():
             await bot.set_my_commands([
                 types.BotCommand("menu", "Главное меню"),
                 types.BotCommand("chatstats", "Открыть статистику"),
+                types.BotCommand("wrapped", "Карточки с итогами переписок"),
                 types.BotCommand("connect", "Подключение и состояние"),
                 types.BotCommand("notifications", "Уведомления"),
                 types.BotCommand("data", "Управление данными"),
                 types.BotCommand("help", "Помощь"),
+                types.BotCommand("subscription", "Подписка Free / Pro"),
+                types.BotCommand("paysupport", "Поддержка платежей"),
             ])
         except Exception as exc:
             log.warning('Меню команд не обновлено (%s); продолжаю запуск', type(exc).__name__)
@@ -1079,12 +1192,15 @@ async def main():
     finally:
         if web_runner:
             await web_runner.cleanup()
+        growth_admin.close()
         await profile_monitor.close()
         worker.cancel()
         recovery.cancel()
         maintenance.cancel()
         offsite.cancel()
-        await asyncio.gather(worker, recovery, maintenance, offsite, return_exceptions=True)
+        payment_worker.cancel()
+        subscription_worker.cancel()
+        await asyncio.gather(worker, recovery, maintenance, offsite, payment_worker, subscription_worker, return_exceptions=True)
         await bot.close_session()
         db.close()
 

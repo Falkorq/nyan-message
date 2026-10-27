@@ -1,7 +1,7 @@
 import base64
 import functools
 import logging
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
 from html import escape
 from pathlib import Path
 
@@ -10,7 +10,8 @@ from telebot.asyncio_helper import ApiTelegramException
 from ui_banners import banner_for, banner_cache
 
 from .service import FIELD_NAMES, display_value
-from .style import icon, styled_button, truncate_html, TEXT_EMOJI_IDS
+from .style import icon, styled_button, truncate_html, split_html, TEXT_EMOJI_IDS
+from ui_text import telegram_length
 
 
 log = logging.getLogger(__name__)
@@ -72,7 +73,7 @@ def guarded_callback(bot):
 def stamp(value, full=False):
     if not value:
         return "ещё не проверялся"
-    return datetime.fromtimestamp(value).strftime("%d.%m.%Y %H:%M" if full else "%H:%M")
+    return datetime.fromtimestamp(value, timezone(timedelta(hours=3))).strftime("%d.%m.%Y %H:%M" if full else "%H:%M")
 
 
 class ProfileUI:
@@ -394,23 +395,23 @@ class ProfileUI:
             [button("Остановить наблюдение", f"pm:askoff:{user_id}:{page}:{source}")], [button("◀ Назад", f"pm:list:{page}:{source}")]))
 
     async def render_history(self, chat_id, message_id, user_id, page, list_page=0, source="watch"):
-        rows = self.repo.history_page(self.owner(chat_id), user_id, page, PAGE_SIZE)
-        text = f"{icon('history')} <b>История профиля</b>\n\n" + (self.history_text(rows) or f"{icon('empty_history')} История пуста")
+        title=f"{icon('history')} <b>История профиля</b>\n\n"
+        content,more=self.history_caption_page(self.owner(chat_id),user_id,page,900-telegram_length(title,'HTML'))
+        text = title + (content or f"{icon('empty_history')} История пуста")
         nav = []
-        batch_count = len({row["batch_id"] for row in rows})
         if page: nav.append(button("◀", f"pm:hist:{user_id}:{page-1}:{list_page}:{source}"))
-        if batch_count == PAGE_SIZE: nav.append(button("▶", f"pm:hist:{user_id}:{page+1}:{list_page}:{source}"))
+        if more: nav.append(button("▶", f"pm:hist:{user_id}:{page+1}:{list_page}:{source}"))
         buttons = [nav] if nav else []
         buttons.append([button("◀ Назад", f"pm:user:{user_id}:{list_page}:{source}")])
         await self.edit_text(chat_id, message_id, text, keyboard(*buttons))
 
     async def render_recent(self, chat_id, message_id, page, source="watch"):
-        rows = self.repo.history_page(self.owner(chat_id), page=page, batches=PAGE_SIZE)
-        text = f"{icon('history')} <b>Последние изменения</b>\n\n" + (self.history_text(rows) or f"{icon('empty_history')} История пуста")
+        title=f"{icon('history')} <b>Последние изменения</b>\n\n"
+        content,more=self.history_caption_page(self.owner(chat_id),None,page,900-telegram_length(title,'HTML'))
+        text = title + (content or f"{icon('empty_history')} История пуста")
         nav = []
-        batch_count = len({row["batch_id"] for row in rows})
         if page: nav.append(button("◀", f"pm:recent:{page-1}:{source}"))
-        if batch_count == PAGE_SIZE: nav.append(button("▶", f"pm:recent:{page+1}:{source}"))
+        if more: nav.append(button("▶", f"pm:recent:{page+1}:{source}"))
         buttons = [nav] if nav else []
         buttons.append([button("◀ Назад", f"pm:nav:{'home' if source == 'main' else source}")])
         await self.edit_text(chat_id, message_id, text, keyboard(*buttons), banner='events')
@@ -488,7 +489,24 @@ class ProfileUI:
                                  [button("К разделу профилей", "pm:nav:home")]), banner='data')
 
     async def send_html(self, chat_id, text):
-        await self.bot.send_message(chat_id, text, parse_mode="HTML")
+        for part in split_html(text,4096):
+            await self.bot.send_message(chat_id, part, parse_mode="HTML")
+
+    def history_caption_page(self, owner, user_id, page, budget):
+        # Stream one batch at a time, retaining every field. An oversized batch
+        # can continue on the next caption with balanced HTML and no truncation.
+        current='';index=0;batch=0
+        while True:
+            rows=self.repo.history_page(owner,user_id,page=batch,batches=1)
+            if not rows:break
+            batch+=1
+            for part in split_html(self.history_text(rows),budget):
+                combined=current+'\n\n'+part if current else part
+                if current and telegram_length(combined,'HTML')>budget:
+                    if index==page:return current,True
+                    index+=1;current=part
+                else:current=combined
+        return (current,False) if index==page else ('',False)
 
     async def edit_text(self, chat_id, message_id, text, markup, banner='profiles'):
         # The UI message always remains a photo, allowing avatar versions to replace its media.
@@ -524,7 +542,7 @@ class ProfileUI:
                 icon_key = {"username": "username", "first_name": "name", "last_name": "name",
                             "bio": "bio", "photo_id": "avatar"}.get(item["field"], "history")
                 lines.append(f"{icon(icon_key)} {FIELD_NAMES.get(item['field'], item['field'])}: "
-                             f"{escape(display_value(item['field'], item['old_value']))} → "
-                             f"{escape(display_value(item['field'], item['new_value']))}")
+                             f"{escape(display_value(item['field'], item['old_value'],limit=None))} → "
+                             f"{escape(display_value(item['field'], item['new_value'],limit=None))}")
             chunks.append("\n".join(lines))
         return "\n\n".join(chunks)

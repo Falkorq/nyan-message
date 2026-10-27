@@ -22,6 +22,12 @@ from ui_banners import banner_for
 from .export_web import register_import
 from .chat_export import MAX_BYTES
 from .combined_chats import combine_chat_rows, combined_detail, chat_pin_keys
+from .rankings import enrich_rankings
+from .web_cards import register_cards
+from .web_preferences import register_preferences
+from .web_engagement import register_engagement
+from .web_archive import register_archive
+from . import cache_revision
 
 SECTIONS = {'overview': 'Обзор', 'replies': 'Ответы', 'activity': 'Активность',
             'events': 'Удаления и правки', 'media': 'Медиа', 'words': 'Слова',
@@ -60,9 +66,10 @@ def validate_url(url):
     return url
 
 
-def create_app(token, repository, service, routes, avatars=None, product=None, inbox=None, profile_module=None):
+def create_app(token, repository, service, routes, avatars=None, product=None, inbox=None, profile_module=None, memberships=None, billing=None, growth_admin=None):
     assets = Path(__file__).with_name('web')
     avatars = avatars or AvatarCache(service.bot, repository.db)
+    cache_revision.install(repository.db)
 
     pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix='statistics')
     slots = asyncio.Semaphore(2)
@@ -74,7 +81,9 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
         owner = request['owner']
         permitted = tuple(sorted(repository.check_account(owner)))
         repository.check_account(owner, args[1] if len(args)>1 else None)
-        key = (owner, request.path_qs, repository.db.total_changes, tuple(routes.items()))
+        key = (owner, function.__name__, request.path_qs, request.get('cache_variant'),
+               memberships.status(owner)['plan'] if memberships else 'pro',
+               cache_revision.current(repository.db), tuple(routes.items()))
         erase_row=repository.db.execute("SELECT 1 FROM sqlite_master WHERE name='account_state'").fetchone()
         erase_before=repository.db.execute('SELECT MAX(erased_through) FROM account_state WHERE owner_id=?',(owner,)).fetchone()[0] if erase_row else None
         cached = cache.get(key)
@@ -112,6 +121,8 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
             if not deferred:slots.release()
         if routes.get(request['actor'])!=owner:
             raise web.HTTPForbidden(text='Приглашение больше не действует.')
+        if request.get('required_pro') and memberships is not None and not memberships.pro(owner):
+            raise web.HTTPForbidden(text='Для этой функции нужен Pro.')
         if tuple(sorted(repository.check_account(owner))) != permitted:
             raise web.HTTPConflict(text='Список доступных аккаунтов изменился. Обновите экран.')
         repository.check_account(owner, args[1] if len(args)>1 else None)
@@ -133,24 +144,42 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
                     raise web.HTTPForbidden(text='Нет доступа к статистике.')
                 request['actor'] = actor
                 request['owner'] = routes[actor]
-                bucket = (request['owner'], 'avatars' if request.path.startswith('/api/avatars/') else 'stats')
+                admin_path=request.path.startswith('/api/admin/')
+                if admin_path and (growth_admin is None or not growth_admin.growth.authorized(actor)):
+                    raise web.HTTPForbidden(text='Панель доступна только владельцу.')
+                if memberships is not None:
+                    is_pro = memberships.pro(request['owner'])
+                    basic_paths = ('/api/overview', '/api/preferences', '/api/health', '/api/engagement')
+                    if request.path not in basic_paths and not admin_path and not is_pro:
+                        raise web.HTTPForbidden(reason='pro_required', text='Эта функция доступна в Pro.')
+                    request['required_pro'] = request.path not in basic_paths
+                group = ('admin' if admin_path else 'archive' if request.path.startswith('/api/archive') else 'avatars' if request.path.startswith('/api/avatars/') else
+                         'cards' if request.path.startswith('/api/cards/') else
+                         'preferences' if request.path in ('/api/preferences','/api/engagement') else 'stats')
+                bucket = (request['owner'], group)
                 recent = limits[bucket]
                 now = time.monotonic()
                 while recent and recent[0] < now-60: recent.popleft()
-                if len(recent) >= (120 if bucket[1]=='avatars' else 40):
+                if len(recent) >= {'archive':240,'admin':120,'avatars':120,'cards':60,'preferences':60,'stats':40}[group]:
                     raise web.HTTPTooManyRequests(text='Слишком много запросов. Подождите минуту.', headers={'Retry-After':'60'})
                 recent.append(now)
                 if len(limits)>2048:
                     for old in list(limits):
                         if not limits[old] or limits[old][-1]<now-60: del limits[old]
             response = await handler(request)
+            tracker=getattr(product,'growth',None)
+            if tracker is not None and request.path.startswith('/api/') and not request.path.startswith('/api/admin/') and request.path!='/api/health' and request.method=='GET' and response.status==200:
+                tracker.api(request['owner'])
         except web.HTTPException as exc:
-            response = web.json_response({'error': exc.text, 'code': {401:'auth_expired',403:'invitation_required',404:'chat_unavailable',429:'rate_limit'}.get(exc.status,'request_error')}, status=exc.status, headers={'Retry-After':exc.headers['Retry-After']} if 'Retry-After' in exc.headers else None)
-        except (ValueError, LookupError):
+            response = web.json_response({'error': exc.text, 'code': {401:'auth_expired',403:'pro_required' if exc.reason=='pro_required' else 'invitation_required',404:'chat_unavailable',429:'rate_limit'}.get(exc.status,'request_error')}, status=exc.status, headers={'Retry-After':exc.headers['Retry-After']} if 'Retry-After' in exc.headers else None)
+        except (ValueError, LookupError, OverflowError):
             response = web.json_response({'error': 'Недоступный чат или неверные параметры.','code':'chat_unavailable'}, status=400)
         except Exception:
             response = web.json_response({'error':'Сервис временно недоступен. Попробуйте позже или обратитесь в поддержку.', 'code':'server_error'}, status=500)
-        response.headers['Cache-Control'] = 'no-store'
+        # Only authorized avatar responses may be kept privately by the browser.
+        # Every reuse revalidates through the ownership checks above.
+        if not (request.path.startswith('/api/avatars/') and response.status in (200, 304)):
+            response.headers['Cache-Control'] = 'no-store'
         response.headers['X-Content-Type-Options'] = 'nosniff'
         response.headers['Referrer-Policy'] = 'no-referrer'
         response.headers['Content-Security-Policy'] = "default-src 'self'; script-src 'self' https://telegram.org; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; frame-ancestors 'self' https://web.telegram.org https://*.telegram.org"
@@ -163,11 +192,13 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
         account = request.query.get('account')
         return period, int(account) if account and account!='all' else None
 
-    def overview_data(repository, owner, account, period, offset, search, sort, pins, favorites):
+    def overview_data(repository, owner, account, period, offset, search, sort, pins, favorites, ranking=False, chat_filter=None):
         now = int(time.time())
         rows = web_chats(repository, owner, account, period, now, include_empty=account is None)
         contacts = combine_chat_rows(rows) if account is None else rows
         contacts = [row for row in contacts if period=='all' or row['total_messages']]
+        if chat_filter is not None:
+            contacts = [row for row in contacts if row['chat_id']==chat_filter]
         visible_ids = {row['chat_id'] for row in contacts}
         rows = [row for row in rows if row['chat_id'] in visible_ids]
         contacts.sort(key=lambda r: r['last_at'] or 0, reverse=True)
@@ -188,6 +219,8 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
                                   'own': sum(r['owner_messages'] for r in rows),
                                   'peer': sum(r['peer_messages'] for r in rows), 'chats': len(chats)}}
 
+        if ranking:
+            result['rank_comparison'] = enrich_rankings(repository, owner, account, period, now, chats)
         matches = [c for c in chats if search in (str(c['display_name'] or '')+' '+str(c['username'] or '')+' '+str(c['chat_id'])).casefold()]
         if favorites: matches=[c for c in matches if chat_pin_keys(c).intersection(pins)]
         metric={'messages':'total_messages','peer_messages':'peer_messages','voice':'voice','voice_seconds':'voice_seconds','deleted':'deleted','own_deleted':'own_deleted'}.get(sort,'last_at')
@@ -200,6 +233,18 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
         return result
 
     async def overview(request):
+        if memberships is not None and not memberships.pro(request['owner']):
+            from basic_stats import basic_statistics
+            account_value = request.query.get('account')
+            account = int(account_value) if account_value and account_value != 'all' else None
+            data = dict(await calculate(request, basic_statistics, request['owner'], account))
+            data.update(membership=memberships.status(request['owner']),
+                bot_username=os.getenv('BOT_USERNAME', '').lstrip('@'),
+                accounts=[{'id': a, 'name': service.account_labels.get(a, str(a))}
+                          for a in repository.check_account(request['owner'])],
+                connection_states=product.states(request['owner']) if product else [])
+            return web.json_response(data)
+        request['required_pro'] = memberships is not None
         period, account = filters(request)
         offset = int(request.query.get('offset','0'))
         if not 0<=offset<=100000: raise ValueError('offset')
@@ -207,8 +252,10 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
         if len(search)>100: raise ValueError('search')
         pins=request.query.get('pins','').split(',') if request.query.get('pins') else []
         if len(pins)>200 or any(not __import__('re').fullmatch(r'\d+:-?\d+',value) for value in pins):raise ValueError('pins')
-        data = dict(await calculate(request, overview_data, request['owner'], account, period, offset, search, request.query.get('sort','recent'),pins,request.query.get('favorites')=='1'))
+        data = dict(await calculate(request, overview_data, request['owner'], account, period, offset, search, request.query.get('sort','recent'),pins,request.query.get('favorites')=='1',request.query.get('ranking')=='1'))
         data['bot_username'] = os.getenv('BOT_USERNAME','').lstrip('@')
+        if memberships is not None:
+            data['membership'] = memberships.status(request['owner'])
         data['connection_states'] = product.states(request['owner']) if product else []
         starts=[row['since'] for row in data['connection_states'] if account is None or row['account_id']==account]
         if starts:data['coverage']=dict(data['coverage'],since=min(starts))
@@ -267,30 +314,47 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
         page = {'/privacy':'privacy', '/privacy.html':'privacy', '/help':'help', '/terms':'terms'}.get(request.path)
         if page:
             return web.Response(text=render_public_page(page), content_type='text/html')
-        filename = 'privacy.html' if request.path=='/privacy' else request.match_info.get('file', 'index.html')
+        filename = request.match_info.get('file', 'index.html')
         if filename in ('connect.jpg','connect-ios.jpg'):
             image = banner_for('connect')
             if image is None:
                 raise web.HTTPNotFound()
             return web.FileResponse(image)
-        if filename not in ('privacy.html','index.html', 'app.js', 'import.js', 'material.js', 'style.css', 'public.css', 'nyan-icon.jpg', 'icons.svg',
-                            'nunito-400.ttf', 'nunito-600.ttf', 'nunito-700.ttf'):
+        if filename not in ('archive.js','archive.css','admin.html','admin.js','admin.css','index.html', 'app.js', 'import.js', 'cards.js', 'choices.js', 'pages.js', 'material.js', 'hubs.js', 'm3-palettes.css', 'redesign.css', 'inter-400.ttf', 'inter-600.ttf', 'inter-700.ttf', 'style.css', 'public.css', 'nyan-icon.jpg', 'icons.svg',
+                            'inter-400.ttf', 'inter-600.ttf', 'inter-700.ttf'):
             raise web.HTTPNotFound()
         return web.FileResponse(assets / filename)
 
     async def avatar(request):
         account = int(request.query.get('account', '0'))
         chat = int(request.match_info['chat'])
-        known = repository.stat(request['owner'], account, chat)
+        repository.check_account(request['owner'], account)
+        known = repository.db.execute('SELECT username FROM business_chat_stats WHERE owner_id=? AND account_id=? AND chat_id=?',(request['owner'],account,chat)).fetchone()
         if known is None:
             raise web.HTTPNotFound(text='Чат не найден.')
-        result, image, mime = avatars.request(request['owner'], account, chat, known[0]['username'])
+        result, image, mime = avatars.request(request['owner'], account, chat, known['username'])
         if result == 'ready':
-            return web.Response(body=image, content_type=mime)
-        if result == 'none':
-            return web.Response(status=204)
+            etag = '"' + hashlib.sha256(image).hexdigest() + '"'
+            headers = {'ETag': etag, 'Cache-Control': 'private, no-cache', 'Vary': 'Authorization',
+                       'X-Avatar-State': avatars.state(account, chat)}
+            tags = request.headers.get('If-None-Match', '').split(',')
+            if any(tag.strip().removeprefix('W/') in (etag, '*') for tag in tags):
+                return web.Response(status=304, headers=headers)
+            return web.Response(body=image, content_type=mime, headers=headers)
+        if result in ('none','forbidden'):
+            return web.Response(status=204, headers={'X-Avatar-State':result})
         return web.Response(status=202 if result == 'pending' else 429,
-                            headers={'Retry-After': '3' if result == 'pending' else '10'})
+                            headers={'Retry-After': '3' if result == 'pending' else '10','X-Avatar-State':result})
+
+    async def refresh_avatars(request):
+        raw=request.query.get('account','')
+        account=int(raw) if raw else None
+        repository.check_account(request['owner'],account)
+        retry=avatars.refresh(request['owner'],account)
+        if retry:
+            raise web.HTTPTooManyRequests(text='Фото уже обновляются. Повторите через минуту.', headers={'Retry-After':str(retry)})
+        return web.json_response({'status':'refreshing','retry_after':60,
+            'message':'Серверный кеш обновлён. Видимые фото проверяются заново; остальные — при открытии. Ограничения Telegram сохраняются.'})
 
     async def start_avatars(app):
         await avatars.start()
@@ -300,7 +364,23 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
         pool.shutdown(wait=False, cancel_futures=True)
 
     app = web.Application(middlewares=[protect], client_max_size=MAX_BYTES)
+    register_cards(app, repository, service, avatars, calculate, overview_data, filters)
+    register_preferences(app, repository, product)
+    register_engagement(app, product)
+    register_archive(app, repository, calculate)
     register_import(app,repository,routes,product,cache.clear)
+    if billing is not None:
+        from billing_web import register_billing
+        register_billing(app, billing)
+    if growth_admin is not None:
+        from growth_admin import register_growth
+        register_growth(app,growth_admin)
+        async def admin_page(request):
+            return web.FileResponse(assets/'admin.html')
+        async def close_admin(app):
+            growth_admin.close()
+        app.router.add_get('/admin',admin_page)
+        app.on_cleanup.append(close_admin)
     app.on_startup.append(start_avatars)
     app.on_cleanup.append(close_avatars)
     async def health(request):
@@ -314,7 +394,7 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
                      mtproto=getattr(profile_module,'state','disabled'))
         maintenance=repository.db.execute("SELECT value FROM business_stats_progress WHERE name='maintenance_at'").fetchone()
         state['maintenance_age']=int(time.time())-maintenance[0] if maintenance else None
-        ready = out[0]<20000 and (not out[1] or time.time()-out[1]<300) and (maintenance is not None and time.time()-maintenance[0]<180) and incoming.get('poll_age') is not None and incoming['poll_age']<90 and incoming.get('attempts',0)<5 and incoming.get('oldest_seconds',0)<300
+        ready = not incoming.get('quarantined',0) and out[0]<20000 and (not out[1] or time.time()-out[1]<300) and (maintenance is not None and time.time()-maintenance[0]<180) and incoming.get('poll_age') is not None and incoming['poll_age']<90 and incoming.get('attempts',0)<5 and incoming.get('oldest_seconds',0)<300
         if request.path == '/healthz':
             return web.json_response({'ready':ready},status=200 if ready else 503)
         if not profile_module or request['owner'] not in getattr(profile_module.access_policy,'operator_ids',set()):
@@ -325,6 +405,7 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
     app.router.add_get('/api/overview', overview)
     app.router.add_get('/api/chats/{chat}', detail)
     app.router.add_get('/api/avatars/{chat}', avatar)
+    app.router.add_post('/api/avatars/refresh', refresh_avatars)
     app.router.add_get('/', asset)
     app.router.add_get('/{file}', asset)
     return app
@@ -341,10 +422,10 @@ def server_ssl_context(cert=None, key=None):
     return context
 
 
-async def start_server(token, repository, service, routes, host, port, cert=None, key=None, profile_module=None, product=None, inbox=None):
+async def start_server(token, repository, service, routes, host, port, cert=None, key=None, profile_module=None, product=None, inbox=None, memberships=None, billing=None, growth_admin=None):
     context = server_ssl_context(cert, key)
     avatars = AvatarCache(service.bot, repository.db, profile_module)
-    runner = web.AppRunner(create_app(token, repository, service, routes, avatars, product, inbox, profile_module))
+    runner = web.AppRunner(create_app(token, repository, service, routes, avatars, product, inbox, profile_module, memberships, billing, growth_admin))
     await runner.setup()
     try:
         await web.TCPSite(runner, host, port, ssl_context=context).start()

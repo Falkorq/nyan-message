@@ -37,16 +37,15 @@ class ProductState:
         db.commit()
 
     def ensure(self, account, owner):
-        since=int(time.time())
+        existing=self.db.execute('SELECT owner_id FROM account_state WHERE account_id=?',(account,)).fetchone()
+        if existing and existing[0]!=owner:
+            raise ValueError('Владелец аккаунта в конфигурации отличается от сохранённого. Требуется явный перенос истории; автоматическая передача запрещена.')
         if self.db.execute("SELECT 1 FROM sqlite_master WHERE name='business_chat_stats'").fetchone():
-            columns={r[1] for r in self.db.execute('PRAGMA table_info(business_chat_stats)')}
-            if 'first_observed_at' in columns:
-                known=self.db.execute('SELECT MIN(first_observed_at) FROM business_chat_stats WHERE account_id=?',(account,)).fetchone()[0]
-                if known: since=min(since,known)
+            mismatch=self.db.execute('SELECT 1 FROM business_chat_stats WHERE account_id=? AND owner_id<>? LIMIT 1',(account,owner)).fetchone()
+            if mismatch:
+                raise ValueError('История аккаунта принадлежит другому владельцу. Проверьте маршруты до запуска.')
         self.db.execute('INSERT OR IGNORE INTO account_state(account_id,owner_id,since) VALUES(?,?,?)',
-                        (account, owner, since))
-        if self.db.execute('SELECT cutoff FROM account_state WHERE account_id=?',(account,)).fetchone()[0]==0:
-            self.db.execute('UPDATE account_state SET since=MIN(since,?) WHERE account_id=?',(since,account))
+                        (account, owner, int(time.time())))
         self.db.commit()
 
     def observe(self, account, enabled):
@@ -58,13 +57,22 @@ class ProductState:
             self.db.execute('UPDATE observation_intervals SET end_at=? WHERE account_id=? AND end_at IS NULL',(now,account))
         self.db.commit()
 
-    def allows(self, account, received_at=None):
+    def allows(self, account, event_at=None):
+        """Event and interval timestamps are seconds; cutoff is administrative milliseconds."""
         row = self.db.execute('SELECT * FROM account_state WHERE account_id=?', (account,)).fetchone()
-        return bool(row and row['collecting'] and account in self.routes and
-                    (received_at is None or (received_at*1000 if received_at<100000000000 else received_at) > (row['cutoff']*1000 if 0<row['cutoff']<100000000000 else row['cutoff'])))
+        if not row or not row['collecting'] or account not in self.routes:
+            return False
+        if event_at is None:
+            return True
+        return event_at >= row['since'] and bool(self.db.execute(
+            'SELECT 1 FROM observation_intervals WHERE account_id=? AND start_at<=? '
+            'AND (end_at IS NULL OR ?<end_at) LIMIT 1', (account,event_at,event_at)).fetchone())
 
     def collection(self, owner, enabled):
         now = int(time.time())
+        tracker=getattr(self,'growth',None)
+        if enabled and tracker is not None:
+            tracker.resume(owner)
         for account, destination in self.routes.items():
             if destination == owner: self.ensure(account, owner)
         accounts = [r[0] for r in self.db.execute('SELECT account_id FROM account_state WHERE owner_id=?',(owner,))]
@@ -91,6 +99,9 @@ class ProductState:
         self.collection(owner, False)
         self.db.execute('UPDATE account_state SET cutoff=MAX(cutoff,?) WHERE owner_id=?',(stamp,owner))
         with self.db:
+            tracker = getattr(self,'growth',None)
+            if tracker is not None:
+                tracker.erase(owner)
             for account in accounts:
                 connections = [r[0] for r in self.db.execute('SELECT connection_id FROM connections WHERE account_id=?', (account,))]
                 for connection in connections:
@@ -104,12 +115,17 @@ class ProductState:
                 self.db.execute('DELETE FROM business_stats_events WHERE connection_id=?', (f'nyan-export:{account}',))
                 self.db.execute('UPDATE account_state SET last_event=NULL,since=? WHERE account_id=?', (int(time.time()),account))
             self.db.execute('DELETE FROM outbox WHERE recipient_id=?', (owner,))
+            if self.db.execute("SELECT 1 FROM sqlite_master WHERE name='archive_messages'").fetchone():
+                self.db.execute('DELETE FROM archive_versions WHERE entry_id IN (SELECT id FROM archive_messages WHERE owner_id=?)',(owner,))
+                self.db.execute('DELETE FROM archive_messages WHERE owner_id=?',(owner,))
             for table in ('profile_watchers','profile_changes','profile_photos','profile_settings'):
                 self.db.execute(f'DELETE FROM {table} WHERE owner_id=?', (owner,))
             self.db.execute('DELETE FROM business_stats_ui WHERE actor_id IN (SELECT account_id FROM account_state WHERE owner_id=?)', (owner,))
             self.db.execute('DELETE FROM style_emojis WHERE recipient_id=?', (owner,))
             self.db.execute('DELETE FROM settings WHERE recipient_id=?', (owner,))
             self.db.execute('DELETE FROM notification_preferences WHERE owner_id=?', (owner,))
+            if self.db.execute("SELECT 1 FROM sqlite_master WHERE name='avatar_refresh_limits'").fetchone():
+                self.db.execute('DELETE FROM avatar_refresh_limits WHERE owner_id=?',(owner,))
             self.db.execute('UPDATE account_state SET erased_through=MAX(erased_through,?) WHERE owner_id=?',(stamp,owner))
             account_set = set(accounts)
             connection_set = {row[0] for account in accounts for row in self.db.execute(

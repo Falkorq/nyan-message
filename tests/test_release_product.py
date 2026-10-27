@@ -97,14 +97,66 @@ class ProductTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_pause_stops_collection_and_resumption_rejects_old_queued_events(self):
         h=Harness();self.addCleanup(h.close)
-        raw=h.message();payload=h.ctx['normalize_update'](raw)
-        h.product.collection(1,False)
-        h.product.collection(1,True)
-        with h.db.event_transaction():h.ctx['apply_business'](1,payload,1)
-        self.assertIsNone(h.repo.stat(1,100,200))
-        payload['received_at']=int(time.time())+1
-        with h.db.event_transaction():h.ctx['apply_business'](2,payload,1)
+        start=h.db.execute('SELECT since FROM account_state WHERE account_id=100').fetchone()[0]
+        with patch('time.time',return_value=start+10):h.product.collection(1,False)
+        paused=h.message(date=start+15)
+        with patch('time.time',return_value=start+20):h.product.collection(1,True)
+        with patch('time.time',return_value=start+30):
+            await h.feed(paused)
+            self.assertIsNone(h.repo.stat(1,100,200))
+            await h.feed(h.message(2,date=start+21))
         self.assertEqual(h.repo.stat(1,100,200)[0]['total_messages'],1)
+
+    async def test_event_times_for_edits_and_first_connection(self):
+        h=Harness();self.addCleanup(h.close)
+        start=h.db.execute('SELECT since FROM account_state WHERE account_id=100').fetchone()[0]
+        await h.feed(h.message(1,date=start-1))
+        self.assertIsNone(h.ctx['load_message'](('c',200,1)))
+        await h.feed(h.message(2,date=start))
+        with patch('time.time',return_value=start+10):h.product.collection(1,False)
+        with patch('time.time',return_value=start+20):h.product.collection(1,True)
+        with patch('time.time',return_value=start+30):
+            await h.feed(h.message(3,'paused edit',start+15,date=start))
+            self.assertEqual(h.db.execute('SELECT COUNT(*) FROM archive_versions').fetchone()[0],1)
+            await h.feed(h.message(4,'active edit',start+21,date=start))
+            self.assertEqual(h.db.execute('SELECT COUNT(*) FROM archive_versions').fetchone()[0],2)
+            await h.feed(h.message(5,'unknown old edit',start+22,mid=2,date=start-1))
+            self.assertIsNone(h.ctx['load_message'](('c',200,2)))
+        self.assertEqual(h.cipher.open_payload({'old':h.ctx['load_message'](('c',200,1))})['old']['text'],'active edit')
+
+    async def test_erasure_blocks_late_messages_edits_and_each_deleted_subject(self):
+        h=Harness();self.addCleanup(h.close)
+        start=h.db.execute('SELECT since FROM account_state WHERE account_id=100').fetchone()[0]
+        await h.feed(h.message(date=start))
+        old=h.ctx['load_message'](('c',200,1))
+        with patch('time.time',return_value=start+10):h.product.erase(1,h.inbox)
+        with patch('time.time',return_value=start+20):h.product.collection(1,True)
+        with patch('time.time',return_value=start+30):
+            await h.feed(h.message(2,'late original',mid=2,date=start))
+            await h.feed(h.message(3,'late edit',start+21,date=start))
+            await h.feed(h.delete(4))
+            self.assertEqual(h.db.execute('SELECT COUNT(*) FROM archive_versions').fetchone()[0],0)
+            await h.feed(h.message(5,mid=3,date=start+21))
+            # A stale body left by an interrupted erasure is checked per mid.
+            h.ctx['save_message'](('c',200,1),old);h.db.commit()
+            await h.feed(h.message(6,'stale saved edit',start+25,date=start))
+            self.assertEqual(h.db.execute('SELECT COUNT(*) FROM archive_versions').fetchone()[0],1)
+            deleted=h.delete(7);deleted['deleted_business_messages']['message_ids']=[1,3,99]
+            await h.feed(deleted)
+        self.assertIsNotNone(h.ctx['load_message'](('c',200,1)))
+        self.assertIsNone(h.ctx['load_message'](('c',200,3)))
+        self.assertEqual([r[0] for r in h.db.execute('SELECT kind FROM archive_versions ORDER BY id')],['message','delete'])
+        self.assertEqual(h.db.execute('SELECT COUNT(*) FROM outbox').fetchone()[0],1)
+
+    async def test_delete_received_during_pause_is_dropped_after_resume(self):
+        h=Harness();self.addCleanup(h.close)
+        start=h.db.execute('SELECT since FROM account_state WHERE account_id=100').fetchone()[0]
+        await h.feed(h.message(date=start))
+        with patch('time.time',return_value=start+10):h.product.collection(1,False)
+        with patch('time.time',return_value=start+15):payload=h.ctx['normalize_update'](h.delete())
+        with patch('time.time',return_value=start+20):h.product.collection(1,True)
+        with h.db.event_transaction():h.ctx['apply_business'](3,payload,1)
+        self.assertIsNotNone(h.ctx['load_message'](('c',200,1)))
 
     async def test_no_public_auto_delete_activation_even_with_duplicate_accounts(self):
         h=Harness();self.addCleanup(h.close)

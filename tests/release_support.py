@@ -4,6 +4,7 @@ import asyncio
 import base64
 import json
 import logging
+import os
 from pathlib import Path
 import sqlite3
 import time
@@ -39,7 +40,9 @@ class Harness:
         self.inbox = DurableInbox(self.db,self.cipher)
         self.product = ProductState(self.db,self.routes)
         self.bot = SimpleNamespace(send_message=AsyncMock(),send_photo=AsyncMock(),process_new_updates=AsyncMock())
-        ctx = dict(db=self.db,db_path=Path(path),json=json,time=time,asyncio=asyncio,types=types,
+        from access_control import AccessManager
+        ctx = dict(db=self.db,db_path=Path(path),json=json,time=time,asyncio=asyncio,types=types,os=os,
+                   access=AccessManager(self.db,self.routes,{},set(self.routes)),
                    message_cipher=self.cipher,routes=self.routes,product=self.product,inbox=self.inbox,
                    business_tools=SimpleNamespace(repo=self.repo,service=BusinessToolsService(self.bot,self.repo,None,{}),
                           consume_self_deleted=self.repo.consume_self_deleted),
@@ -49,7 +52,8 @@ class Harness:
                    ApiTelegramException=ApiTelegramException)
         names = {'account_for','save_message','load_message','enqueue','apply_business','dispatch_incoming',
                  'normalize_update','record_from_message','message_details','notification_target','only_others_enabled',
-                 'deliver_row','outbox_worker','limited_send','DeliveryCancelled','store_connection','enqueue_html_notification'}
+                 'deliver_row','outbox_worker','limited_send','DeliveryCancelled','store_connection','enqueue_html_notification',
+                 'register_public_user'}
         nodes = [n for n in tree.body if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef,ast.ClassDef)) and n.name in names]
         exec(compile(ast.Module(body=nodes,type_ignores=[]),'isolated-app','exec'),ctx)
         async def recipient_for(connection):
@@ -58,8 +62,8 @@ class Harness:
         ctx['recipient_for']=recipient_for
         self.ctx = ctx
 
-    def message(self, uid=1, text='исходное синтетическое сообщение', edit=None, mid=1):
-        raw = dict(message_id=mid,business_connection_id='c',date=int(time.time())-100,
+    def message(self, uid=1, text='исходное синтетическое сообщение', edit=None, mid=1, date=None):
+        raw = dict(message_id=mid,business_connection_id='c',date=int(time.time()) if date is None else date,
                    chat=dict(id=200,type='private',first_name='Synthetic'),
                    **{'from':dict(id=200,is_bot=False,first_name='Synthetic')},text=text)
         if edit is not None:raw['edit_date']=edit

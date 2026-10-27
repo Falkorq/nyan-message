@@ -252,3 +252,53 @@ def truncate_html(value, limit=1024):
     parser.feed(value)
     parser.close()
     return parser.result()
+
+
+class _HtmlParts(HTMLParser):
+    """Split on decoded Unicode characters, reopening Telegram HTML entities.
+
+    UTF-16 budgets conservatively include both halves of astral characters.
+    Escaped text is re-escaped once; tags and attributes keep their formatting.
+    """
+    def __init__(self, limit):
+        super().__init__(convert_charrefs=True)
+        self.limit=limit
+        self.parts=[]; self.output=[]; self.stack=[]; self.visible=0; self.emoji=None
+
+    def flush(self):
+        if not self.visible:return
+        self.parts.append(''.join(self.output)+''.join('</'+tag+'>' for tag,_ in reversed(self.stack)))
+        self.output=[raw for _,raw in self.stack];self.visible=0
+
+    def handle_starttag(self, tag, attrs):
+        raw=self.get_starttag_text()
+        if self.emoji is not None:self.emoji.append(raw);return
+        if tag=='tg-emoji':self.emoji=[raw];return
+        self.output.append(raw);self.stack.append((tag,raw))
+
+    def handle_endtag(self, tag):
+        if self.emoji is not None:
+            self.emoji.append('</'+tag+'>')
+            if tag=='tg-emoji':
+                from ui_text import telegram_length
+                token=''.join(self.emoji);size=telegram_length(token,'HTML')
+                if size>self.limit:raise ValueError('Custom emoji exceeds the text budget')
+                if self.visible+size>self.limit:self.flush()
+                self.output.append(token);self.visible+=size;self.emoji=None
+            return
+        self.output.append('</'+tag+'>')
+        if self.stack and self.stack[-1][0]==tag:self.stack.pop()
+
+    def handle_data(self, data):
+        from html import escape
+        if self.emoji is not None:self.emoji.append(escape(data,quote=False));return
+        for char in data:
+            size=2 if ord(char)>0xffff else 1
+            if self.visible+size>self.limit:self.flush()
+            self.output.append(escape(char,quote=False));self.visible+=size
+
+
+def split_html(value, limit=900):
+    if limit<2:raise ValueError('HTML text budget is too small')
+    parser=_HtmlParts(limit);parser.feed(value);parser.close();parser.flush()
+    return parser.parts

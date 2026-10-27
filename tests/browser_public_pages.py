@@ -1,5 +1,6 @@
 """Run against the local synthetic browser fixture; no credentials or Telegram session."""
 import json
+import os
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
@@ -15,8 +16,8 @@ with sync_playwright() as p:
         page.on('pageerror',lambda error:errors.append(str(error)))
         requested=[]
         page.on('request',lambda request:requested.append(request.url))
-        for route,title in [('help','Помощь с Nyan'),('privacy','Данные и приватность'),('terms','Условия использования')]:
-            response=page.goto('http://127.0.0.1:8765/'+route)
+        for route,title in [('help','Помощь с Nyan'),('privacy','Политика конфиденциальности'),('terms','Пользовательское соглашение')]:
+            response=page.goto(os.getenv('PUBLIC_PREVIEW_URL','http://127.0.0.1:8765')+'/'+route)
             page.wait_for_load_state('networkidle')
             assert response.status==200
             assert page.locator('h1').inner_text()==title

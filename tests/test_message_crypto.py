@@ -13,7 +13,7 @@ from unittest.mock import Mock, AsyncMock, patch
 from contextlib import closing
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from message_crypto import MessageCipher, EncryptionError, FIELDS, STATS_FIELD, protected
+from message_crypto import MessageCipher, EncryptionError, FIELDS, STATS_FIELD, protected, text_metrics
 from generate_encryption_key import generate_key
 from migrate_message_texts import migrate
 from encrypted_backup import restore_backup
@@ -29,6 +29,22 @@ def record(text='Секретная фраза: коты коты привет �
 
 class CryptoTests(unittest.TestCase):
     def setUp(self):self.cipher=MessageCipher(key())
+
+    def test_unicode_words_keep_letters_and_accents_without_numeric_tokens(self):
+        text='Привіт їжачок ҐАНОК ўсё café cafe\u0301 γειά коты коты 2024 ² ① user_name_1'
+        chars,words=text_metrics({'text':text})
+        self.assertEqual(chars,len(text))
+        self.assertEqual(dict(words),{'привіт':1,'їжачок':1,'ґанок':1,'ўсё':1,'café':2,'γειά':1,'коты':2,'user':1,'name':1})
+
+    def test_unicode_counters_survive_encryption_without_opening_message_bodies(self):
+        original=record('Привіт ўсё café')
+        encrypted=self.cipher.protect_record(original)
+        real_open=self.cipher.open
+        def stats_only(value,field):
+            self.assertEqual(field,STATS_FIELD)
+            return real_open(value,field)
+        with patch.object(self.cipher,'open',side_effect=stats_only):
+            self.assertEqual(text_metrics(self.cipher.stats_record(encrypted)),text_metrics(original))
 
     def test_unicode_roundtrip_randomized_and_idempotent(self):
         original=record();encrypted=self.cipher.protect_record(original)
@@ -155,7 +171,7 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.db.executescript('''CREATE TABLE messages(connection_id TEXT,chat_id INTEGER,message_id INTEGER,data TEXT,created_at INTEGER,
           PRIMARY KEY(connection_id,chat_id,message_id));
           CREATE TABLE connections(connection_id TEXT,account_id INTEGER);
-          CREATE TABLE outbox(id INTEGER PRIMARY KEY,recipient_id INTEGER,data TEXT,created_at INTEGER);''')
+          CREATE TABLE outbox(id INTEGER PRIMARY KEY,recipient_id INTEGER,data TEXT,created_at INTEGER,failed INTEGER NOT NULL DEFAULT 0);''')
         self.repo=BusinessToolsRepository(self.db,{100:1},message_cipher=self.cipher);self.repo.migrate()
 
     def tearDown(self):self.db.close()

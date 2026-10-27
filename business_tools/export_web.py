@@ -25,7 +25,9 @@ def register_import(app, repository, routes, product, invalidate):
             raise web.HTTPServiceUnavailable(text='Импорт пока недоступен.')
 
     def allowed(job):
-        return (routes.get(job['actor'])==job['owner'] and job['account'] in repository.check_account(job['owner'])
+        memberships = getattr(product, 'memberships', None)
+        return ((memberships is None or memberships.pro(job['owner']))
+                and routes.get(job['actor'])==job['owner'] and job['account'] in repository.check_account(job['owner'])
                 and state(job['account'])==job['barrier'])
 
     def close_upload(job):

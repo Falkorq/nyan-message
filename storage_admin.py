@@ -19,7 +19,8 @@ from profile_monitor.repository import ProfileRepository
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['backup','restore'])
+    parser.add_argument('action', choices=['backup','restore','inbox-list','inbox-retry'])
+    parser.add_argument('--update-id', type=int, help='Quarantined update to retry; stop the bot first')
     parser.add_argument('--source', help='Encrypted backup for restore')
     parser.add_argument('--target', help='New, nonexistent SQLite path for restore')
     parser.add_argument('--ledger', help='Newest erasure-guard.aes, stored separately from backups')
@@ -30,12 +31,26 @@ def main():
     settings = dotenv_values(env)
     db_path = Path(settings.get('DB_PATH') or 'messages.sqlite3')
     if not db_path.is_absolute(): db_path = root/db_path
+    if args.action in ('inbox-list','inbox-retry'):
+        if not db_path.is_file():parser.error('Database does not exist')
+        with closing(sqlite3.connect(db_path,factory=AtomicConnection)) as db:
+            db.row_factory=sqlite3.Row
+            inbox=DurableInbox(db,cipher)
+            if args.action=='inbox-retry':
+                if args.update_id is None:parser.error('--update-id is required')
+                inbox.retry(args.update_id)
+                print('Update queued for retry:',args.update_id)
+            else:
+                for row in db.execute('SELECT update_id,attempts,last_error,quarantined_at FROM incoming_updates WHERE quarantined_at IS NOT NULL ORDER BY update_id LIMIT 100'):
+                    print(dict(row))
+                print('Health:',inbox.health())
+        return
     if args.action == 'backup':
         if not db_path.is_file(): parser.error('Database does not exist')
-        with closing(sqlite3.connect(db_path.as_uri()+'?mode=ro',uri=True)) as db:
-            result = backup_database(db,'regular',cipher=cipher)
         guard = ErasureGuard(db_path.with_name('erasure-guard.aes'),cipher)
-        if not guard.path.exists(): guard.record(0,0)
+        with closing(sqlite3.connect(db_path)) as db:
+            guard.initialize(db, allow_empty=os.getenv('ALLOW_EMPTY_ERASURE_LEDGER')=='1')
+            result = backup_database(db,'regular',cipher=cipher)
         # Only regular snapshots are pruned, never migration copies or arbitrary files.
         for path in result.parent.glob(db_path.stem+'-regular-*.sqlite3.aes'):
             if path.stat().st_mtime < time.time()-7*86400: path.unlink()
@@ -74,13 +89,14 @@ def main():
             # Old permissions and pending sends must never come alive from an old snapshot.
             with db:
                 db.execute('DELETE FROM invited_accounts')
+                db.execute('DELETE FROM public_accounts')
                 db.execute('DELETE FROM outbox')
                 db.execute('DELETE FROM incoming_updates')
                 db.execute('UPDATE account_state SET collecting=0,cutoff=?',(int(time.time()*1000),))
                 db.execute('UPDATE connections SET enabled=0,recipient_id=0')
                 db.execute('UPDATE profile_watchers SET enabled=0')
                 db.execute('CREATE TABLE IF NOT EXISTS initial_access_seeds(user_id INTEGER PRIMARY KEY)')
-                configured=settings.get('MTPROTO_ALLOWED_USER_IDS') or '6640457762,6851862358,803489862'
+                configured=settings.get('MTPROTO_ALLOWED_USER_IDS') or ''
                 for value in configured.replace(',',' ').split():
                     db.execute('INSERT OR IGNORE INTO initial_access_seeds VALUES(?)',(int(value),))
             db.close()
