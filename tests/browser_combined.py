@@ -20,13 +20,13 @@ with sync_playwright() as p:
         page.wait_for_function("() => document.getElementById('content').getAttribute('aria-busy')==='false'")
         contact=page.locator('.chat-row').filter(has=page.get_by_text('Синтетический чат 0',exact=True))
         expect(contact).to_have_count(1)
-        expect(contact).to_contain_text('Все ваши аккаунты · 2')
+        expect(contact).to_contain_text('Все твои аккаунты · 2')
         assert page.evaluate('state.overview.summary.chats')==65
         assert page.evaluate('state.overview.summary.messages')==66
         contact.click()
         page.wait_for_function("() => state.detail?.account_ids?.length===2 && document.getElementById('content').getAttribute('aria-busy')==='false'")
         assert page.evaluate('state.detail.own+state.detail.peer')==2
-        expect(page.locator('#chat-context')).to_contain_text('Все ваши аккаунты · 2')
+        expect(page.locator('#chat-context')).to_contain_text('Все твои аккаунты · 2')
         assert not page.evaluate('document.documentElement.scrollWidth>innerWidth')
         page.screenshot(path=str(out/f'combined-{width}-{theme}.png'))
         for label in ('Ритм','Медиа','Изменения','Общение'):

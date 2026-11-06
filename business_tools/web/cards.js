@@ -109,18 +109,18 @@
       $('card-share').hidden=!shareSupported || !navigator.canShare({files:[file]});
 
     }catch(error){
-      if(current===sequence){$('card-create').hidden=false;feedback(preview.hidden?'':'Показан предыдущий вариант. Обновите карточку перед отправкой.');feedback(deadline.expired()?'Создание заняло слишком много времени. Попробуйте ещё раз.':error.name==='AbortError'?'Создание отменено.':error.message,true);}
+      if(current===sequence){$('card-create').hidden=false;feedback(preview.hidden?'':'Показан предыдущий вариант. Обнови карточку перед отправкой.');feedback(deadline.expired()?'Создание заняло слишком много времени. Попробуй ещё раз.':error.name==='AbortError'?'Создание отменено.':error.message,true);}
     }finally{deadline.clear();lock(false);$('card-send').textContent='Отправить в бота';}
   };
   $('card-download').onclick=()=>{
     if(!file || !url)return;document.querySelector('.card-more').open=false;
     const a=document.createElement('a');a.href=url;a.download=file.name;document.body.append(a);a.click();a.remove();
-    feedback('PNG подготовлен к сохранению. Если Telegram не начал загрузку, отправьте карточку в бота.');
+    feedback('PNG подготовлен к сохранению. Если Telegram не начал загрузку, отправь карточку в бота.');
   };
   $('card-share').onclick=async()=>{
     if(!file || busy)return;
     try{await navigator.share({files:[file],title:'Мои итоги Nyan message'});}
-    catch(error){if(error.name!=='AbortError')feedback('Поделиться здесь не удалось. Нажмите «Отправить в бота» — карточка придёт в ваш чат.',true);}
+    catch(error){if(error.name!=='AbortError')feedback('Поделиться здесь не удалось. Нажми «Отправить в бота» — карточка придёт в ваш чат.',true);}
   };
   $('card-send').onclick=async()=>{
     if(!token || busy)return;document.querySelector('.card-more').open=false;
@@ -134,8 +134,8 @@
       const result=await response.json();
       if(!response.ok && result.code==='pro_required')window.nyanProGate?.();
       if(!response.ok)throw Error(result.error || 'Не удалось отправить карточку.');
-      feedback('Карточка в вашем чате с ботом. Откройте чат и перешлите фото друзьям.');
-    }catch(error){feedback('');feedback(error.name==='AbortError'?'Не удалось подтвердить отправку. Проверьте чат с ботом перед повторной попыткой.':error.message,true);}
+      feedback('Карточка в твоём чате с ботом. Открой чат и перешли фото друзьям.');
+    }catch(error){feedback('');feedback(error.name==='AbortError'?'Не удалось подтвердить отправку. Проверь чат с ботом перед повторной попыткой.':error.message,true);}
     finally{deadline.clear();lock(false);$('card-send').textContent='Отправить в бота';}
   };
 })();

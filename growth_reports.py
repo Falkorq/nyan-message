@@ -6,6 +6,7 @@ from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from growth import MOSCOW, day_of
+from storage_metrics import database_storage
 
 
 def ratio(a,b,percent=True):
@@ -28,7 +29,7 @@ class GrowthReport:
         users = {r['user_id']:dict(r) for r in self.db.execute('SELECT * FROM growth_users WHERE erased_at IS NULL')
                  if include_internal or r['user_id'] not in self.internal_ids}
         paid = [dict(r) for r in self.db.execute('SELECT p.*,s.net_rub,s.at settled_at FROM purchase_orders p '
-            'LEFT JOIN growth_settlements s ON s.order_id=p.id WHERE p.credited_at IS NOT NULL AND p.credited_at<=? '
+            "LEFT JOIN growth_settlements s ON s.order_id=p.id WHERE p.provider<>'balance' AND p.credited_at IS NOT NULL AND p.credited_at<=? "
             'ORDER BY p.credited_at,p.id',(self.now,)) if include_internal or r['owner_id'] not in self.internal_ids]
         memberships = {r['owner_id']:dict(r) for r in self.db.execute('SELECT * FROM memberships')}
         bonuses = {r['owner_id']:r['pro_until'] for r in self.db.execute('SELECT owner_id,pro_until FROM membership_bonuses')}
@@ -70,7 +71,7 @@ class GrowthReport:
         period_daily = [r for r in daily if r['day']>=day_of(start)]
         period_ui = {r['user_id'] for r in period_daily if r['ui_actions']>0}
         service_users = period_ui | {r['user_id'] for r in period_daily if r['business_messages']+r['edits']+r['deletions']>0} | {p['owner_id'] for p in selected}
-        period_orders = [dict(r) for r in self.db.execute('SELECT * FROM purchase_orders WHERE created_at BETWEEN ? AND ? '
+        period_orders = [dict(r) for r in self.db.execute("SELECT * FROM purchase_orders WHERE provider<>'balance' AND created_at BETWEEN ? AND ? "
                          'AND (subscription_root IS NULL OR subscription_root=id)', (start,end))
                          if include_internal or r['owner_id'] not in self.internal_ids]
         expenses = [dict(r) for r in self.db.execute('SELECT * FROM growth_expenses WHERE at BETWEEN ? AND ?', (start,end))]
@@ -167,7 +168,7 @@ class GrowthReport:
                         failed=scalar('outbox','SELECT COUNT(*) FROM outbox WHERE failed<>0')),
             last_poll=scalar('receiver_runtime','SELECT last_poll FROM receiver_runtime WHERE id=1',None),
             maintenance_at=scalar('business_stats_progress',"SELECT value FROM business_stats_progress WHERE name='maintenance_at'",None),
-            database_bytes=self.db.execute('PRAGMA page_count').fetchone()[0]*self.db.execute('PRAGMA page_size').fetchone()[0],
+            **database_storage(self.db),
             paused_collection=scalar('account_state','SELECT COUNT(DISTINCT owner_id) FROM account_state WHERE collecting=0'),
             paused_notifications=scalar('notification_preferences','SELECT COUNT(*) FROM notification_preferences WHERE paused=1'),
             erased_profiles=scalar('growth_users','SELECT COUNT(*) FROM growth_users WHERE erased_at IS NOT NULL'))

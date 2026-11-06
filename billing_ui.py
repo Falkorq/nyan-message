@@ -152,7 +152,7 @@ class BillingUI:
             fee_label = 'Platega' if order['provider']=='platega_crypto' else 'СБП'
             text += 'Включая комиссию '+fee_label+'. Стоимость Pro: '+escape(order['amount'])+' ₽.\n'
         if order['provider']=='platega_crypto':
-            text += 'Оплата криптовалютой по курсу Platega. Монету, сеть и сумму проверьте на платёжной странице.\n'
+            text += 'Оплата криптовалютой по курсу Platega. Монету, сеть и сумму проверь на платёжной странице.\n'
         until=datetime.fromtimestamp(expires,timezone(timedelta(hours=3))).strftime('%d.%m.%Y %H:%M МСК')
         text+='Срок счёта: до '+until+'.\n\nЗаказ: <code>'+escape(order['id'])+'</code>'
         if notice:text+='\n\n'+escape(notice)
@@ -165,7 +165,7 @@ class BillingUI:
         elif not expired:
             kb.row(self.button('Проверить ещё раз' if notice else 'Проверить оплату','bill:check:'+order['id']))
         else:
-            text+='\n\nВыберите способ оплаты, чтобы создать новый счёт.'
+            text+='\n\nВыбери способ оплаты, чтобы создать новый счёт.'
             kb.row(self.button('Создать новый счёт','bill:pay'))
         kb.row(self.button('Назад','bill:pay'))
         if notice and support_url():
@@ -323,7 +323,7 @@ class BillingUI:
                     return await self.send(actor,
                         '<b>Оплата временно недоступна</b>\n\n'
                         'Pro — '+self.price()+' за 30 дней.\n'
-                        'Попробуйте позже или выберите другой способ оплаты.',
+                        'Попробуй позже или выбери другой способ оплаты.',
                         self.back('bill:pay','К способам оплаты'))
                 if call.data.startswith('bill:stars:'):
                     provider = 'stars'
@@ -346,7 +346,7 @@ class BillingUI:
                     order = await self.billing.check(order_id, owner, force=True)
                     if order['credited_at'] is not None:
                         return await self.screen(actor)
-                    return await self.invoice_screen(actor,order,'Провайдер пока не подтвердил платёж. Проверьте ещё раз через 10 секунд.')
+                    return await self.invoice_screen(actor,order,'Провайдер пока не подтвердил платёж. Проверь ещё раз через 10 секунд.')
             except PaymentError as exc:
                 if checking_order is not None:
                     return await self.invoice_screen(actor,self.billing.order(checking_order['id'],owner),

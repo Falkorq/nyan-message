@@ -72,10 +72,10 @@ def guarded_callback(bot):
             try:
                 return await handler(call)
             except (ValueError, IndexError, KeyError, LookupError):
-                text = "⚠️ Некорректные данные кнопки. Откройте раздел заново через /menu"
+                text = "⚠️ Некорректные данные кнопки. Открой раздел заново через /menu"
             except Exception:
                 log.exception("Ошибка обработки кнопки %r", call.data)
-                text = "⚠️ Не удалось обновить экран. Откройте раздел заново через /menu"
+                text = "⚠️ Не удалось обновить экран. Открой раздел заново через /menu"
             finally:
                 if not getattr(call, "_answered", False):
                     call._answered = True
@@ -298,7 +298,7 @@ class BusinessToolsUI:
             markup = types.InlineKeyboardMarkup()
             markup.add(types.InlineKeyboardButton('Создать карточку',web_app=types.WebAppInfo(url)))
             await self.bot.send_message(msg.chat.id,
-                'Топ собеседников или общие итоги в картинке. Выберите период, проверьте предпросмотр и нажмите «Отправить в бота».',reply_markup=markup)
+                'Топ собеседников или общие итоги в картинке. Выбери период, проверь предпросмотр и нажми «Отправить в бота».',reply_markup=markup)
             return
         try:
             if not args:
@@ -308,7 +308,7 @@ class BusinessToolsUI:
                 text += '\n\nПодробно: <code>/chatstats @username</code> или «Статистика» в /menu'
             else:
                 if len(args) > 1 and not args[1].isdigit():
-                    raise ValueError("После имени чата укажите числовой ID аккаунта")
+                    raise ValueError("После имени чата укажи числовой ID аккаунта")
                 account_id = int(args[1]) if len(args) > 1 else None
                 matches = self.repo.matching_chats(owner_id, args[0], account_id)
                 if len(matches) == 1:
@@ -358,7 +358,7 @@ class BusinessToolsUI:
             else:
                 buttons += [[button(label,f'bt:screen:rank:{value}') for value,label in group] for group in (
                     [('active','Активность'),('voice','Голосовые'),('seconds','Длительность')],
-                    [('deleted','Удалено: собеседник'),('own_deleted','Удалено: вы')])]
+                    [('deleted','Удалено: собеседник'),('own_deleted','Удалено: ты')])]
             nav=[]
             if view['page']: nav.append(button('◀',f"bt:screen:page:{view['page']-1}"))
             if (view['page']+1)*6<view['total']: nav.append(button('▶',f"bt:screen:page:{view['page']+1}"))
@@ -399,7 +399,7 @@ class BusinessToolsUI:
                             for key,label in views.items()])
         if section in ('words','media'):
             buttons.append([button(label+(' ✓' if value==state['side'] else ''),f'bt:detail:side:{value}')
-                            for value,label in [('o','Вы'),('p','Собеседник'),('both','Оба')]])
+                            for value,label in [('o','Ты'),('p','Собеседник'),('both','Оба')]])
         nav=[]
         if state['detail_page']: nav.append(button('◀',f"bt:detail:page:{state['detail_page']-1}"))
         if state['detail_page']+1<total_pages: nav.append(button(f"{state['detail_page']+1}/{total_pages} ▶",f"bt:detail:page:{state['detail_page']+1}"))

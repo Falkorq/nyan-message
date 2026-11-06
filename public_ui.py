@@ -52,7 +52,7 @@ class PublicUI:
             'check': TEXT_EMOJI_IDS['success'][0],
             'test': TEXT_EMOJI_IDS['notifications'][0],
             'settings': TEXT_EMOJI_IDS['settings'][0],
-            'status': TEXT_EMOJI_IDS['success'][0],
+            'status': TEXT_EMOJI_IDS['account'][0],
             'notifications': TEXT_EMOJI_IDS['notifications'][0],
             'help': TEXT_EMOJI_IDS['question'][0],
             'data': '5778423822940114949',

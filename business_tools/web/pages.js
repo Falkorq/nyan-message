@@ -18,7 +18,7 @@
     const data=state.overview?.membership || {plan:document.documentElement.dataset.plan};
     const until=Number(data.pro_until),pro=data.plan==='pro',expired=!pro && until>0;
     $('membership-status').textContent=pro?(data.complimentary?'Pro · по приглашению':until>0?'Pro до '+new Date(until*1000).toLocaleDateString('ru-RU',{timeZone:'Europe/Moscow',day:'numeric',month:'long',year:'numeric'}):'Pro'):expired?'Free · Pro завершён':'Бесплатный тариф Free';
-    $('membership-note').textContent=pro?(data.complimentary?'Все возможности доступны.':until>Date.now()/1000 && until-Date.now()/1000<=7*86400?'Продлите заранее — оставшиеся дни сохранятся.':'Подробная статистика, архив и карточки.'):expired?'Уведомления работают бесплатно. Верните доступ к архиву и статистике.':'Уведомления и общие счётчики доступны бесплатно.';
+    $('membership-note').textContent=pro?(data.complimentary?'Все возможности доступны.':until>Date.now()/1000 && until-Date.now()/1000<=7*86400?'Продли заранее — оставшиеся дни сохранятся.':'Подробная статистика, архив и карточки.'):expired?'Уведомления работают бесплатно. Верни доступ к архиву и статистике.':'Уведомления и общие счётчики доступны бесплатно.';
     $('membership-action').textContent=pro?(data.complimentary || data.test_mode || !until?'Моя подписка':'Продлить Pro'):expired?'Вернуть Pro':'Возможности Pro';
     if(data.test_mode){$('membership-status').textContent+=' · тест';$('membership-note').textContent='Тестовый тариф. Покупки открываются отдельно в боте.';}
     $('settings-archive').textContent=pro?'Архив переписки':'Архив переписки · Pro';
@@ -29,7 +29,7 @@
       const response=await fetch('/api/preferences',{method,cache:'no-store',signal:deadline.signal,
         headers:{Authorization:`tma ${tg?.initData || ''}`,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
       const data=await response.json();if(!response.ok)throw Error(data.error);return data;
-    }catch(error){throw Error(deadline.expired()?(method==='GET'?'Настройки не загружены: ответ задерживается. Повторите загрузку.':'Сохранение не подтверждено: ответ задерживается. Откройте настройки ещё раз для проверки.'):error.name==='TypeError'?'Нет связи. Проверьте интернет и повторите изменение.':error.message);
+    }catch(error){throw Error(deadline.expired()?(method==='GET'?'Настройки не загружены: ответ задерживается. Повтори загрузку.':'Сохранение не подтверждено: ответ задерживается. Открой настройки ещё раз для проверки.'):error.name==='TypeError'?'Нет связи. Проверь интернет и повтори изменение.':error.message);
     }finally{deadline.clear();}
   }
   function paint(preferences){
@@ -66,7 +66,7 @@
     for(const row of states){
       const item=node('div',undefined,'connection-account'),copy=node('div');
       copy.append(node('strong',accounts.get(Number(row.account_id)) || 'Аккаунт · '+String(row.account_id).slice(-4)),node('p',labels[row.state] || 'Состояние неизвестно','note'));
-      if(['not_connected','disconnected'].includes(row.state))copy.append(node('p','Подключайте Nyan из этого аккаунта Telegram.','note'));
+      if(['not_connected','disconnected'].includes(row.state))copy.append(node('p','Подключай Nyan из этого аккаунта Telegram.','note'));
       const action=row.state==='paused'?button('Управлять сохранением',()=>botAction('data')):['not_connected','disconnected'].includes(row.state)?button('Подключить в боте',()=>botAction('connect')):row.state==='waiting'?button('Проверить сообщение',()=>botAction('check')):null;
       item.append(copy);if(action)item.append(action);box.append(item);
     }

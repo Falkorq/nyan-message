@@ -73,8 +73,8 @@ class AvatarRefreshTests(unittest.IsolatedAsyncioTestCase):
         resources=re.findall(r'(?:src|href)="(/[^"?]+\.(?:js|css)\?v=[^"]+)"',html)
         self.assertTrue(resources)
         self.assertEqual(resources,re.findall(r'(?:src|href)="(/[^"?]+\.(?:js|css)(?:\?[^\"]*)?)"',html))
-        self.assertEqual({url.split('?v=')[1] for url in resources},{'20261106-speed'})
-        self.assertIn('/material.js?v=20261106-speed',resources)
+        self.assertEqual({url.split('?v=')[1] for url in resources},{'20261106-traffic'})
+        self.assertIn('/material.js?v=20261106-traffic',resources)
         assets=Path(__file__).resolve().parents[1]/'business_tools'/'web'
         for url in resources:
             served=await self.client.get(url)

@@ -40,8 +40,8 @@ function generalAnalytics(){
   const hero=panel('Ваше общение');hero.classList.add('analytics-hero');
   hero.append(node('strong',fmt(s.messages),'hero-number'),node('p',plural(s.messages,'сообщение','сообщения','сообщений')+' за выбранный период','note'));
   const track=node('div',undefined,'split-track');const fill=node('span');fill.style.width=`${s.messages?100*s.own/s.messages:0}%`;track.append(fill);
-  track.setAttribute('role','img');track.setAttribute('aria-label',`От вас ${pct(s.own,s.messages)}, от собеседников ${pct(s.peer,s.messages)}`);
-  const balance=node('div',undefined,'hero-balance');balance.append(node('p',`Вы ${pct(s.own,s.messages)} · Собеседники ${pct(s.peer,s.messages)}`,'balance-caption'));
+  track.setAttribute('role','img');track.setAttribute('aria-label',`От тебя ${pct(s.own,s.messages)}, от собеседников ${pct(s.peer,s.messages)}`);
+  const balance=node('div',undefined,'hero-balance');balance.append(node('p',`Ты ${pct(s.own,s.messages)} · Собеседники ${pct(s.peer,s.messages)}`,'balance-caption'));
   const create=button('Создать карточку',()=>{state.cardChat=null;document.dispatchEvent(new CustomEvent('nyan-open-cards'));},'hero-card-action');create.append(icon('caret-right'));balance.append(create);hero.append(track,balance);
   $('content').append(hero,activityChart(d.days,'Общение по дням'),kpis([[s.chats,'Активных чатов',''],[m.voice || 0,'Голосовых',duration(m.voice_seconds || 0)],
     [(m.video_note || 0)+(m.video || 0),'Кружочков и видео',`${fmt(m.video_note)} кружочков · ${fmt(m.video)} видео`],
@@ -52,13 +52,13 @@ function generalAnalytics(){
 }
 function personalAnalytics(){
   const d=state.overview,m=d.mine;
-  $('content').append(kpis([[d.summary.own,'Ваших сообщений',''],[m.starts,'Начатых разговоров','После паузы больше 4 часов'],
+  $('content').append(kpis([[d.summary.own,'Твоих сообщений',''],[m.starts,'Начатых разговоров','После паузы больше 4 часов'],
     [fmt(m.length_mean),'Средняя длина','Символов · подробная история'],[duration(m.voice_seconds),'Голосом',`${fmt(m.voice)} ${plural(m.voice,'голосовое','голосовых','голосовых')}`]]));
-  const events=panel('Ваши сообщения');events.append(rows([['Отредактировано',fmt(m.edits)],['Удалено',fmt(m.deleted)],['Голосовых без длительности',fmt(m.voice_missing)]]));
+  const events=panel('Твои сообщения');events.append(rows([['Отредактировано',fmt(m.edits)],['Удалено',fmt(m.deleted)],['Голосовых без длительности',fmt(m.voice_missing)]]));
   $('content').append(events,coverage(d.coverage));
 }
 function rankingAnalytics(){
-  const items=[['total_messages','Все сообщения'],['peer_messages','От собеседника'],['voice','Голосовые'],['voice_seconds','Длительность'],['deleted','Удаления'],['own_deleted','Ваши удаления']];
+  const items=[['total_messages','Все сообщения'],['peer_messages','От собеседника'],['voice','Голосовые'],['voice_seconds','Длительность'],['deleted','Удаления'],['own_deleted','Твои удаления']];
   const metric=compactChoice('Показатель рейтинга',items,state.rank,value=>{state.rank=value;state.overviewAt=0;load();},'ranking-metric');
   delete metric.querySelector('select').dataset.leadingIcon;
   metric.prepend(node('span','Показатель:','metric-label'));
@@ -103,11 +103,11 @@ function detailMedia(d){
   }
   paintMedia();media.append(cards);$('content').append(media);
   const durationPanel=panel('Голосовые и кружочки','Известная длительность · подробная история');
-  for(const side of state.side==='both'?['o','p']:[state.side]){durationPanel.append(node('h3',side==='o'?'Вы':'Собеседник'),rows([
+  for(const side of state.side==='both'?['o','p']:[state.side]){durationPanel.append(node('h3',side==='o'?'Ты':'Собеседник'),rows([
     ['Голосовые',duration(d.durations[side].voice.seconds)],['Кружочки',duration(d.durations[side].video_note.seconds)],
     ['Без длительности',fmt(d.durations[side].voice.missing+d.durations[side].video_note.missing)]]));}
   $('content').append(durationPanel);
-  const words=panel('Частые слова',`${fmt(d.word_total)} слов · ${state.side==='both'?'оба автора':state.side==='o'?'ваши слова':'слова собеседника'}`);
+  const words=panel('Частые слова',`${fmt(d.word_total)} слов · ${state.side==='both'?'оба автора':state.side==='o'?'твои слова':'слова собеседника'}`);
   const cloud=node('div',undefined,'word-chips');const max=Math.max(1,...d.words.map(w=>w.count));
   for(const w of d.words.slice(0,12)){const chip=button('',()=>showWords(w.word),'word-chip');chip.classList.toggle('frequent',w.count/max>.6);chip.append(node('span',w.word),node('strong',fmt(w.count)));chip.setAttribute('aria-label',`${w.word}: ${fmt(w.count)}. Открыть список слов`);cloud.append(chip);}
   if(!d.words.length)empty(cloud,'Пока нет слов','За этот период нет сохранённой статистики слов.');words.append(cloud);

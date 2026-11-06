@@ -9,7 +9,7 @@ async function renderArchive(){
   const current=()=>seq===state.sequence && state.screen==='archive';
   const qbase=()=>new URLSearchParams({account:scope?.account_id || $('account').value || 'all',
     ...(scope?{chat:scope.chat_id}:{}),q:search.value.trim(),mode:selectedMode});
-  heading('Архив переписки',scope?'Сообщения выбранного чата':'Полученные сообщения из ваших чатов');
+  heading('Архив переписки',scope?'Сообщения выбранного чата':'Полученные сообщения из твоих чатов');
   $('settings-page').hidden=true;$('content').hidden=false;$('content').replaceChildren();
   const top=node('div',undefined,'archive-toolbar');
   top.append(actionItem('arrow-left',scope?'К статистике чата':'К чатам',()=>navigate('chats',scope)));
@@ -48,7 +48,7 @@ async function renderArchive(){
       more.hidden=!data.has_more;more.textContent=data.items.length?'Показать ещё':'Продолжить поиск';
       feedback.textContent=data.searches_revisions?'Поиск включает предыдущие редакции.':'';
       if(!list.children.length){
-        feedback.textContent=data.has_more?'В этой части истории совпадений нет. Продолжите поиск.':search.value?'Совпадений нет. Попробуйте другое слово или уберите фильтр.':'Здесь появится полученная переписка. Уже удалённые до подключения сообщения восстановить нельзя.';
+        feedback.textContent=data.has_more?'В этой части истории совпадений нет. Продолжи поиск.':search.value?'Совпадений нет. Попробуй другое слово или убери фильтр.':'Здесь появится полученная переписка. Уже удалённые до подключения сообщения восстановить нельзя.';
       }
     }catch(error){if(current() && turn===revision && error.name!=='AbortError'){feedback.textContent=error.message;more.hidden=false;more.textContent='Повторить';}}
     finally{if(turn===revision){busy=false;more.disabled=false;}}
@@ -71,7 +71,7 @@ async function renderArchive(){
     card.classList.toggle('archive-own',item.record?.sender_id===item.account_id);
     const meta=node('div',undefined,'archive-meta');
     const name=item.record?.chat_name || 'Чат '+item.chat_id;
-    const author=item.record?.sender_id===item.account_id?'Вы':item.record?.name || 'Собеседник';
+    const author=item.record?.sender_id===item.account_id?'Ты':item.record?.name || 'Собеседник';
     meta.append(node('strong',scope?author:name),node('span',stamp(item.record?.sent_at || item.observed_at)));
     card.append(meta);
     if(!scope)card.append(node('p',author,'note'));
@@ -109,12 +109,12 @@ async function renderArchive(){
       do{
         const query=new URLSearchParams(exportQuery);query.set('events','1');if(next)query.set('cursor',next);
         const data=await api('/api/archive',query,state.controller.signal);if(!current())return;
-        for(const item of data.items){const line=JSON.stringify(item)+'\n';bytes+=new Blob([line]).size;if(bytes>32*1024*1024)throw Error('Выгрузка больше 32 МБ. Выберите один чат или уточните поиск.');chunks.push(line);}
+        for(const item of data.items){const line=JSON.stringify(item)+'\n';bytes+=new Blob([line]).size;if(bytes>32*1024*1024)throw Error('Выгрузка больше 32 МБ. Выбери один чат или уточни поиск.');chunks.push(line);}
         next=data.cursor;feedback.textContent='Готовим выгрузку: '+fmt(chunks.length)+' событий…';
       }while(next);
       const blob=new Blob(chunks,{type:'application/x-ndjson;charset=utf-8'}),url=URL.createObjectURL(blob),link=node('a');
       link.href=url;link.download='nyan-archive'+(scope?'-'+scope.chat_id:'')+'.jsonl';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
-      feedback.textContent='Выгрузка готова: '+fmt(chunks.length)+' событий. Сохраните файл в безопасном месте.';
+      feedback.textContent='Выгрузка готова: '+fmt(chunks.length)+' событий. Сохрани файл в безопасном месте.';
     }catch(error){if(current() && error.name!=='AbortError')feedback.textContent=error.message;}
     finally{chunks.length=0;control.disabled=false;}
   }

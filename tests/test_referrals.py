@@ -150,6 +150,14 @@ class ReferralTests(unittest.IsolatedAsyncioTestCase):
             self.g.settlement(100,'internal','149')
         self.g.settlement(100,'internal','0')
         self.assertEqual(self.ref.wallet.balance(500),0)
+        from growth_reports import GrowthReport
+        report=GrowthReport(self.h.db,{100},self.h.routes,now=int(time.time())+1)
+        metrics=report.overview()['payments']
+        self.assertEqual(metrics['count'],0)
+        self.assertEqual(metrics['gross'],{})
+        self.assertEqual(metrics['attempts'],0)
+        self.assertEqual(report.user(600)['plan'],'pro')
+        self.assertEqual(report.payments()['orders'][0]['provider'],'balance')
 
     async def test_manual_payment_preserves_referral_days_and_erase_cannot_reset_gift(self):
         with patch('referrals.time.time',return_value=self.now):

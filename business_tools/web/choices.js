@@ -7,7 +7,7 @@
   const list=node('div',undefined,'choice-list');list.setAttribute('role','listbox');head.append(title,close);sheet.append(head,list);document.body.append(sheet);
   function label(select){
     const copy=select.labels?.[0]?.cloneNode(true);copy?.querySelectorAll('select,small,.choice-trigger,.choice-segments').forEach(el=>el.remove());
-    return select.getAttribute('aria-label') || copy?.textContent.trim() || 'Выберите';
+    return select.getAttribute('aria-label') || copy?.textContent.trim() || 'Выбери';
   }
   function choose(select,value){
     select.value=value;select.dispatchEvent(new Event('input',{bubbles:true}));select.dispatchEvent(new Event('change',{bubbles:true}));refresh();
@@ -47,7 +47,7 @@
       }else{
         item.widget.disabled=select.disabled;item.widget.setAttribute('aria-label',label(select));
         const option=select.selectedOptions[0];
-        item.widget.replaceChildren(node('span',option?.dataset.shortLabel || option?.textContent || 'Выберите'),icon('caret-down'));
+        item.widget.replaceChildren(node('span',option?.dataset.shortLabel || option?.textContent || 'Выбери'),icon('caret-down'));
         if(select.dataset.leadingIcon)item.widget.prepend(icon(select.dataset.leadingIcon));
         if(select.dataset.compact)item.widget.setAttribute('aria-label',label(select)+': '+option?.textContent);
         if(select.getAttribute('aria-describedby'))item.widget.setAttribute('aria-describedby',select.getAttribute('aria-describedby'));

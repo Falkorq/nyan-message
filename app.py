@@ -623,7 +623,7 @@ async def on_control(msg):
         return
     if command == "/setemoji":
         if not args or args[0].lower() not in ("delete", "edit"):
-            await bot.send_message(msg.chat.id, "Использование: /setemoji delete 🗑 или /setemoji edit ✏️. Можно ответить командой на сообщение с премиум-эмодзи.")
+            await bot.send_message(msg.chat.id, "Добавь премиум-эмодзи к /setemoji delete для удалений или /setemoji edit для правок. Или ответь командой на сообщение с ним.")
             return
         found = custom_emoji_from_message(msg)
         if found is None:
@@ -636,13 +636,13 @@ async def on_control(msg):
             (recipient_id, args[0].lower(), emoji_id, alt),
         )
         db.commit()
-        await bot.send_message(msg.chat.id, "Эмодзи сохранён. Проверить оформление: /style")
+        await bot.send_message(msg.chat.id, "Эмодзи сохранён. Посмотри пример: /style")
         return
     if command == "/style":
         await bot.send_message(
             msg.chat.id,
             "Отправь /setemoji delete с премиум-эмодзи для удалений и /setemoji edit с другим эмодзи для правок. "
-            "Можно ответить командой на сообщение, содержащее нужный эмодзи. Оформление задаётся отдельно для каждого получателя.\n\nПример:",
+            "Или ответь командой на сообщение с нужным эмодзи. Это оформление только твоих уведомлений.\n\nПример:",
         )
         example = {"name": "Пример", "sender_id": None, "username": None, "sent_at": int(time.time())}
         example_account_id = next(a for a,o in routes.items() if o==recipient_id)

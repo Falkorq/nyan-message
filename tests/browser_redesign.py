@@ -1,5 +1,5 @@
 """Three-hub M3 regression checks, using synthetic data and no Telegram calls."""
-import hashlib,hmac,json,time,os
+import hashlib,hmac,json,time,os,re
 from pathlib import Path
 from urllib.parse import urlencode
 from playwright.sync_api import sync_playwright,expect
@@ -63,7 +63,7 @@ with sync_playwright() as p:
         expect(page.locator('#card-download')).to_be_visible()
         page.locator('.card-more summary').click()
         page.locator('#card-send').click()
-        expect(page.locator('#card-status')).to_contain_text('Карточка в вашем чате с ботом',timeout=15000)
+        expect(page.locator('#card-status')).to_contain_text('Карточка в твоём чате с ботом',timeout=15000)
         page.screenshot(path=str(out/f'cards-{width}.png'))
         page.keyboard.press('Escape');expect(page.locator('#cards-sheet')).not_to_be_visible()
         page.locator('#navigation [data-screen=chats]').click()
@@ -128,7 +128,7 @@ with sync_playwright() as p:
         expect(page.locator('#notification-delivery-note')).not_to_be_visible()
         page.screenshot(path=str(out/f'settings-{width}.png'),full_page=True)
         page.locator('#settings-segments').get_by_role('button',name='Данные',exact=True).click()
-        expect(page.locator('#saving-status')).to_contain_text('Сохранение:')
+        expect(page.locator('#saving-status')).to_contain_text(re.compile('Сохранение:|Активных подключений:|Часть аккаунтов на паузе'))
         expect(page.locator('#manage-data')).to_be_visible()
         expect(page.locator('#notification-controls')).not_to_be_visible()
         page.locator('#settings-segments').get_by_role('button',name='Оформление',exact=True).click()

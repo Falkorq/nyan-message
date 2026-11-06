@@ -8,7 +8,7 @@ from profile_monitor.style import icon
 
 TITLE_ICONS = {
     'Nyan message': 'bot', 'Добро пожаловать в Nyan': 'bot',
-    'Подключить аккаунт': 'account', 'Состояние бота': 'success',
+    'Подключить аккаунт': 'account', 'Состояние бота': 'account', 'Твой аккаунт': 'account',
     'Проверка подключения': 'account',
     'Настройки': 'settings',
     'Уведомления о сообщениях': 'notifications', 'Мои данные': 'saved',

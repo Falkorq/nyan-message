@@ -44,7 +44,7 @@ with sync_playwright() as p:
    ctx.close()
  for actor,name,text in [(500,'not-connected','Аккаунт ещё не подключён'),(600,'waiting-first-event','Ждём первое событие'),(700,'disconnected','Соединение отключено'),(999,'no-invitation','Нет доступа')]:
   ctx,page=page_for(actor);assert text in page.locator('body').inner_text(),name;check(page,name);ctx.close()
- ctx,page=page_for(expired=True);assert 'Откройте приложение заново' in page.locator('body').inner_text();assert page.get_by_role('button',name='Открыть заново из бота').is_visible();check(page,'expired-auth');ctx.close()
+ ctx,page=page_for(expired=True);assert 'Открой приложение заново' in page.locator('body').inner_text();assert page.get_by_role('button',name='Открыть заново из бота').is_visible();check(page,'expired-auth');ctx.close()
  ctx,page=page_for(outside=True);assert '/chatstats' in page.locator('body').inner_text();check(page,'outside-telegram');ctx.close()
  ctx,page=page_for(reduced=True);assert page.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches");check(page,'reduced-motion')
  # Keep the last successful screen during a transient server error.

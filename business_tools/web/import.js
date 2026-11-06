@@ -9,11 +9,11 @@
     const deadline=requestDeadline(null,20000);
     try{
       const response=await fetch(path,{method,headers:{Authorization:`tma ${tg?.initData || ''}`},cache:'no-store',signal:deadline.signal});
-      let data;try{data=await response.json();}catch{throw Error('Сервис временно недоступен. Повторите позже.');}
+      let data;try{data=await response.json();}catch{throw Error('Сервис временно недоступен. Повтори позже.');}
       if(!response.ok && data.code==='pro_required')window.nyanProGate?.();
       if(!response.ok)throw Error(data.error || 'Не удалось выполнить запрос.');
       return data;
-    }catch(e){if(e.name==='AbortError')throw Error('Ответ задерживается. Откройте импорт ещё раз, чтобы проверить состояние.');throw e;}
+    }catch(e){if(e.name==='AbortError')throw Error('Ответ задерживается. Открой импорт ещё раз, чтобы проверить состояние.');throw e;}
     finally{deadline.clear();}
   }
   function paint(){
@@ -30,11 +30,11 @@
     if(!job){progress.textContent='';return;}
     const p=job.preview;
     if(p){
-      preview.append(node('h3',p.name),rows([['Сообщений',fmt(p.messages)],['От вас',fmt(p.own)],['От собеседника',fmt(p.peer)],['Период',`${importDate(p.first_at)} — ${importDate(p.last_at)}`]]));
+      preview.append(node('h3',p.name),rows([['Сообщений',fmt(p.messages)],['От тебя',fmt(p.own)],['От собеседника',fmt(p.peer)],['Период',`${importDate(p.first_at)} — ${importDate(p.last_at)}`]]));
       if(p.service)preview.append(node('p',`${fmt(p.service)} служебных записей не входят в число сообщений.`,'note'));
     }
     if(job.state==='reading')progress.textContent='Проверяем экспорт…';
-    if(job.state==='preview')progress.textContent='Файл проверен. Подтвердите добавление в статистику.';
+    if(job.state==='preview')progress.textContent='Файл проверен. Подтверди добавление в статистику.';
     if(job.state==='importing')progress.textContent=`Обработано ${fmt(job.processed)} из ${fmt(p?.messages)} · добавлено ${fmt(job.added)}`;
     if(job.state==='done')progress.textContent=`Готово. Добавлено ${fmt(job.added)}, уже были учтены: ${fmt(job.skipped)}.`;
     if(['stopped','error'].includes(job.state)){progress.textContent=`Импорт остановлен. Добавлено ${fmt(job.added)}.`;message(job.error);}
@@ -57,8 +57,8 @@
   $('import-upload').onclick=()=>{
     const selected=file.files[0];
     if(!selected || busy)return;
-    if(!/\.json$/i.test(selected.name)){message('Выберите result.json из экспорта одного чата.');return;}
-    if(selected.size>128*1024*1024){message('Максимальный размер файла — 128 МБ. Экспортируйте один чат без медиа.');return;}
+    if(!/\.json$/i.test(selected.name)){message('Выбери result.json из экспорта одного чата.');return;}
+    if(selected.size>128*1024*1024){message('Максимальный размер файла — 128 МБ. Экспортируй один чат без медиа.');return;}
     if(!account.value){message('Для импорта нужно подключение к боту.');return;}
     busy=true;message('');$('import-upload').disabled=true;progress.textContent='Загружаем файл…';
     const xhr=new XMLHttpRequest();xhr.open('POST',`/api/import/preview?account=${encodeURIComponent(account.value)}`);
@@ -66,12 +66,12 @@
     xhr.upload.onprogress=e=>{progress.textContent=e.lengthComputable?(e.loaded===e.total?'Проверяем экспорт…':`Загружаем файл: ${Math.round(100*e.loaded/e.total)}%`):'Загружаем файл…';};
     const fail=text=>{busy=false;job=null;paint();message(text);};
     xhr.onload=()=>{
-      let data;try{data=JSON.parse(xhr.responseText);}catch{fail('Сервис не принял файл. Проверьте соединение и попробуйте ещё раз.');return;}
+      let data;try{data=JSON.parse(xhr.responseText);}catch{fail('Сервис не принял файл. Проверь соединение и попробуй ещё раз.');return;}
       if(xhr.status<200 || xhr.status>=300){fail(data.error || 'Не удалось проверить экспорт.');return;}
       busy=false;job=data;paint();
     };
-    xhr.onerror=()=>fail('Не удалось загрузить файл. Проверьте соединение и откройте импорт ещё раз.');
-    xhr.ontimeout=()=>fail('Загрузка заняла слишком долго. Откройте импорт заново, чтобы проверить состояние.');
+    xhr.onerror=()=>fail('Не удалось загрузить файл. Проверь соединение и открой импорт ещё раз.');
+    xhr.ontimeout=()=>fail('Загрузка заняла слишком долго. Открой импорт заново, чтобы проверить состояние.');
     xhr.send(selected);
   };
   $('import-start').onclick=async()=>{

@@ -21,7 +21,7 @@ with sync_playwright() as p:
         ctx.add_init_script('localStorage.setItem("nyan-interface",'+json.dumps(json.dumps({'theme':theme,'avatars':False}))+');window.Telegram={WebApp:{initData:'+json.dumps(urlencode(fields))+',ready(){},expand(){},BackButton:{onClick(){},show(){},hide(){}},isVersionAtLeast(){return false;}}};')
         page=ctx.new_page();page.on('pageerror',lambda error:errors.append(str(error)))
         page.route('https://telegram.org/**',lambda route:route.abort())
-        page.goto(base+'/#chats');expect(page.locator('.chat-row').first).to_be_visible();page.locator('#page-actions').click();page.get_by_role('button',name='Архив переписки',exact=True).click()
+        page.goto(base+'/#chats');expect(page.locator('.chat-row').first).to_be_visible();page.locator('#page-actions').click();page.locator('#action-sheet').get_by_role('button',name='Архив переписки',exact=True).click()
         expect(page.locator('#title')).to_have_text('Архив переписки')
         expect(page.locator('.archive-message').first).to_be_visible()
         assert not page.evaluate('document.documentElement.scrollWidth>innerWidth')

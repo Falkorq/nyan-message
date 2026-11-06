@@ -55,10 +55,10 @@ def guarded_callback(bot):
             try:
                 return await handler(call)
             except (ValueError, IndexError, KeyError):
-                text = "⚠️ Некорректные данные кнопки. Откройте раздел заново через /menu"
+                text = "⚠️ Некорректные данные кнопки. Открой раздел заново через /menu"
             except Exception:
                 log.exception("Ошибка обработки кнопки %r", call.data)
-                text = "⚠️ Не удалось обновить экран. Откройте раздел заново через /menu"
+                text = "⚠️ Не удалось обновить экран. Открой раздел заново через /menu"
             finally:
                 if not getattr(call, "_answered", False):
                     call._answered = True
@@ -127,7 +127,7 @@ class ProfileUI:
                 await self.render_watch(state["chat_id"], state["message_id"],
                                         f"{result_icon} @{escape(str(snapshot.username or snapshot.user_id))} {result}")
             except Exception as exc:
-                await self.render_watch(state["chat_id"], state["message_id"], f"{icon('error')} Не удалось добавить профиль. Проверьте @username и повторите позже.")
+                await self.render_watch(state["chat_id"], state["message_id"], f"{icon('error')} Не удалось добавить профиль. Проверь @username и повтори позже.")
 
         guard = guarded_callback(bot)
 
@@ -156,7 +156,7 @@ class ProfileUI:
             if not await self.authorized_callback(call): return
             self.pending_add[call.from_user.id] = {"chat_id": call.message.chat.id, "message_id": call.message.message_id}
             await self.edit_text(call.message.chat.id, call.message.message_id,
-                f"{icon('add')} <b>Добавление профиля</b>\n\n{icon('info')} Отправьте следующим сообщением "
+                f"{icon('add')} <b>Добавление профиля</b>\n\n{icon('info')} Отправь следующим сообщением "
                 "<code>@username</code> или числовой ID.",
                 keyboard([button("◀ Назад", "pm:nav:watch")]))
 
@@ -221,7 +221,7 @@ class ProfileUI:
                 note = (f"{icon('changed')} Изменения найдены" if changes
                         else f"{icon('success')} Проверено. Новых изменений нет")
             except Exception as exc:
-                note = f"{icon('warning')} Сейчас проверить не удалось. Повторите позже."
+                note = f"{icon('warning')} Сейчас проверить не удалось. Повтори позже."
             await self.render_user(call.message.chat.id, call.message.message_id, int(user_id), int(page), source, note)
 
         @bot.callback_query_handler(func=lambda c: c.data and c.data.startswith("pm:askoff:"))
@@ -308,7 +308,7 @@ class ProfileUI:
                 result_icon = icon("success" if added else "add")
                 await self.send_html(msg.chat.id, f"{result_icon} Профиль @{escape(str(snapshot.username or snapshot.user_id))} {result}")
             except Exception as exc:
-                await self.send_html(msg.chat.id, f"{icon('error')} Не удалось добавить профиль. Проверьте @username и повторите позже.")
+                await self.send_html(msg.chat.id, f"{icon('error')} Не удалось добавить профиль. Проверь @username и повтори позже.")
         elif command == "/unwatch":
             ok = bool(args) and self.service.unwatch(owner_id, args[0])
             await self.send_html(msg.chat.id, (f"{icon('watch_disabled')} Отслеживание отключено" if ok
@@ -325,11 +325,11 @@ class ProfileUI:
 
     async def send_main(self, chat_id):
         async def send(image):
-            return await self.bot.send_photo(chat_id, image, caption=f"{icon('profiles')} <b>Наблюдение за профилями</b>\n\nСледите за изменениями имени, username, описания и фото выбранных людей. Начните с добавления профиля.", parse_mode="HTML", reply_markup=self.main_keyboard(chat_id))
+            return await self.bot.send_photo(chat_id, image, caption=f"{icon('profiles')} <b>Наблюдение за профилями</b>\n\nСледи за изменениями имени, username, описания и фото выбранных людей. Начни с добавления профиля.", parse_mode="HTML", reply_markup=self.main_keyboard(chat_id))
         return await self.banners.use(banner_for('private_profiles') or self.placeholder, send)
 
     async def render_main(self, chat_id, message_id):
-        await self.edit_text(chat_id, message_id, f"{icon('profiles')} <b>Наблюдение за профилями</b>\n\nСледите за изменениями имени, username, описания и фото выбранных людей. Начните с добавления профиля.", self.main_keyboard(chat_id), banner='private_profiles')
+        await self.edit_text(chat_id, message_id, f"{icon('profiles')} <b>Наблюдение за профилями</b>\n\nСледи за изменениями имени, username, описания и фото выбранных людей. Начни с добавления профиля.", self.main_keyboard(chat_id), banner='private_profiles')
 
     def main_keyboard(self, actor_id=None):
         if not self.profile_access(actor_id):
@@ -358,7 +358,7 @@ class ProfileUI:
         owner_id = self.owner(chat_id)
         rows = self.repo.list(owner_id); total = len(rows); page = max(0, min(page, max(0, (total-1)//PAGE_SIZE)))
         shown = rows[page*PAGE_SIZE:(page+1)*PAGE_SIZE]
-        lines = [f"{icon('list')} <b>Мои профили</b>\nОткройте профиль, чтобы увидеть историю или остановить наблюдение.", ""]
+        lines = [f"{icon('list')} <b>Мои профили</b>\nОткрой профиль, чтобы увидеть историю или остановить наблюдение.", ""]
         buttons = []
         for row in shown:
             changed = self.repo.history(owner_id, row["user_id"], limit=1)
@@ -366,7 +366,7 @@ class ProfileUI:
             lines.append(f"{icon('profiles')} {escape(self.row_name(row))}\n{icon('check')} Проверка: {stamp(row['last_checked_at'])}"
                          f"\n{icon('history')} Изменения: {state_icon} {'Есть' if changed else 'Нет'}")
             buttons.append([button(self.row_name(row)[:32], f"pm:user:{row['user_id']}:{page}:{source}")])
-        if not shown: lines.append("Пока нет профилей. Нажмите «Добавить профиль», чтобы начать.")
+        if not shown: lines.append("Пока нет профилей. Нажми «Добавить профиль», чтобы начать.")
         nav = []
         if page: nav.append(button("◀", f"pm:list:{page-1}:{source}"))
         if (page+1)*PAGE_SIZE < total: nav.append(button("▶", f"pm:list:{page+1}:{source}"))
@@ -387,7 +387,7 @@ class ProfileUI:
                 f"{'отслеживается' if row['enabled'] else 'отключён'}\n{icon('tools')} Описание: {bio_line}"
                 f"\n{icon('history')} Последняя проверка: {stamp(row['last_checked_at'])}"
                 f"\n{icon('date')} Дата добавления: {stamp(row['added_at'], True)}")
-        if row["last_error"]: text += "\nПоследняя проверка не удалась. Попробуйте «Проверить сейчас» позже."
+        if row["last_error"]: text += "\nПоследняя проверка не удалась. Попробуй «Проверить сейчас» позже."
         if notice: text += "\n\n" + notice
         await self.edit_text(chat_id, message_id, text, keyboard(
             [button("История изменений", f"pm:hist:{user_id}:0:{page}:{source}"), button("Сохранённые фото", f"pm:photos:{user_id}:0:{page}:{source}")],
@@ -463,13 +463,13 @@ class ProfileUI:
                     + ' При выключении наблюдение продолжится, но бот не будет присылать найденные изменения.')
             rows = [[button('Присылать изменения', 'pm:set:notify:1')], [button('Не присылать изменения', 'pm:set:notify:0')]]
         elif field == 'interval':
-            text = 'Как часто проверять профили\n\nВыберите промежуток между проверками. Если Telegram ограничит запросы, проверка может произойти позже.'
+            text = 'Как часто проверять профили\n\nВыбери промежуток между проверками. Если Telegram ограничит запросы, проверка может произойти позже.'
             rows = [[button('Каждые 5 минут', 'pm:set:interval:300'), button('Каждые 15 минут', 'pm:set:interval:900')],
                     [button('Каждые 30 минут', 'pm:set:interval:1800'), button('Каждый час', 'pm:set:interval:3600')]]
         elif field == 'photos':
             text = ('Сохранение фото профилей\n\n'
                     + ('Новые фото сохраняются.' if row['keep_photos'] else 'Новые фото не сохраняются.')
-                    + ' Выключение остановит сохранение новых версий. Уже сохранённые фото останутся до истечения срока хранения или удаления ваших данных.')
+                    + ' Выключение остановит сохранение новых версий. Уже сохранённые фото останутся до истечения срока хранения или удаления твоих данных.')
             rows = [[button('Сохранять новые фото', 'pm:set:photos:1')], [button('Не сохранять новые фото', 'pm:set:photos:0')]]
         elif field == 'format':
             text = 'Вид уведомлений о профилях\n\nКратко: только изменившиеся поля. Подробно: больше сведений о профиле и изменениях.'

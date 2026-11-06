@@ -32,8 +32,10 @@ def instruction(archive,release_date):
 
 Архив: `{archive}`. Это полный текущий код для обновления существующего
 хостинга: `app.py` находится в корне, папки модулей и ресурсов сохранены.
-Включены изменения первого запуска, Free/Pro, подписки, уведомлений,
-аватарок, архива, истории профилей и аналитики интереса к Pro.
+Включены preflight и корректное завершение, онбординг, Free/Pro, пробник,
+нативная Stars-подписка, СБП, реферальный баланс, ручные заявки на вывод,
+аналитика, свайп панелей и контроль размера SQLite. Это локально проверенная
+сборка; живые платежи и устройства остаются гейтом закупки.
 
 В архиве нет `.env`, баз SQLite и WAL/SHM, ключей, Telegram-сессий,
 пользовательских фото, резервных копий, тестов и локальных отчётов.
@@ -54,18 +56,31 @@ def instruction(archive,release_date):
    в панели хостинга. Изменения схемы выполняются приложением автоматически.
    Не запускайте второй экземпляр с тем же токеном.
 6. Полностью закройте и заново откройте Mini App. Версия локальных CSS/JS —
-   `20261106-speed`; загружать нужно всю папку `business_tools/web` и все
+   `20261106-traffic`; загружать нужно всю папку `business_tools/web` и все
    Python-модули, включая новый `business_tools/web_engagement.py`.
 7. На тестовом аккаунте проверьте `/start`, `/connect`, `/check`, `/status`,
    уведомления о правке и удалении, Free/Pro, архив, срок подписки и переход
-   к боту с закрытием Mini App. У подключения сохранён диплинк
-   `tg://settings/edit_profile` и подпись «Изменить профиль Telegram».
+   к боту с закрытием приложения. Сверьте /status и статистику после запуска.
+   Повторите сценарий на iPhone, Android и ПК до закупки.
 
 Для СБП через Platega задайте PLATEGA_PAYMENTS_ENABLED=1, PLATEGA_MERCHANT_ID
 и PLATEGA_SECRET. В кабинете Platega укажите HTTPS callback:
 WEBAPP_URL/payments/webhooks/platega. Покупка даёт 30 дней Pro, без автосписаний.
 Без включения провайдера СБП отображается информационно. Цена и доступные
 способы определяются конфигурацией сервера; настройка описана в документации проекта.
+Stars: PRO_PRICE_STARS=199, нативное списание каждые 30 дней. Старые счета
+сохраняют свои условия. Проверьте оплату, повтор квитанции, отмену и настоящий
+следующий период подписки — локальный тест не заменяет автопродление.
+Пробник: PRO_BONUS_CHANNEL=@nyanPJ, бот должен быть администратором канала.
+В BotFather включите inline mode для кнопки «Поделиться» в рефералке;
+при выключенном inline используется обычная ссылка публикации.
+REFERRAL_TEST_USER_IDS дополняет тестовые исключения. Награда 40% выдаётся
+только после ввода владельцем фактической чистой RUB-выручки в /admin.
+Проверьте новую пару (+3 дня, лимит 30/30), баланс и продление. Вывод от
+900 RUB — только ручной перевод оператором; журнал сам денег не переводит.
+В /admin → Сервис проверьте очистку, размер БД + WAL/SHM и свободный диск.
+Рабочий сервер не обновлять без явной команды владельца. Перед обновлением
+обязательны бэкап и план возврата к прежнему коду вместе с совместимой БД.
 Нативные действия Telegram Android/iOS и реальные платежи требуют проверки
 на хостинге; синтетические локальные проверки их не подтверждают.
 
@@ -119,7 +134,7 @@ def main():
 
     if not args.runtime_only:
         content['HOSTING_UPDATE.md']=instruction(output.name,args.release_date.isoformat()).encode('utf-8')
-        manifest={'release_date':args.release_date.isoformat(),'entrypoint':'app.py','static_version':'20261106-speed',
+        manifest={'release_date':args.release_date.isoformat(),'entrypoint':'app.py','static_version':'20261106-traffic',
             'files':{name:{'bytes':len(data),'sha256':digest(data)} for name,data in sorted(content.items())}}
         content['RELEASE_MANIFEST.json']=(json.dumps(manifest,ensure_ascii=False,indent=2)+'\n').encode('utf-8')
     if len({name.casefold() for name in content})!=len(content):raise ValueError('Duplicate archive names')
