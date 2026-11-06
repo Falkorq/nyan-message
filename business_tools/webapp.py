@@ -1,5 +1,6 @@
 """Telegram statistics Mini App with explicit, authenticated history imports."""
 import asyncio
+import base64
 from concurrent.futures import ThreadPoolExecutor
 from collections import defaultdict, deque, OrderedDict
 import sqlite3
@@ -7,6 +8,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import ssl
 import time
 from pathlib import Path
@@ -68,6 +70,10 @@ def validate_url(url):
 
 def create_app(token, repository, service, routes, avatars=None, product=None, inbox=None, profile_module=None, memberships=None, billing=None, growth_admin=None):
     assets = Path(__file__).with_name('web')
+    bootstrap = re.search(r'<script id="appearance-bootstrap">(.*?)</script>',
+                          (assets / 'index.html').read_text(encoding='utf-8'), re.S)
+    bootstrap_hash = ('sha256-' + base64.b64encode(hashlib.sha256(
+        bootstrap.group(1).encode('utf-8')).digest()).decode('ascii')) if bootstrap else ''
     avatars = avatars or AvatarCache(service.bot, repository.db)
     cache_revision.install(repository.db)
 
@@ -178,11 +184,19 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
             response = web.json_response({'error':'Сервис временно недоступен. Попробуйте позже или обратитесь в поддержку.', 'code':'server_error'}, status=500)
         # Only authorized avatar responses may be kept privately by the browser.
         # Every reuse revalidates through the ownership checks above.
-        if not (request.path.startswith('/api/avatars/') and response.status in (200, 304)):
+        if request.path.startswith('/api/'):
+            if not (request.path.startswith('/api/avatars/') and response.status in (200, 304)):
+                response.headers['Cache-Control'] = 'no-store'
+        elif isinstance(response, web.FileResponse) and response.status in (200, 304) and Path(request.path).suffix in ('.js', '.css', '.woff2', '.jpg', '.webp', '.svg'):
+            response.headers['Cache-Control'] = ('public, max-age=31536000, immutable'
+                if request.query.get('v') else 'public, max-age=0, must-revalidate')
+        elif request.path.startswith('/payments/') or response.status >= 400:
             response.headers['Cache-Control'] = 'no-store'
+        else:
+            response.headers['Cache-Control'] = 'no-cache'
         response.headers['X-Content-Type-Options'] = 'nosniff'
         response.headers['Referrer-Policy'] = 'no-referrer'
-        response.headers['Content-Security-Policy'] = "default-src 'self'; script-src 'self' https://telegram.org; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; frame-ancestors 'self' https://web.telegram.org https://*.telegram.org"
+        response.headers['Content-Security-Policy'] = "default-src 'self'; script-src 'self' https://telegram.org '" + bootstrap_hash + "'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; frame-ancestors 'self' https://web.telegram.org https://*.telegram.org"
         return response
 
     def filters(request):
@@ -321,7 +335,7 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
                 raise web.HTTPNotFound()
             return web.FileResponse(image)
         if filename not in ('archive.js','archive.css','admin.html','admin.js','admin.css','index.html', 'app.js', 'import.js', 'cards.js', 'choices.js', 'pages.js', 'material.js', 'hubs.js', 'm3-palettes.css', 'redesign.css', 'inter-400.ttf', 'inter-600.ttf', 'inter-700.ttf', 'style.css', 'public.css', 'nyan-icon.jpg', 'icons.svg',
-                            'inter-400.ttf', 'inter-600.ttf', 'inter-700.ttf'):
+                            'inter-400.woff2', 'inter-600.woff2', 'inter-700.woff2', 'nyan-icon.webp'):
             raise web.HTTPNotFound()
         return web.FileResponse(assets / filename)
 

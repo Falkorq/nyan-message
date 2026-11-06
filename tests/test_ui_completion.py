@@ -68,18 +68,18 @@ class AvatarRefreshTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_served_resources_match_current_files_and_share_version(self):
         response=await self.client.get('/')
-        self.assertEqual(response.headers['Cache-Control'],'no-store')
+        self.assertEqual(response.headers['Cache-Control'],'no-cache')
         html=await response.text()
         resources=re.findall(r'(?:src|href)="(/[^"?]+\.(?:js|css)\?v=[^"]+)"',html)
         self.assertTrue(resources)
         self.assertEqual(resources,re.findall(r'(?:src|href)="(/[^"?]+\.(?:js|css)(?:\?[^\"]*)?)"',html))
-        self.assertEqual({url.split('?v=')[1] for url in resources},{'20261027-journey'})
-        self.assertIn('/material.js?v=20261027-journey',resources)
+        self.assertEqual({url.split('?v=')[1] for url in resources},{'20261106-speed'})
+        self.assertIn('/material.js?v=20261106-speed',resources)
         assets=Path(__file__).resolve().parents[1]/'business_tools'/'web'
         for url in resources:
             served=await self.client.get(url)
             self.assertEqual(served.status,200,url)
-            self.assertEqual(served.headers['Cache-Control'],'no-store')
+            self.assertEqual(served.headers['Cache-Control'],'public, max-age=31536000, immutable')
             self.assertEqual(await served.read(),(assets/url.split('?')[0].lstrip('/')).read_bytes(),url)
 
     async def test_erasure_removes_only_owners_refresh_limit(self):

@@ -73,6 +73,36 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         del self.routes[100]
         self.assertEqual((await self.get('/api/overview')).status, 403)
 
+    async def test_static_cache_does_not_cache_api_or_html(self):
+        for path in ('/style.css?v=20261106-speed', '/inter-400.woff2?v=20261106-speed', '/nyan-icon.webp?v=20261106-speed'):
+            response = await self.client.get(path)
+            self.assertEqual(response.status, 200)
+            self.assertEqual(response.headers['Cache-Control'], 'public, max-age=31536000, immutable')
+            await response.read()
+        response = await self.client.get('/app.js')
+        self.assertIn('must-revalidate', response.headers['Cache-Control'])
+        await response.read()
+        for path in ('/', '/index.html?v=old', '/help'):
+            response = await self.client.get(path)
+            self.assertEqual(response.headers['Cache-Control'], 'no-cache')
+            await response.read()
+        for path in ('/api/overview', '/api/overview?v=cache', '/missing.js?v=cache'):
+            response = await self.client.get(path)
+            self.assertEqual(response.headers['Cache-Control'], 'no-store')
+            await response.read()
+
+    async def test_only_bootstrap_inline_script_is_allowed_by_csp(self):
+        import base64
+        import re
+        response = await self.client.get('/')
+        source = await response.text()
+        script = re.search(r'<script id="appearance-bootstrap">(.*?)</script>', source, re.S).group(1)
+        # HTML parsing normalizes CRLF in script text to LF.
+        digest = base64.b64encode(hashlib.sha256(script.replace('\r\n', '\n').encode()).digest()).decode()
+        csp = response.headers['Content-Security-Policy'].split('script-src ', 1)[1].split(';', 1)[0]
+        self.assertIn("'sha256-" + digest + "'", csp)
+        self.assertNotIn('unsafe-inline', csp)
+
     async def test_scoped_totals_and_cross_owner_denied(self):
         response = await self.get('/api/overview?period=all')
         data = await response.json()

@@ -1,3 +1,11 @@
+function applyPlan(plan,membership={}){
+  document.documentElement.dataset.plan=plan;
+  const actor=tg?.initDataUnsafe?.user?.id;
+  if(!actor)return;
+  const expires=Number(membership.pro_until)*1000;
+  const until=plan==='pro' && expires>0?Math.min(Date.now()+3600000,expires):Date.now()+3600000;
+  try{localStorage.setItem('nyan-plan:'+actor,JSON.stringify({plan,until}));}catch{}
+}
 const tg = window.Telegram?.WebApp;
 // System insets and Telegram controls occupy separate parts of the viewport.
 function syncTelegramInsets(){
@@ -179,11 +187,11 @@ async function load(){
     }
     if(state.overview.membership?.plan==='free'){
       state.selected=null;state.detail=null;state.period='7';state.cardRequested=false;
-      document.documentElement.dataset.plan='free';
+      applyPlan('free');
       if(seq===state.sequence){renderFree();status('');}
       return;
     }
-    document.documentElement.dataset.plan='pro';
+    applyPlan('pro',state.overview.membership);
     updateChrome();
     if(state.selected){
       const q=params();q.set('account',state.selected.account_id===0?'all':state.selected.account_id);q.set('side',state.side);
@@ -195,7 +203,7 @@ async function load(){
   }catch(error){
     if(seq===state.sequence && error.code==='pro_required' && state.selected){
       // Subscription may expire while a previously loaded Pro overview is cached.
-      document.documentElement.dataset.plan='free';state.selected=null;state.detail=null;state.overview=null;state.overviewAt=0;
+      applyPlan('free');state.selected=null;state.detail=null;state.overview=null;state.overviewAt=0;
       avatarJobs.forEach(job=>job.controller.abort());avatarQueue=[];avatarMemory.clear();
       updateChrome();return load();
     }
@@ -395,7 +403,7 @@ function connectionStep(states){
 function renderFree(){
   stopMotion();closeSheets();state.selected=null;state.detail=null;
   avatarJobs.forEach(job=>job.controller.abort());avatarQueue=[];avatarMemory.clear();$('chat-context').replaceChildren();
-  document.documentElement.dataset.plan='free';
+  applyPlan('free');
   const settings=state.screen==='settings';
   updateChrome();
   $('settings-page').hidden=!settings;$('content').hidden=settings;

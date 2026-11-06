@@ -1,7 +1,23 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#f8f7fc"><title>Nyan message</title><link rel="icon" href="/nyan-icon.jpg"><link rel="stylesheet" href="/style.css?v=20261027-journey"><link rel="stylesheet" href="/m3-palettes.css?v=20261027-journey"><link rel="stylesheet" href="/redesign.css?v=20261027-journey"><script src="https://telegram.org/js/telegram-web-app.js"></script><script defer src="/archive.js?v=20261027-journey"></script><script defer src="/app.js?v=20261027-journey"></script><script defer src="/hubs.js?v=20261027-journey"></script><script defer src="/choices.js?v=20261027-journey"></script><script defer src="/pages.js?v=20261027-journey"></script><script defer src="/cards.js?v=20261027-journey"></script><script defer src="/material.js?v=20261027-journey"></script><script defer src="/import.js?v=20261027-journey"></script><link rel="stylesheet" href="/archive.css?v=20261027-journey"></head>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#f8f7fc"><title>Nyan message</title><script src="https://telegram.org/js/telegram-web-app.js"></script><script id="appearance-bootstrap">(() => {
+  const root=document.documentElement, tg=window.Telegram?.WebApp;
+  let saved={};
+  try { saved=JSON.parse(localStorage.getItem('nyan-interface')||'{}')||{}; } catch {}
+  const palette=['lavender','ocean','mint','rose','amber','graphite'].includes(saved.palette)?saved.palette:'lavender';
+  let requested=saved.theme;
+  try { if(!requested)requested=localStorage.getItem('stats-theme'); } catch {}
+  const theme=['light','dark'].includes(requested)?requested:(tg?.colorScheme || (matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'));
+  root.dataset.theme=theme; root.dataset.palette=palette; root.dataset.plan='free';
+  const surfaces={lavender:['#fdf7ff','#141218'],ocean:['#f8f9ff','#111418'],mint:['#f5fbf5','#0f1511'],rose:['#fff8f8','#191114'],amber:['#fff8f4','#18120b'],graphite:['#fbf9fa','#131314']};
+  document.querySelector('meta[name=theme-color]').content=surfaces[palette][theme==='dark'?1:0];
+  const actor=tg?.initDataUnsafe?.user?.id;
+  try {
+    const cached=actor && JSON.parse(localStorage.getItem('nyan-plan:'+actor)||'null');
+    if(cached && cached.until>Date.now() && ['free','pro'].includes(cached.plan))root.dataset.plan=cached.plan;
+  } catch {}
+})();</script><link rel="preload" href="/inter-400.woff2?v=20261106-speed" as="font" type="font/woff2" crossorigin><link rel="icon" href="/nyan-icon.webp?v=20261106-speed"><link rel="stylesheet" href="/style.css?v=20261106-speed"><link rel="stylesheet" href="/m3-palettes.css?v=20261106-speed"><link rel="stylesheet" href="/redesign.css?v=20261106-speed"><script defer src="/archive.js?v=20261106-speed"></script><script defer src="/app.js?v=20261106-speed"></script><script defer src="/hubs.js?v=20261106-speed"></script><script defer src="/choices.js?v=20261106-speed"></script><script defer src="/pages.js?v=20261106-speed"></script><script defer src="/cards.js?v=20261106-speed"></script><script defer src="/material.js?v=20261106-speed"></script><script defer src="/import.js?v=20261106-speed"></script><link rel="stylesheet" href="/archive.css?v=20261106-speed"></head>
 <body data-ui><a class="skip-link" href="#content">К содержимому</a>
-<main><header class="topbar"><a class="brand" href="#chats"><span class="brand-picture"><img src="/nyan-icon.jpg" alt="" width="40" height="40"></span><span>Nyan message</span></a><div class="topbar-actions"><button id="refresh" class="icon-button" aria-label="Обновить показатели">Обновить</button></div></header>
+<main><header class="topbar"><a class="brand" href="#chats"><span class="brand-picture"><img src="/nyan-icon.webp?v=20261106-speed" alt="" width="40" height="40"></span><span>Nyan message</span></a><div class="topbar-actions"><button id="refresh" class="icon-button" aria-label="Обновить показатели">Обновить</button></div></header>
 <div id="chat-context" hidden></div>
 <div class="page-heading"><div class="page-title-row"><h1 id="title">Чаты</h1><button id="card-action" class="card-action" aria-haspopup="dialog" aria-controls="cards-sheet" hidden>Карточка</button><button id="page-actions" class="icon-button" aria-label="Действия на экране" aria-haspopup="dialog"></button></div><p id="subtitle"></p></div>
 <div class="scope-bar"><span id="scope-caption" class="scope-caption"></span><button id="period-scope" class="period-control" aria-haspopup="dialog" aria-expanded="false" aria-controls="period-sheet" aria-label="Выбрать период">30 дней</button></div>

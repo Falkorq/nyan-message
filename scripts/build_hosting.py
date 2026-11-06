@@ -54,7 +54,7 @@ def instruction(archive,release_date):
    в панели хостинга. Изменения схемы выполняются приложением автоматически.
    Не запускайте второй экземпляр с тем же токеном.
 6. Полностью закройте и заново откройте Mini App. Версия локальных CSS/JS —
-   `20261027-journey`; загружать нужно всю папку `business_tools/web` и все
+   `20261106-speed`; загружать нужно всю папку `business_tools/web` и все
    Python-модули, включая новый `business_tools/web_engagement.py`.
 7. На тестовом аккаунте проверьте `/start`, `/connect`, `/check`, `/status`,
    уведомления о правке и удалении, Free/Pro, архив, срок подписки и переход
@@ -119,7 +119,7 @@ def main():
 
     if not args.runtime_only:
         content['HOSTING_UPDATE.md']=instruction(output.name,args.release_date.isoformat()).encode('utf-8')
-        manifest={'release_date':args.release_date.isoformat(),'entrypoint':'app.py','static_version':'20261027-journey',
+        manifest={'release_date':args.release_date.isoformat(),'entrypoint':'app.py','static_version':'20261106-speed',
             'files':{name:{'bytes':len(data),'sha256':digest(data)} for name,data in sorted(content.items())}}
         content['RELEASE_MANIFEST.json']=(json.dumps(manifest,ensure_ascii=False,indent=2)+'\n').encode('utf-8')
     if len({name.casefold() for name in content})!=len(content):raise ValueError('Duplicate archive names')
