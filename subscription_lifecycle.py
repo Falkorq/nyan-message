@@ -60,12 +60,12 @@ class SubscriptionLifecycle:
     async def claim(self, actor):
         owner=self.billing.routes.get(actor)
         if owner is None or actor!=owner or not self.channel:
-            raise ValueError('Бонус недоступен для этого аккаунта.')
+            raise ValueError('Пробник недоступен для этого аккаунта.')
         if not self.bonus_available(owner):
-            return 'Бонус уже получен. Повторная подписка на канал не выдаёт его заново.'
+            return 'Пробник уже получен. Повторно активировать его нельзя.'
         now=time.monotonic()
         if now-self.checks.get(actor,-100)<10:
-            return 'Подождите 10 секунд перед повторной проверкой.'
+            return 'Подожди 10 секунд перед повторной проверкой.'
         self.checks[actor]=now
         if len(self.checks)>2048:
             self.checks={a:t for a,t in self.checks.items() if now-t<60}
@@ -74,17 +74,17 @@ class SubscriptionLifecycle:
             me=await self.bot.get_me()
             admin=await self.bot.get_chat_member(self.channel,me.id)
             if admin.status not in ('administrator','creator'):
-                return 'Проверка бонуса пока недоступна. Попробуйте позже.'
+                return 'Проверка пробника пока недоступна. Попробуй позже.'
             member=await self.bot.get_chat_member(self.channel,actor)
         except Exception:
-            return 'Не удалось проверить подписку на канал. Попробуйте позже.'
+            return 'Не удалось проверить подписку на канал. Попробуй позже.'
         if member.status not in ('member','administrator','creator') and not (member.status=='restricted' and getattr(member,'is_member',False)):
-            return 'Подпишитесь на канал и нажмите «Проверить подписку».'
+            return 'Подпишись на канал и нажми «Проверить подписку».'
         # Re-check ownership after network awaits. DB uniqueness prevents two grants.
         if self.billing.routes.get(actor)!=owner:
             raise ValueError('Доступ к аккаунту изменился.')
         added=self.billing.memberships.grant_channel_bonus(owner,self.channel)
-        return 'Готово: добавлены 7 дней Pro. Оплаченные дни сохранены.' if added else 'Бонус уже получен.'
+        return 'Готово: добавлены 7 дней Pro. Оплаченные дни сохранены.' if added else 'Пробник уже получен.'
 
     async def send_once(self, key, owner, kind, text, keyboard, valid):
         now=int(time.time())
@@ -124,28 +124,77 @@ class SubscriptionLifecycle:
         # Only one soon + one expired notice per expiry timestamp, across restarts.
         rows=self.db.execute('SELECT owner_id FROM memberships WHERE complimentary=0 AND pro_until>? AND pro_until<=? '
             'UNION SELECT owner_id FROM membership_bonuses WHERE pro_until>? AND pro_until<=?',
-            (now-86400,now+86400,now-86400,now+86400)).fetchall()
+            (now-86400,now+3*86400,now-86400,now+3*86400)).fetchall()
         for row in rows:
             owner=row['owner_id']
             if owner not in owners:continue
             status=self.billing.memberships.status(owner)
             until=status['pro_until']
             if status['complimentary'] or status.get('test_mode') or not until:continue
-            if 0<until-now<=86400:
-                kind='soon';stamp=datetime.fromtimestamp(until,timezone(timedelta(hours=3))).strftime('%d.%m в %H:%M МСК')
-                text='Pro заканчивается '+stamp+'. Продлить его можно в разделе «Моя подписка». Автоматического списания не будет.'
+            active_star = self.db.execute("SELECT 1 FROM star_subscriptions WHERE owner_id=? AND state='active' AND paid_until>?", (owner, now)).fetchone()
+            if active_star:
+                continue
+            if 0<until-now<=3*86400:
+                kind='soon3';stamp=datetime.fromtimestamp(until,timezone(timedelta(hours=3))).strftime('%d.%m в %H:%M МСК')
+                text='Pro заканчивается '+stamp+'. Продли его в подписке. Автосписание не включено.'
             elif now-86400<until<=now:
                 kind='expired';text='Срок Pro закончился. Бесплатные уведомления и базовая статистика продолжают работать. Продление — в разделе «Моя подписка».'
             else:continue
             def valid():
                 current=self.billing.memberships.status(owner)
                 return (owner in self.billing.routes.values() and not current['complimentary'] and not current.get('test_mode')
-                        and current['pro_until']==until and (current['plan']=='pro' if kind=='soon' else current['plan']=='free'))
+                        and current['pro_until']==until and (current['plan']=='pro' if kind=='soon3' else current['plan']=='free'))
             await self.send_once(kind+':'+str(owner)+':'+str(until),owner,kind,text,statistics_keyboard(),valid)
             if self.retry_after>now:return
 
+    async def cancellation_notices(self):
+        now = int(time.time())
+        for sub in self.db.execute("SELECT s.* FROM star_subscriptions s WHERE state='canceled' AND NOT EXISTS("
+            "SELECT 1 FROM subscription_notices n WHERE n.notice_key='canceled:'||s.invoice_payload||':'||s.last_update_id "
+            "AND (n.state<>'retry' OR n.retry_at>?)) ORDER BY updated_at LIMIT 20", (now,)).fetchall():
+            owner = sub['owner_id']
+            if owner not in self.billing.routes.values():
+                continue
+            key = 'canceled:' + sub['invoice_payload'] + ':' + str(sub['last_update_id'])
+            until = self.billing.memberships.status(owner)['pro_until']
+            stamp = datetime.fromtimestamp(until, timezone(timedelta(hours=3))).strftime('%d.%m в %H:%M МСК') if until else 'конца оплаченного срока'
+            def valid():
+                current = self.db.execute('SELECT state FROM star_subscriptions WHERE invoice_payload=?', (sub['invoice_payload'],)).fetchone()
+                return owner in self.billing.routes.values() and current is not None and current[0] == 'canceled'
+            text = ('Автосписание отключено. Pro останется до ' + stamp + '.\nНапомню, когда срок будет заканчиваться.'
+                    if until > time.time() else 'Автосписание отключено. Оплаченный срок уже завершился. Бесплатные уведомления продолжают работать.')
+            await self.send_once(key, owner, 'canceled', text, statistics_keyboard(), valid)
+
+    async def nurture(self):
+        if not self.db.execute("SELECT 1 FROM sqlite_master WHERE name='growth_users'").fetchone():
+            return
+        now = int(time.time())
+        rows = self.db.execute('SELECT user_id,registered_at FROM growth_users WHERE erased_at IS NULL AND registered_at IS NOT NULL AND legacy=0 AND registered_at<=?', (now-5*86400,)).fetchall()
+        for user in rows:
+            owner, registered = user['user_id'], user['registered_at']
+            def valid():
+                return (owner in self.billing.routes.values() and any(
+                    destination == owner and self.db.execute('SELECT 1 FROM account_state a JOIN connections c ON c.account_id=a.account_id WHERE a.account_id=? AND a.collecting=1 AND a.last_event IS NOT NULL AND c.enabled=1', (account,)).fetchone()
+                    for account, destination in self.billing.routes.items()) and
+                    self.db.execute('SELECT 1 FROM growth_users WHERE user_id=? AND erased_at IS NULL', (owner,)).fetchone() is not None)
+            if not valid():
+                continue
+            count = self.db.execute("SELECT COUNT(*) FROM growth_events WHERE user_id=? AND kind='notification_delivered' AND at>=?", (owner, registered)).fetchone()[0]
+            days = max(5, (now-registered)//86400)
+            first = statistics_keyboard().keyboard[0][0]
+            kb = types.InlineKeyboardMarkup()
+            kb.row(first)
+            web_app = getattr(kb.keyboard[0][0], 'web_app', None)
+            if web_app:
+                kb.row(types.InlineKeyboardButton('Собрать карточку', web_app=types.WebAppInfo(web_app.url.rstrip('/') + '/#cards')))
+            await self.send_once('d5:' + str(owner) + ':' + str(registered), owner, 'd5',
+                f'За {days} дней отправлено уведомлений: {count}.\nЗагляни в статистику или собери карточку с итогами.', kb, valid)
+
     async def run(self):
         while True:
-            try:await self.tick()
+            try:
+                await self.tick()
+                await self.cancellation_notices()
+                await self.nurture()
             except Exception:log.warning('Subscription lifecycle check deferred')
             await asyncio.sleep(60)

@@ -437,7 +437,7 @@ class PlategaTests(unittest.IsolatedAsyncioTestCase):
                 'CRYPTO_PAYMENTS_ENABLED': '0'}, clear=True):
             billing = Billing.from_env(self.members, {2: 2})
             self.assertEqual(list(billing.providers), ['platega'])
-            self.assertEqual(billing.providers['platega'].return_url, 'https://example.test/help')
+            self.assertEqual(billing.providers['platega'].return_url, 'https://example.test/payments/return')
             self.assertEqual(billing.providers['platega'].buyer_amount({'amount': '149.00'}), '155.71')
             os.environ['PLATEGA_PAYMENTS_ENABLED'] = '0'
             self.assertEqual(Billing.from_env(self.members, {2: 2}).providers, {})

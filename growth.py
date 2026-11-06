@@ -203,6 +203,13 @@ class Growth:
         self.db.execute('UPDATE growth_users SET last_ui=MAX(COALESCE(last_ui,0),?) WHERE user_id=?',(now,owner))
         self.db.commit()
 
+    def delivered(self, owner, key, now=None):
+        """Join the outbox completion transaction; this is not a user UI action."""
+        now = int(time.time()) if now is None else int(now)
+        self.db.execute("INSERT OR IGNORE INTO growth_events SELECT ?,?,'notification_delivered',? "
+            'WHERE EXISTS(SELECT 1 FROM growth_users WHERE user_id=? AND erased_at IS NULL)',
+            (key, owner, now, owner))
+
     def connected(self, owner, enabled, key, now=None):
         now = int(time.time()) if now is None else int(now)
         self.ensure(owner,now)

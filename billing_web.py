@@ -1,13 +1,28 @@
 """Signed payment callbacks on the existing HTTPS server."""
 import json
 import logging
+from html import escape
 from aiohttp import web
 from payment_providers import PaymentError, Platega
+from public_pages import bot_link, support_url
 
 log = logging.getLogger(__name__)
 
 
 def register_billing(app, billing):
+    async def payment_return(request):
+        url = bot_link()
+        button = '<a class="bot-link" href="' + escape(url, quote=True) + '">Открыть бота</a>' if url else '<p>Вернись в чат с Nyan message.</p>'
+        support = support_url()
+        if support:
+            button += '<p><a href="' + escape(support, quote=True) + '">Написать в поддержку</a></p>'
+        return web.Response(text='<!doctype html><html lang="ru"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width,initial-scale=1">'
+            '<title>Проверка оплаты · Nyan message</title><link rel="stylesheet" href="/public.css?v=20261106-speed">'
+            '</head><body><main class="page"><h1>Оплата обрабатывается…</h1>'
+            '<p>Как только платёж подтвердится, Pro включится автоматически. Вернись в бота — там появится результат.</p>'
+            + button + '</main></body></html>', content_type='text/html', headers={'Cache-Control':'no-store'})
+
     async def webhook(request):
         provider = billing.providers.get(request.match_info['provider'])
         if provider is None and request.match_info['provider'] == 'platega':
@@ -43,3 +58,4 @@ def register_billing(app, billing):
         return web.json_response({'ok': True})
 
     app.router.add_post('/payments/webhooks/{provider}', webhook)
+    app.router.add_get('/payments/return', payment_return)

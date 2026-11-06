@@ -91,7 +91,7 @@
         response=await fetch(`/api/cards/preview?${query}`,{method:'POST',cache:'no-store',
           headers:{Authorization:`tma ${tg?.initData || ''}`,'Content-Type':'application/json'},
           body:JSON.stringify(config),signal:deadline.signal});
-        if(!response.ok){const data=await response.json();throw Error(data.error || 'Не удалось создать карточку.');}
+        if(!response.ok){const data=await response.json();if(data.code==='pro_required')window.nyanProGate?.();throw Error(data.error || 'Не удалось создать карточку.');}
         if(response.status!==202)break;
         const progress=await response.json();
         if(progress.state!=='loading_avatars')throw Error('Не удалось подтвердить загрузку фотографий.');
@@ -132,6 +132,7 @@
         headers:{Authorization:`tma ${tg?.initData || ''}`,'Content-Type':'application/json'},
         body:JSON.stringify({token}),signal:deadline.signal});
       const result=await response.json();
+      if(!response.ok && result.code==='pro_required')window.nyanProGate?.();
       if(!response.ok)throw Error(result.error || 'Не удалось отправить карточку.');
       feedback('Карточка в вашем чате с ботом. Откройте чат и перешлите фото друзьям.');
     }catch(error){feedback('');feedback(error.name==='AbortError'?'Не удалось подтвердить отправку. Проверьте чат с ботом перед повторной попыткой.':error.message,true);}

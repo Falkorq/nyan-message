@@ -132,6 +132,7 @@ async function api(path,query,signal){
     if(response.status>=500)throw Error(`Ошибка сервера (${response.status}). Попробуйте позже.${reference}`);
     throw Error(`Получен некорректный ответ статистики (HTTP ${response.status}).${reference}`);
   }
+  if(!response.ok && data?.code==='pro_required')showProGate();
   if(!response.ok)throw Object.assign(Error(typeof data?.error==='string'?data.error:`Не удалось загрузить статистику (HTTP ${response.status}).`),{code:data.code,status:response.status});
   if(!data || typeof data!=='object' || Array.isArray(data))throw Error('Получен некорректный формат статистики.');
   return data;
@@ -201,11 +202,11 @@ async function load(){
     }
     if(seq===state.sequence){render();status('');if(state.restoreScroll!=null){window.scrollTo(0,state.restoreScroll);state.restoreScroll=null;}}
   }catch(error){
-    if(seq===state.sequence && error.code==='pro_required' && state.selected){
+    if(seq===state.sequence && error.code==='pro_required'){
       // Subscription may expire while a previously loaded Pro overview is cached.
       applyPlan('free');state.selected=null;state.detail=null;state.overview=null;state.overviewAt=0;
       avatarJobs.forEach(job=>job.controller.abort());avatarQueue=[];avatarMemory.clear();
-      updateChrome();return load();
+      updateChrome();await load();showProGate();return;
     }
     if(error.name!=='AbortError' && seq===state.sequence){state.errorCode=error.code;if(!state.overview || [401,403,404,409].includes(error.status)){$('content').replaceChildren();if([401,403,409].includes(error.status)){state.overview=null;state.detail=null;closeSheets();document.querySelectorAll('.avatar img').forEach(img=>img.remove());avatarMemory.clear();}}status(`${error.message} ${state.overview && $('content').childElementCount ? 'Показаны ранее загруженные данные.' : ''}`,true);}
   }finally{
@@ -396,7 +397,7 @@ function connectionStep(states){
   const ready=states.filter(row=>row.state==='connected').length;
   if(states.some(row=>row.state==='paused'))return {title:ready?'Часть аккаунтов на паузе':'Сохранение на паузе',copy:'История сохранена. Новые сообщения за время паузы не загрузятся.',label:'Управлять сохранением в боте',action:()=>botAction('data'),attention:true};
   if(!states.length || states.every(row=>['not_connected','disconnected'].includes(row.state)))return {title:states.some(row=>row.state==='disconnected')?'Подключите Nyan повторно':'Шаг 1 из 2 · Подключите Nyan',copy:'Выберите чаты в настройках Telegram — начнём учитывать новые сообщения.',label:'Подключить аккаунт в боте',action:()=>botAction('connect'),attention:true};
-  if(!ready)return {title:'Шаг 2 из 2 · Первое сообщение',copy:'Подключение есть. Отправьте сообщение в разрешённом чате и проверьте результат.',label:'Проверить первое сообщение',action:()=>botAction('check'),attention:true};
+  if(!ready)return {title:'Шаг 2 из 2 · Первое сообщение',copy:'Подключение есть. Выбери чат в Telegram и попроси собеседника отправить → изменить → удалить сообщение.',label:'Проверить первое сообщение',action:()=>botAction('check'),attention:true};
   if(ready<states.length)return {title:`Работает ${ready} из ${states.length} аккаунтов`,copy:'Проверьте остальные подключения в настройках.',label:'Посмотреть подключения',action:()=>openSettings('data'),attention:true};
   return {title:'Сообщения поступают',copy:'Правки и удаления доступны бесплатно. Выберите, о чём вас уведомлять.',label:'Настроить уведомления',action:()=>openSettings('notifications'),attention:false};
 }
@@ -431,10 +432,18 @@ function renderFree(){
   const emptySetup=next.attention && !data.messages && !data.edits && !data.deleted;
   $('content').replaceChildren(...(emptySetup?[setup,features,summary,period]:next.attention?[setup,summary,period,features]:[summary,period,setup,features]),button('Архив переписки · Pro',()=>openArchive(),'archive-entry'));
 }
+function showProGate(){
+  closeSheets();
+  const copy=node('div');
+  copy.append(node('p','Архив удалёнок, подробная статистика и карточки с итогами.'),
+    button('Открыть подписку в боте',()=>botAction('subscription'),'journey-primary'));
+  openData('Что откроет Pro',copy);
+}
+window.nyanProGate=showProGate;
 function proFeatures(){
-  const box=panel('Что откроет Pro','Найдите сообщение в архиве и узнайте больше о каждом чате.');box.classList.add('pro-features');
+  const box=panel('Что откроет Pro','Найди удалённое сообщение и узнай больше о каждом чате.');box.classList.add('pro-features');
   const list=node('ul');
-  for(const text of ['Статистика каждого чата — вклад каждого участника и время ответа.','Поиск в архиве — найти текст и посмотреть сохранённые правки.','Рейтинги — кто пишет чаще и как меняются места.','Карточки — собрать итоги в картинку и поделиться.','Импорт переписки — добавить статистику из JSON-экспорта Telegram.'])list.append(node('li',text));
+  for(const text of ['Архив — поиск удалённых сообщений и сохранённых правок.','Статистика и рейтинги — с кем и как ты общаешься.','Карточки с итогами и импорт переписки из Telegram Desktop.'])list.append(node('li',text));
   const actions=node('div',undefined,'pro-feature-actions');
   const preview=button('Пример Pro',()=>{
     trackJourney('pro_example_view');
@@ -444,7 +453,7 @@ function proFeatures(){
   const subscribe=button('Выбрать Pro',()=>botAction('subscription'),'journey-primary');subscribe.setAttribute('aria-label','Открыть подписку в боте');
   actions.append(preview,subscribe);
   const details=node('details',undefined,'pro-feature-details');details.append(node('summary','Все возможности Pro'),list);
-  box.append(actions,node('p','Подписка откроется в боте · без автосписаний.','note pro-purchase-note'),details);return box;
+  box.append(actions,node('p','Пробник и способы оплаты — в боте.','note pro-purchase-note'),details);return box;
 }
 
 let pinned=[];

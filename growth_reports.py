@@ -31,16 +31,17 @@ class GrowthReport:
             'LEFT JOIN growth_settlements s ON s.order_id=p.id WHERE p.credited_at IS NOT NULL AND p.credited_at<=? '
             'ORDER BY p.credited_at,p.id',(self.now,)) if include_internal or r['owner_id'] not in self.internal_ids]
         memberships = {r['owner_id']:dict(r) for r in self.db.execute('SELECT * FROM memberships')}
+        bonuses = {r['owner_id']:r['pro_until'] for r in self.db.execute('SELECT owner_id,pro_until FROM membership_bonuses')}
         overrides = {r['owner_id']:dict(r) for r in self.db.execute('SELECT * FROM membership_test_overrides')}
         for u in users.values():
             m = memberships.get(u['user_id'],{})
             test = overrides.get(u['user_id'])
             u['internal'] = u['user_id'] in self.internal_ids
-            u['pro_until'] = test['pro_until'] if test else m.get('pro_until',0)
+            u['pro_until'] = test['pro_until'] if test else max(m.get('pro_until',0),bonuses.get(u['user_id'],0))
             u['complimentary'] = bool(m.get('complimentary')) and not test
             u['test_mode'] = test is not None
             u['plan'] = ('pro' if test['mode']=='pro' and test['pro_until']>self.now else 'free') if test else (
-                'pro' if m.get('complimentary') or m.get('pro_until',0)>self.now else 'free')
+                'pro' if m.get('complimentary') or u['pro_until']>self.now else 'free')
         by_user = defaultdict(list)
         for order in paid:
             by_user[order['owner_id']].append(order)
@@ -68,7 +69,8 @@ class GrowthReport:
         period_daily = [r for r in daily if r['day']>=day_of(start)]
         period_ui = {r['user_id'] for r in period_daily if r['ui_actions']>0}
         service_users = period_ui | {r['user_id'] for r in period_daily if r['business_messages']+r['edits']+r['deletions']>0} | {p['owner_id'] for p in selected}
-        period_orders = [dict(r) for r in self.db.execute('SELECT * FROM purchase_orders WHERE created_at BETWEEN ? AND ?', (start,end))
+        period_orders = [dict(r) for r in self.db.execute('SELECT * FROM purchase_orders WHERE created_at BETWEEN ? AND ? '
+                         'AND (subscription_root IS NULL OR subscription_root=id)', (start,end))
                          if include_internal or r['owner_id'] not in self.internal_ids]
         expenses = [dict(r) for r in self.db.execute('SELECT * FROM growth_expenses WHERE at BETWEEN ? AND ?', (start,end))]
         expense = sum((Decimal(r['amount_rub']) for r in expenses),Decimal(0))
@@ -106,7 +108,7 @@ class GrowthReport:
             series.setdefault(day_of(start+offset*86400),Counter())
         tracking = self.db.execute("SELECT value FROM growth_meta WHERE name='tracking_since'").fetchone()[0]
         events=[dict(r) for r in self.db.execute('SELECT user_id,kind FROM growth_events WHERE at BETWEEN ? AND ?',(start,end)) if r['user_id'] in users]
-        interest={kind:len({r['user_id'] for r in events if r['kind']==kind}) for kind in ('subscription_view','checkout_open','payment_attempt','pro_example_view','pro_subscription_click')}
+        interest={kind:len({r['user_id'] for r in events if r['kind']==kind}) for kind in ('subscription_view','checkout_open','payment_attempt','pro_example_view','pro_subscription_click','payment_success')}
         providers=[]
         for provider in sorted({p['provider'] for p in period_orders+selected}):
             attempts=[p for p in period_orders if p['provider']==provider]

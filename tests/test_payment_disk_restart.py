@@ -1,5 +1,6 @@
 """Disk-backed purchase recovery with synthetic provider receipts; no real charges."""
 import sqlite3
+import time
 import tempfile
 import unittest
 from pathlib import Path
@@ -17,7 +18,7 @@ class PaymentDiskRestartTests(unittest.IsolatedAsyncioTestCase):
         for name in ('stars','cryptobot','xrocket','platega'):
             with self.subTest(provider=name), tempfile.TemporaryDirectory() as folder:
                 path=Path(folder)/'synthetic.sqlite3'
-                bot=SimpleNamespace(send_invoice=AsyncMock(),send_message=AsyncMock())
+                bot=SimpleNamespace(create_invoice_link=AsyncMock(return_value='https://t.me/$synthetic'), send_invoice=AsyncMock(),send_message=AsyncMock())
                 provider=XRocket('synthetic','synthetic') if name=='xrocket' else CryptoPay('synthetic')
                 if name=='platega':
                     provider=Platega('11111111-1111-4111-8111-111111111111','synthetic','https://example.test/help')
@@ -38,8 +39,13 @@ class PaymentDiskRestartTests(unittest.IsolatedAsyncioTestCase):
                 try:
                     billing,stars=reopen()
                     previous=0
+                    expiry=int(time.time())+PERIOD_SECONDS
+                    root_order=None
                     for index in range(2):
-                        order=await stars.create(100,TERMS_VERSION) if name=='stars' else await billing.create(100,name,TERMS_VERSION)
+                        if name=='stars':
+                            if root_order is None:root_order=await stars.create(100,TERMS_VERSION)
+                            order=root_order
+                        else:order=await billing.create(100,name,TERMS_VERSION)
                         self.assertEqual(order['terms_version'],TERMS_VERSION)
                         billing,stars=reopen()  # Process died after issuing the invoice.
                         receipt=Invoice(order['invoice_id'],order['id'],order['amount'],order['currency'],'paid')
@@ -47,7 +53,8 @@ class PaymentDiskRestartTests(unittest.IsolatedAsyncioTestCase):
                             if name=='stars':
                                 await stars.successful(SimpleNamespace(chat=SimpleNamespace(id=100,type='private'),
                                     from_user=SimpleNamespace(id=100),successful_payment=SimpleNamespace(
-                                        invoice_payload=order['id'],currency='XTR',total_amount=149,
+                                        invoice_payload=order['id'],currency='XTR',total_amount=199,
+                                        is_recurring=True,subscription_expiration_date=expiry+index*PERIOD_SECONDS,
                                         telegram_payment_charge_id='synthetic-'+str(index))))
                             else:
                                 billing.accept(name,receipt)

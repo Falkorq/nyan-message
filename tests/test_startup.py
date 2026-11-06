@@ -32,6 +32,7 @@ class StartupTests(unittest.IsolatedAsyncioTestCase):
             'business_tools':SimpleNamespace(recover_history=background),
             'billing':SimpleNamespace(reconcile=background),
             'subscription_notices':SimpleNamespace(run=background),
+            'subscription_ui':SimpleNamespace(close=AsyncMock()),
             'supervise_outbox':background,'maintain_storage':background,'durable_polling':bot.infinity_polling,'log':logging.getLogger('startup-test')}
         exec(compile(ast.Module(body=[main],type_ignores=[]),str(source),'exec'),context)
         if poll_error:

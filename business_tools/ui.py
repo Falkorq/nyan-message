@@ -438,7 +438,12 @@ class BusinessToolsUI:
         if call.from_user.id in self.routes and call.message.chat.id == call.from_user.id:
             if self.memberships is not None and not self.memberships.pro(self.owner(call.from_user.id)):
                 call._answered = True
-                await self.bot.answer_callback_query(call.id, 'Расширенная статистика доступна в Pro: /subscription', show_alert=True)
+                await self.bot.answer_callback_query(call.id)
+                kb = types.InlineKeyboardMarkup()
+                kb.row(types.InlineKeyboardButton('Открыть подписку', callback_data='bill:menu'))
+                await self.bot.send_message(call.from_user.id, '<b>Что откроет Pro</b>\n\n'
+                    'Архив удалёнок, подробная статистика и карточки с итогами.\n'
+                    'Начни с пробника на 7 дней.', parse_mode='HTML', reply_markup=kb)
                 return False
             return True
         call._answered = True

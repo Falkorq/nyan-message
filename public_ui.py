@@ -31,6 +31,7 @@ class PublicUI:
         self.plain_icon_chats = set()
         self.banners = banner_cache(bot)
         self.current_message = ContextVar('nyan_public_message', default=None)
+        self.send_revisions = {}
 
     def edit_current(self, handler):
         @wraps(handler)
@@ -95,6 +96,7 @@ class PublicUI:
         return types.InlineKeyboardButton(text, **kwargs)
 
     async def send(self, actor, text, banner=None, **kwargs):
+        self.send_revisions[actor] = self.send_revisions.get(actor, 0) + 1
         if isinstance(text, ScreenHTML) and 'parse_mode' not in kwargs:
             kwargs['parse_mode'] = 'HTML'
         elif '\n' in text and 'parse_mode' not in kwargs:

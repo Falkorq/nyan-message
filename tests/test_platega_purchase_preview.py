@@ -33,12 +33,13 @@ class PlategaPurchasePreviewTests(unittest.IsolatedAsyncioTestCase):
         call=self.h.bot.send_message.await_args
         return call.args[1],call.kwargs['reply_markup'].to_dict()['inline_keyboard']
 
-    async def test_summary_rub_price_stays_primary_when_stars_enabled(self):
+    async def test_summary_has_no_price_before_payment_method_is_chosen(self):
         await self.ui.screen(100)
         text,rows=self.last()
-        self.assertIn('Pro · 149 ₽ / 30 дней',text)
+        self.assertNotIn('149 ₽',text)
+        self.assertNotIn('199 ⭐',text)
         self.assertNotIn('Pro · 149 ⭐',text)
-        self.assertTrue(any(b['text']=='Купить Pro · 149 ₽' and b.get('callback_data')=='bill:pay' for row in rows for b in row))
+        self.assertTrue(any(b['text']=='Выбрать Pro' and b.get('callback_data')=='bill:pay' for row in rows for b in row))
 
     async def test_no_provider_keys_explain_unavailable_and_sbp_has_no_action(self):
         self.ui.stars=None
@@ -46,8 +47,8 @@ class PlategaPurchasePreviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('bill:pay',str(self.last()[1]))
         await self.ui.payment_choices(100)
         text,rows=self.last()
-        self.assertIn('149 ₽',text)
-        self.assertIn('скоро',text)
+        self.assertNotIn('149 ₽',text)
+        self.assertNotIn('скоро',text)
         self.assertNotIn('bill:rubles',str(rows))
         self.assertNotIn('Platega',text)
         self.assertNotIn('Оплатить • СБП НСПК',str(rows))
@@ -100,11 +101,11 @@ class PlategaPurchasePreviewTests(unittest.IsolatedAsyncioTestCase):
         text,rows=self.last()
         methods=[row[0] for row in rows[:-1]]
         self.assertEqual([b['text'] for b in methods],[
-            'Оплатить • Telegram Stars','Оплатить • Crypto Bot','Оплатить • xRocket'])
+            'Включить автосписание · 199 ⭐','Crypto Bot','xRocket'])
         self.assertTrue(all(len(row)==1 for row in rows))
         self.assertEqual([b['icon_custom_emoji_id'] for b in methods],[
             ICONS['stars'],ICONS['cryptobot'],ICONS['xrocket']])
-        self.assertIn('149 ₽',text);self.assertIn('149 ⭐',text)
+        self.assertIn('149 ₽',text);self.assertIn('199 ⭐',text)
         self.assertIn(ICONS['pro'],text)
         self.assertNotIn('кнопка показывает',text)
 

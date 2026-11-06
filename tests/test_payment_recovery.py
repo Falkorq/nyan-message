@@ -178,7 +178,8 @@ class ProviderErrorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(caught.exception.code, 'unauthorized')
         self.assertTrue(caught.exception.definitive)
         self.assertNotIn('secret', str(caught.exception))
-        self.assertIn('токен', payment_error_text(caught.exception))
+        self.assertIn('временно недоступен', payment_error_text(caught.exception))
+        self.assertNotIn('токен', payment_error_text(caught.exception))
 
     async def test_provider_retry_after_is_respected(self):
         calls = []

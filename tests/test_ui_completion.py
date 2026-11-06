@@ -146,12 +146,12 @@ class InvoiceScreenTests(unittest.IsolatedAsyncioTestCase):
         for status in ('expired','cancelled'):
             self.h.db.execute('UPDATE purchase_orders SET status=?,checked_at=?',(status,int(time.time())));self.h.db.commit()
             text,kb=await self.check()
-            self.assertFalse(any(b.url for row in kb.keyboard for b in row))
+            self.assertFalse(any(b.url==self.order['pay_url'] for row in kb.keyboard for b in row))
             self.assertTrue(any('Создать новый' in b.text for row in kb.keyboard for b in row))
         with patch('billing_ui.public_url',return_value='https://example.test/terms'):
             await self.ui.payment_choices(100)
             text,kb=self.ui.send.call_args.args[1:]
-            self.assertIn('скоро',text)
+            self.assertNotIn('скоро',text)
             self.assertFalse(any(b.callback_data=='bill:rubles' for row in kb.keyboard for b in row))
             self.billing.providers={};await self.ui.payment_choices(100)
             self.assertIn('нет доступных способов оплаты',self.ui.send.call_args.args[1])

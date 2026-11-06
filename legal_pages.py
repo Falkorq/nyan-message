@@ -3,7 +3,7 @@ import os
 import re
 from html import escape
 
-LEGAL_DATE = '25 октября 2026 года'
+LEGAL_DATE = '6 ноября 2026 года'
 
 
 def number_provisions(content,literals=()):

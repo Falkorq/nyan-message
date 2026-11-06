@@ -35,12 +35,12 @@ class Billing:
         base = os.getenv('WEBAPP_URL', '').rstrip('/')
         if os.getenv('PLATEGA_PAYMENTS_ENABLED', '0') == '1':
             providers['platega'] = Platega(os.environ['PLATEGA_MERCHANT_ID'], os.environ['PLATEGA_SECRET'],
-                os.getenv('PLATEGA_RETURN_URL') or base+'/help', os.getenv('PLATEGA_FAILED_URL') or None,
+                os.getenv('PLATEGA_RETURN_URL') or base+'/payments/return', os.getenv('PLATEGA_FAILED_URL') or None,
                 buyer_fee_percent=os.getenv('PLATEGA_BUYER_FEE_PERCENT', '0'))
             log.info('Platega configured buyer_fee_percent=%s', providers['platega'].buyer_fee_percent)
         if os.getenv('PLATEGA_CRYPTO_PAYMENTS_ENABLED', '0') == '1':
             providers['platega_crypto'] = PlategaCrypto(os.environ['PLATEGA_MERCHANT_ID'], os.environ['PLATEGA_SECRET'],
-                os.getenv('PLATEGA_RETURN_URL') or base+'/help', os.getenv('PLATEGA_FAILED_URL') or None,
+                os.getenv('PLATEGA_RETURN_URL') or base+'/payments/return', os.getenv('PLATEGA_FAILED_URL') or None,
                 buyer_fee_percent=os.getenv('PLATEGA_CRYPTO_BUYER_FEE_PERCENT', '0'))
             log.info('Platega crypto configured buyer_fee_percent=%s', providers['platega_crypto'].buyer_fee_percent)
         if providers:
@@ -187,7 +187,7 @@ class Billing:
             self.accept(provider, invoice)
             return self.order(order['id'])
 
-    async def check(self, order_id, owner=None, force=False):
+    async def check(self, order_id, owner=None, force=False, poll=False):
         order = self.order(order_id, owner)
         if order['credited_at'] is not None:
             return order
@@ -195,7 +195,7 @@ class Billing:
         now = int(time.time())
         if not force and now < order['next_check_at']:
             return order
-        if now-order['checked_at'] < (10 if force else 60):
+        if now-order['checked_at'] < (5 if poll else 10 if force else 60):
             return order
         self.db.execute('UPDATE purchase_orders SET checked_at=? WHERE id=?', (now, order_id))
         self.db.commit()

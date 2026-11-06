@@ -22,27 +22,30 @@ class StarsTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self.db.close)
         self.members = Memberships(self.db)
         self.billing = Billing(self.members, {100: 1, 200: 2})
-        self.bot = SimpleNamespace(send_invoice=AsyncMock(), send_message=AsyncMock(),
+        self.expiry = int(time.time()) + PERIOD_SECONDS
+        self.bot = SimpleNamespace(create_invoice_link=AsyncMock(return_value='https://t.me/$synthetic'), send_invoice=AsyncMock(), edit_user_star_subscription=AsyncMock(return_value=True), send_message=AsyncMock(),
                                    answer_pre_checkout_query=AsyncMock())
         self.stars = StarsPayments(self.bot, self.billing)
 
-    def query(self, order, actor=100, amount=149, currency='XTR', query_id='checkout-1'):
+    def query(self, order, actor=100, amount=199, currency='XTR', query_id='checkout-1'):
         return SimpleNamespace(id=query_id, invoice_payload=order['id'], from_user=SimpleNamespace(id=actor),
                                currency=currency, total_amount=amount)
 
-    def paid(self, order, actor=100, amount=149, currency='XTR', charge='charge-1'):
+    def paid(self, order, actor=100, amount=199, currency='XTR', charge='charge-1', expiry=None):
         return SimpleNamespace(chat=SimpleNamespace(id=actor, type='private'), from_user=SimpleNamespace(id=actor),
             successful_payment=SimpleNamespace(invoice_payload=order['id'], currency=currency,
-                                              total_amount=amount, telegram_payment_charge_id=charge))
+                                              total_amount=amount, telegram_payment_charge_id=charge, is_recurring=True,
+                                              subscription_expiration_date=self.expiry if expiry is None else expiry))
 
-    async def test_native_invoice_149_stars_and_checkout_does_not_grant_pro(self):
+    async def test_native_subscription_199_stars_and_checkout_does_not_grant_pro(self):
         order = await self.stars.create(100, TERMS_VERSION)
-        args = self.bot.send_invoice.await_args
-        self.assertEqual(args.args, (100,))
+        args = self.bot.create_invoice_link.await_args
+        self.assertEqual(args.args, ())
+        self.assertEqual(args.kwargs['subscription_period'], PERIOD_SECONDS)
         self.assertEqual(args.kwargs['currency'], 'XTR')
         self.assertEqual(args.kwargs['provider_token'], '')
-        self.assertEqual(args.kwargs['prices'][0].amount, 149)
-        self.assertEqual((order['amount'], order['currency'], order['provider']), ('149', 'XTR', 'stars'))
+        self.assertEqual(args.kwargs['prices'][0].amount, 199)
+        self.assertEqual((order['amount'], order['currency'], order['provider']), ('199', 'XTR', 'stars'))
         await self.stars.pre_checkout(self.query(order))
         self.assertTrue(self.bot.answer_pre_checkout_query.await_args.kwargs['ok'])
         self.assertFalse(self.members.pro(1))
@@ -52,11 +55,12 @@ class StarsTests(unittest.IsolatedAsyncioTestCase):
         await self.stars.successful(self.paid(first))
         until = self.members.status(1)['pro_until']
         self.assertTrue(self.members.pro(1))
-        self.assertEqual(self.billing.order(first['id'])['invoice_id'], 'charge-1')
+        self.assertEqual(self.billing.order(first['id'])['telegram_charge_id'], 'charge-1')
         await self.stars.successful(self.paid(first))
         self.assertEqual(self.members.status(1)['pro_until'], until)
-        second = await self.stars.create(100, TERMS_VERSION)
-        await self.stars.successful(self.paid(second, charge='charge-2'))
+        with self.assertRaises(PaymentError):
+            await self.stars.create(100, TERMS_VERSION)
+        await self.stars.successful(self.paid(first, charge='charge-2', expiry=self.expiry+PERIOD_SECONDS))
         self.assertEqual(self.members.status(1)['pro_until'], until+PERIOD_SECONDS)
 
     async def test_checkout_rejects_wrong_buyer_amount_currency_expired_and_paid(self):
@@ -90,7 +94,7 @@ class StarsTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.members.pro(1))
 
     async def test_send_timeout_keeps_order_for_receipt_and_delivery_timeout_is_retriable(self):
-        self.bot.send_invoice.side_effect = TimeoutError()
+        self.bot.create_invoice_link.side_effect = TimeoutError()
         with self.assertRaises(PaymentError):
             await self.stars.create(100, TERMS_VERSION)
         order = dict(self.db.execute('SELECT * FROM purchase_orders').fetchone())
@@ -107,7 +111,7 @@ class StarsTests(unittest.IsolatedAsyncioTestCase):
         order = await self.stars.create(100, TERMS_VERSION)
         await self.stars.prioritize([{'update_id': 10, 'pre_checkout_query': dict(id='query',
             **{'from': {'id': 100, 'is_bot': False, 'first_name': 'Synthetic'}},
-            currency='XTR', total_amount=149, invoice_payload=order['id'])}])
+            currency='XTR', total_amount=199, invoice_payload=order['id'])}])
         self.assertTrue(self.bot.answer_pre_checkout_query.await_args.kwargs['ok'])
         self.assertFalse(self.members.pro(1))
 
@@ -124,7 +128,7 @@ class StarsTests(unittest.IsolatedAsyncioTestCase):
             self.assertLessEqual(len(summary), 3)
             await ui.payment_choices(100)
         text = self.bot.send_message.await_args.args[1]
-        self.assertIn('149 ⭐', text)
+        self.assertIn('199 ⭐', text)
         keyboard = self.bot.send_message.await_args.kwargs['reply_markup'].to_dict()['inline_keyboard']
         callbacks = [b.get('callback_data') for row in keyboard for b in row]
         self.assertIn('bill:stars:'+TERMS_VERSION, callbacks)
@@ -147,7 +151,7 @@ class DurableStarsTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(h.close)
         raw = dict(update_id=700, pre_checkout_query=dict(id='query',
             **{'from': {'id': 100, 'is_bot': False, 'first_name': 'Synthetic'}},
-            currency='XTR', total_amount=149, invoice_payload='synthetic-order'))
+            currency='XTR', total_amount=199, invoice_payload='synthetic-order'))
         get_updates = AsyncMock(side_effect=[[raw], asyncio.CancelledError()])
         async def priority(batch):
             self.assertEqual(batch, [raw])
@@ -164,7 +168,7 @@ class DurableStarsTests(unittest.IsolatedAsyncioTestCase):
         raw = dict(update_id=500, message=dict(message_id=50, date=int(time.time()),
             chat={'id': 100, 'type': 'private', 'first_name': 'Synthetic'},
             **{'from': {'id': 100, 'is_bot': False, 'first_name': 'Synthetic'}},
-            successful_payment=dict(currency='XTR', total_amount=149, invoice_payload='synthetic-order',
+            successful_payment=dict(currency='XTR', total_amount=199, invoice_payload='synthetic-order',
                 telegram_payment_charge_id='charge', provider_payment_charge_id='')))
         with self.assertRaises(sqlite3.OperationalError):
             await h.feed(raw)

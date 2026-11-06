@@ -41,7 +41,7 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_membership_check_does_not_grant_for_left_user_or_non_admin_bot(self):
         self.bot.get_chat_member.side_effect=lambda channel,actor:SimpleNamespace(status='administrator' if actor==999 else 'left')
-        self.assertIn('Подпишитесь',await self.lifecycle.claim(10))
+        self.assertIn('Подпишись',await self.lifecycle.claim(10))
         self.assertFalse(self.members.pro(10))
         self.lifecycle.checks.clear();self.bot.get_chat_member.side_effect=lambda *_:SimpleNamespace(status='member')
         self.assertIn('недоступна',await self.lifecycle.claim(10))

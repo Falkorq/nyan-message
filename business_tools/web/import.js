@@ -10,6 +10,7 @@
     try{
       const response=await fetch(path,{method,headers:{Authorization:`tma ${tg?.initData || ''}`},cache:'no-store',signal:deadline.signal});
       let data;try{data=await response.json();}catch{throw Error('Сервис временно недоступен. Повторите позже.');}
+      if(!response.ok && data.code==='pro_required')window.nyanProGate?.();
       if(!response.ok)throw Error(data.error || 'Не удалось выполнить запрос.');
       return data;
     }catch(e){if(e.name==='AbortError')throw Error('Ответ задерживается. Откройте импорт ещё раз, чтобы проверить состояние.');throw e;}

@@ -214,7 +214,7 @@ legacy_accounts = set(access.protected_ids) | {row['user_id'] for row in access.
 memberships = Memberships(db, {routes[a] for a in legacy_accounts if a in routes})
 product.memberships = memberships
 billing = Billing.from_env(memberships, routes)
-stars_payments = StarsPayments(bot, billing, int(os.getenv('PRO_PRICE_STARS', '149')))
+stars_payments = StarsPayments(bot, billing)
 from subscription_lifecycle import SubscriptionLifecycle
 subscription_notices = SubscriptionLifecycle(bot, billing)
 from growth import Growth
@@ -820,6 +820,8 @@ async def dispatch_incoming(uid, payload):
             # Do not let the SDK swallow a receipt-processing exception: the
             # durable worker must retry it before advancing its checkpoint.
             await stars_payments.successful(types.Message.de_json(raw['message']))
+        elif raw.get('subscription'):
+            stars_payments.subscription_changed(types.BotSubscriptionUpdated.de_json(raw['subscription']), uid)
         elif 'business_connection' in raw:
             await store_connection(types.BusinessConnection.de_json(raw['business_connection']),str(uid))
         else:
@@ -836,6 +838,8 @@ async def dispatch_incoming(uid, payload):
 
 async def durable_polling():
     async def get_updates(**kwargs):
+        # Subscribe to payment state changes without altering the reliable queue protocol.
+        kwargs['allowed_updates'] = list(dict.fromkeys([*kwargs.get('allowed_updates', []), 'subscription']))
         return await asyncio_helper.get_updates(TOKEN, **kwargs)
     processor = asyncio.create_task(inbox.work(dispatch_incoming, normalize_update), name='incoming-worker')
     try:
@@ -1091,6 +1095,9 @@ async def deliver_row(row):
         db.commit()
         log.warning('Доставка %s отложена (%s)', row['id'], type(exc).__name__)
     else:
+        tracker = getattr(product, 'growth', None)
+        if tracker is not None and payload.get('event') in ('edit', 'delete'):
+            tracker.delivered(row['recipient_id'], 'delivered:' + str(row['id']))
         db.execute('DELETE FROM outbox WHERE id=?',(row['id'],)); db.commit()
 
 
@@ -1210,6 +1217,7 @@ async def main():
         payment_worker.cancel()
         subscription_worker.cancel()
         await asyncio.gather(worker, recovery, maintenance, offsite, payment_worker, subscription_worker, return_exceptions=True)
+        await subscription_ui.close()
         try:
             if web_runner:
                 await web_runner.cleanup()

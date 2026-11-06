@@ -38,7 +38,7 @@ class LegalTemplateTests(unittest.TestCase):
             self.assertEqual(len(parser.values),count)
             self.assertEqual([h.split('.')[0] for h in parser.values],[str(i) for i in range(1,count+1)])
             self.assertIn('<h1>'+title+'</h1>',text)
-            self.assertIn('25 октября 2026 года',text)
+            self.assertIn('6 ноября 2026 года',text)
             self.assertIn('https://stats.nyaaa.moe',text)
             self.assertIn('https://t.me/nyaaa_moe',text)
             for placeholder in ['ваш сайт','ваш бот','Укажите актуальную дату','16 октября 2026']:
@@ -53,7 +53,9 @@ class LegalTemplateTests(unittest.TestCase):
         text=self.page('terms',PRO_PRICE_RUB='199',PRO_PRICE_STARS='179')
         self.assertNotIn('179 Telegram Stars',text);self.assertIn('199 ₽',text)
         self.assertIn(TERMS_VERSION,text)
-        self.assertIn('не предусматривает автоматических списаний',text)
+        self.assertIn('179 ⭐ за каждые 30 дней',text)
+        self.assertIn('с автоматическим продлением',text)
+        self.assertIn('покупка разовая, продление выполняется вручную',text)
         self.assertIn('этот способ уже включён',text)
         self.assertIn('Этот срок не прекращает',text)
         self.assertIn('id="purchase"',text)
@@ -62,7 +64,7 @@ class LegalTemplateTests(unittest.TestCase):
     def test_optional_platega_methods_prices_and_no_customer_surcharge(self):
         text=self.page('terms')
         self.assertNotIn('149 Telegram Stars',text)
-        self.assertEqual(text.count('Telegram Stars'),1)
+        self.assertEqual(text.count('Telegram Stars'),2)
         self.assertIn('8.2.</span> Для оплаты используются Telegram Stars и иные способы',text)
         self.assertIn('Администрация получает сведения о заказе и платеже',text)
         self.assertIn('Полные банковские реквизиты',text)
@@ -104,10 +106,14 @@ class LegalTemplateTests(unittest.TestCase):
         self.assertIn('5.1.1.</span> Срок хранения текстов',self.page('privacy'))
 
     def test_exported_markdown_uses_the_same_numbered_provisions(self):
-        folder=Path(__file__).resolve().parents[1]/'outputs/legal-documents'
-        for key,name in [('privacy','Политика конфиденциальности.md'),('terms','Пользовательское соглашение.md')]:
-            text=(folder/name).read_text(encoding='utf-8')
-            self.assertFalse(re.search(r'^[-*] ',text,re.M))
-            self.assertFalse(re.search(r'^### [^\d]',text,re.M))
-            html_numbers=re.findall(r'class="clause-number">([\d.]+)</span>',self.page(key))
-            self.assertEqual(re.findall(r'^(\d+\.\d+(?:\.\d+)?\.) ',text,re.M),html_numbers)
+        import tempfile
+        from scripts.export_public_documents import export_documents
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ,{},clear=True):
+            folder=Path(directory)
+            export_documents(folder)
+            for key,name in [('privacy','Политика конфиденциальности.md'),('terms','Пользовательское соглашение.md')]:
+                text=(folder/name).read_text(encoding='utf-8')
+                self.assertFalse(re.search(r'^[-*] ',text,re.M))
+                self.assertFalse(re.search(r'^### [^\d]',text,re.M))
+                html_numbers=re.findall(r'class="clause-number">([\d.]+)</span>',self.page(key))
+                self.assertEqual(re.findall(r'^(\d+\.\d+(?:\.\d+)?\.) ',text,re.M),html_numbers)
