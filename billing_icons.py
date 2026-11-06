@@ -71,6 +71,10 @@ def payment_button(text, action=None, *, url=None, provider=None):
             key = 'free'
         elif action == 'testsub:expire':
             key = 'time'
+    if key == 'platega':
+        key = 'rubles'
+    elif key == 'platega_crypto':
+        key = 'payment'
     options = {'callback_data': action} if action is not None else {'url': url}
     if key in ICONS:
         options['icon_custom_emoji_id'] = ICONS[key]

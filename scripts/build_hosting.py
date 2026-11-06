@@ -61,8 +61,11 @@ def instruction(archive,release_date):
    к боту с закрытием Mini App. У подключения сохранён диплинк
    `tg://settings/edit_profile` и подпись «Изменить профиль Telegram».
 
-СБП пока отображается информационно, без неработающей платёжной кнопки.
-Цена и доступные способы определяются существующей конфигурацией сервера.
+Для СБП через Platega задайте PLATEGA_PAYMENTS_ENABLED=1, PLATEGA_MERCHANT_ID
+и PLATEGA_SECRET. В кабинете Platega укажите HTTPS callback:
+WEBAPP_URL/payments/webhooks/platega. Покупка даёт 30 дней Pro, без автосписаний.
+Без включения провайдера СБП отображается информационно. Цена и доступные
+способы определяются конфигурацией сервера; настройка описана в документации проекта.
 Нативные действия Telegram Android/iOS и реальные платежи требуют проверки
 на хостинге; синтетические локальные проверки их не подтверждают.
 
@@ -76,6 +79,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--release-date',required=True,type=date.fromisoformat)
     parser.add_argument('--output',type=Path)
+    parser.add_argument('--runtime-only',action='store_true',help='Omit generated documentation and release manifest')
     args=parser.parse_args()
     output=args.output or ROOT/f'nyan-message-hosting-ux-retention-{args.release_date:%Y%m%d}.zip'
     if not output.is_absolute():output=ROOT/output
@@ -113,10 +117,11 @@ def main():
                 file='business_tools/web/'+urlsplit(url).path.lstrip('/')
                 if file not in content:raise ValueError('Missing CSS asset: '+file)
 
-    content['HOSTING_UPDATE.md']=instruction(output.name,args.release_date.isoformat()).encode('utf-8')
-    manifest={'release_date':args.release_date.isoformat(),'entrypoint':'app.py','static_version':'20261027-journey',
-        'files':{name:{'bytes':len(data),'sha256':digest(data)} for name,data in sorted(content.items())}}
-    content['RELEASE_MANIFEST.json']=(json.dumps(manifest,ensure_ascii=False,indent=2)+'\n').encode('utf-8')
+    if not args.runtime_only:
+        content['HOSTING_UPDATE.md']=instruction(output.name,args.release_date.isoformat()).encode('utf-8')
+        manifest={'release_date':args.release_date.isoformat(),'entrypoint':'app.py','static_version':'20261027-journey',
+            'files':{name:{'bytes':len(data),'sha256':digest(data)} for name,data in sorted(content.items())}}
+        content['RELEASE_MANIFEST.json']=(json.dumps(manifest,ensure_ascii=False,indent=2)+'\n').encode('utf-8')
     if len({name.casefold() for name in content})!=len(content):raise ValueError('Duplicate archive names')
     for name in content:
         path=PurePosixPath(name)

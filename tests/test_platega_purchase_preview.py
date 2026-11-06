@@ -1,10 +1,11 @@
-"""Moderation purchase flow advertises RUB and cannot create a real SBP charge."""
+"""Purchase UI keeps SBP unavailable until Platega is configured."""
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from billing import Billing
 from billing_ui import BillingUI
-from memberships import Memberships
+from memberships import Memberships, TERMS_VERSION
+from payment_providers import Platega, PlategaCrypto
 from stars_payments import StarsPayments
 from release_support import Harness
 from billing_icons import ICONS, payment_text, payment_button
@@ -71,6 +72,28 @@ class PlategaPurchasePreviewTests(unittest.IsolatedAsyncioTestCase):
                 message=SimpleNamespace(chat=SimpleNamespace(type=kind,id=chat))))
         self.h.bot.send_message.assert_not_awaited()
 
+    async def test_configured_platega_button_creates_order_with_provider_expiry(self):
+        provider=Platega('11111111-1111-4111-8111-111111111111','synthetic','https://example.test/help')
+        provider.request=AsyncMock(return_value=dict(transactionId='22222222-2222-4222-8222-222222222222',
+            redirect='https://pay.platega.io/test',expiresIn='00:15:00',status='PENDING'))
+        self.billing.providers={'platega':provider}
+        self.ui.stars=None
+        await self.ui.payment_choices(100)
+        text,rows=self.last()
+        self.assertNotIn('скоро',text)
+        self.assertNotIn('Криптовалюта',text)
+        self.assertEqual(rows[0][0]['callback_data'],'bill:buy:platega')
+        self.assertEqual(rows[0][0]['icon_custom_emoji_id'],ICONS['rubles'])
+        await self.callbacks[0](SimpleNamespace(id='synthetic',data='bill:buy:platega',from_user=SimpleNamespace(id=100),
+            message=SimpleNamespace(chat=SimpleNamespace(type='private',id=100))))
+        text,rows=self.last()
+        self.assertEqual(rows[0][0]['url'],'https://pay.platega.io/test')
+        order=dict(self.h.db.execute('SELECT * FROM purchase_orders').fetchone())
+        self.assertEqual(order['terms_version'],TERMS_VERSION)
+        self.assertEqual(order['owner_id'],1)
+        self.assertEqual(order['expires_at']-order['issued_at'],900)
+        self.assertFalse(self.billing.memberships.pro(1))
+
     async def test_payment_choices_have_consistent_labels_and_distinct_icons(self):
         self.billing.providers={name:SimpleNamespace(name=name,label=label) for name,label in [('cryptobot','Crypto Bot'),('xrocket','xRocket')]}
         await self.ui.payment_choices(100)
@@ -84,6 +107,45 @@ class PlategaPurchasePreviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('149 ₽',text);self.assertIn('149 ⭐',text)
         self.assertIn(ICONS['pro'],text)
         self.assertNotIn('кнопка показывает',text)
+
+    async def test_buyer_fee_total_visible_before_and_after_invoice_creation(self):
+        provider=Platega('11111111-1111-4111-8111-111111111111','synthetic',
+                         'https://example.test/help',buyer_fee_percent='4.5')
+        provider.request=AsyncMock(return_value=dict(transactionId='22222222-2222-4222-8222-222222222222',
+            redirect='https://pay.platega.io/test',expiresIn='00:15:00',status='PENDING'))
+        self.billing.providers={'platega':provider}
+        self.ui.stars=None
+        await self.ui.payment_choices(100)
+        text,rows=self.last()
+        self.assertIn('155.71 ₽',text)
+        self.assertIn('С комиссией СБП',text)
+        await self.callbacks[0](SimpleNamespace(id='synthetic',data='bill:buy:platega',from_user=SimpleNamespace(id=100),
+            message=SimpleNamespace(chat=SimpleNamespace(type='private',id=100))))
+        text,rows=self.last()
+        self.assertIn('155.71 RUB',text)
+        self.assertIn('Стоимость Pro: 149.00 ₽',text)
+        self.assertEqual(rows[0][0]['text'],'Оплатить 155.71 ₽')
+
+    async def test_crypto_platega_choice_and_invoice_show_equivalent_and_crypto_button(self):
+        provider=PlategaCrypto('11111111-1111-4111-8111-111111111111','synthetic',
+            'https://example.test/help',buyer_fee_percent='5')
+        provider.request=AsyncMock(return_value=dict(transactionId='22222222-2222-4222-8222-222222222222',
+            redirect='https://pay.platega.io/crypto',status='PENDING',expiresIn='00:15:00.1234567'))
+        self.billing.providers={'platega_crypto':provider}
+        self.ui.stars=None
+        await self.ui.payment_choices(100)
+        text,rows=self.last()
+        self.assertIn('156.45 ₽',text)
+        button=next(row[0] for row in rows if row[0].get('callback_data')=='bill:buy:platega_crypto')
+        self.assertIn('Platega',button['text'])
+        self.assertEqual(button['icon_custom_emoji_id'],ICONS['payment'])
+        await self.callbacks[0](SimpleNamespace(id='synthetic',data='bill:buy:platega_crypto',from_user=SimpleNamespace(id=100),
+            message=SimpleNamespace(chat=SimpleNamespace(type='private',id=100))))
+        text,rows=self.last()
+        self.assertIn('Эквивалент к оплате: <b>156.45 RUB',text)
+        self.assertIn('Монету, сеть и сумму',text)
+        self.assertEqual(rows[0][0]['text'],'Оплатить криптовалютой')
+        self.assertEqual(rows[0][0]['url'],'https://pay.platega.io/crypto')
 
     def test_pro_never_uses_the_stars_payment_icon(self):
         self.assertNotEqual(ICONS['pro'],ICONS['stars'])

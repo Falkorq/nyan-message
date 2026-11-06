@@ -20,7 +20,7 @@
 
 > **Статус: подготовка публичного Free / Pro; рабочий сервер этой правкой не обновляется.** Перед публичным запуском оператору нужно подтвердить защиту хранилища и резервных копий, настроить поддержку и проверить восстановление на сервере. Порядок проверки: [эксплуатация и ограничения](docs/RELEASE_OPERATIONS.md).
 
-Настройка Free / Pro, Crypto Bot и xRocket, ограничения Telegram и тестирование: [docs/FREEMIUM_PAYMENTS.md](docs/FREEMIUM_PAYMENTS.md). Stars: 149 ⭐ за 30 дней через существующий токен бота. Crypto Bot и xRocket появляются рядом при настройке ключей и включённом CRYPTO_PAYMENTS_ENABLED; Platega пока не реализована.
+Настройка Free / Pro, Platega, Crypto Bot и xRocket, ограничения Telegram и тестирование: [docs/FREEMIUM_PAYMENTS.md](docs/FREEMIUM_PAYMENTS.md). Stars: 149 ⭐ за 30 дней через существующий токен бота. Crypto Bot и xRocket появляются рядом при настройке ключей и включённом CRYPTO_PAYMENTS_ENABLED. Platega принимает разовую оплату СБП за 30 дней Pro при PLATEGA_PAYMENTS_ENABLED=1, наличии ключей и настроенного HTTPS callback; продление вручную.
 
 ## Возможности
 

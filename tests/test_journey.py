@@ -11,7 +11,7 @@ from growth import Growth
 from growth_reports import GrowthReport
 from memberships import Memberships
 from profile_monitor.access import MTProtoAccess
-from public_pages import render_public_page
+from public_pages import PROJECT_CHANNEL_URL, render_public_page
 from public_ui import PublicUI
 from release_support import Harness
 from test_webapp import TOKEN,signed
@@ -48,6 +48,86 @@ class ActivationJourneyTests(unittest.IsolatedAsyncioTestCase):
         h.product.collection(1,False);await self.ui.welcome(100)
         self.assertEqual(self.ui.send.call_args.kwargs['reply_markup'].keyboard[0][0].callback_data,'ny:data')
         self.assertFalse(h.product.allows(100))
+
+    async def test_new_user_sees_only_actions_available_before_connection(self):
+        self.h.routes[500]=500;self.h.product.ensure(500,500)
+        await self.ui.welcome(500)
+        text=self.ui.send.call_args.args[1]
+        rows=self.ui.send.call_args.kwargs['reply_markup'].to_dict()['inline_keyboard']
+        self.assertEqual([b['callback_data'] for row in rows for b in row if b.get('callback_data')],
+                         ['ny:connect','ny:help','ny:privacy'])
+        self.assertNotIn('/subscription',text)
+        self.assertTrue(all('web_app' not in b for row in rows for b in row))
+        await self.ui.welcome(100)
+        rows=self.ui.send.call_args.kwargs['reply_markup'].to_dict()['inline_keyboard']
+        callbacks={b.get('callback_data') for row in rows for b in row}
+        self.assertTrue({'ny:check','ny:status','ny:notifications','ny:data','ny:help'} <= callbacks)
+        self.assertNotIn('ny:connect',callbacks)
+        self.assertTrue(any('web_app' in b for row in rows for b in row))
+
+    async def test_new_user_menu_keeps_project_channel_link(self):
+        self.h.routes[500]=500;self.h.product.ensure(500,500)
+        await self.ui.welcome(500)
+        rows=self.ui.send.call_args.kwargs['reply_markup'].to_dict()['inline_keyboard']
+        urls={b.get('url') for row in rows for b in row}
+        self.assertIn(PROJECT_CHANNEL_URL,urls)
+
+    async def test_connected_account_menu_does_not_offer_connection_again(self):
+        await self.h.feed(self.h.message())
+        await self.ui.welcome(100)
+        rows=self.ui.send.call_args.kwargs['reply_markup'].to_dict()['inline_keyboard']
+        callbacks={b.get('callback_data') for row in rows for b in row}
+        self.assertNotIn('ny:connect',callbacks)
+        self.assertIn('ny:status',callbacks)
+
+    async def test_paused_account_menu_does_not_offer_connection_again(self):
+        self.h.product.collection(1,False)
+        await self.ui.welcome(100)
+        rows=self.ui.send.call_args.kwargs['reply_markup'].to_dict()['inline_keyboard']
+        callbacks={b.get('callback_data') for row in rows for b in row}
+        self.assertNotIn('ny:connect',callbacks)
+        self.assertIn('ny:status',callbacks)
+        self.assertIn('ny:data',callbacks)
+
+    async def test_disconnected_user_keeps_connection_action(self):
+        self.h.db.execute("UPDATE connections SET enabled=0 WHERE account_id=100")
+        self.h.db.commit()
+        await self.ui.welcome(100)
+        rows=self.ui.send.call_args.kwargs['reply_markup'].to_dict()['inline_keyboard']
+        callbacks=[b.get('callback_data') for row in rows for b in row]
+        self.assertEqual(callbacks.count('ny:connect'),1)
+        self.assertIn('ny:status',callbacks)
+
+    async def test_new_user_settings_page_hides_unavailable_controls(self):
+        self.h.routes[500]=500;self.h.product.ensure(500,500)
+        await self.ui.page(500,'settings')
+        rows=self.ui.send.call_args.kwargs['reply_markup'].to_dict()['inline_keyboard']
+        callbacks={b.get('callback_data') for row in rows for b in row}
+        self.assertTrue({'ny:connect','ny:help','ny:privacy'} <= callbacks)
+        self.assertNotIn('ny:status',callbacks)
+        self.assertNotIn('ny:data',callbacks)
+
+    async def test_waiting_account_keeps_subscription_and_authorized_profile_access(self):
+        self.ui.mt_access=MTProtoAccess(self.h.routes,{1,100})
+        self.h.product.memberships=Memberships(self.h.db)
+        await self.ui.welcome(100)
+        rows=self.ui.send.call_args.kwargs['reply_markup'].to_dict()['inline_keyboard']
+        callbacks={b.get('callback_data') for row in rows for b in row}
+        self.assertTrue({'bill:menu','ny:profiles','ny:notifications','ny:data','ny:status'} <= callbacks)
+
+    async def test_existing_owner_keeps_full_menu_for_another_account(self):
+        self.h.routes[500]=1;self.h.product.ensure(500,1)
+        await self.ui.welcome(500)
+        rows=self.ui.send.call_args.kwargs['reply_markup'].to_dict()['inline_keyboard']
+        callbacks={b.get('callback_data') for row in rows for b in row}
+        self.assertTrue({'ny:status','ny:notifications','ny:data'} <= callbacks)
+        self.assertTrue(any('web_app' in b for row in rows for b in row))
+
+    async def test_settings_keeps_connection_and_data_management_reachable(self):
+        await self.ui.page(100,'settings')
+        rows=self.ui.send.call_args.kwargs['reply_markup'].to_dict()['inline_keyboard']
+        self.assertEqual([b['callback_data'] for row in rows for b in row],
+                         ['ny:connect','ny:status','ny:data','ny:menu'])
 
     async def test_test_opt_in_keeps_context_and_other_filters_and_is_repeatable(self):
         h=self.h;h.db.execute('INSERT OR REPLACE INTO notification_preferences(owner_id,paused,edits,deletions,peers) VALUES(1,1,0,1,0)');h.db.commit()

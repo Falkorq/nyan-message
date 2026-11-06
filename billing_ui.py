@@ -85,13 +85,23 @@ class BillingUI:
         if not public_url('terms'):
             return await self.send(actor, '<b>Оплата пока недоступна</b>\n\nОператор ещё не опубликовал условия покупки.', self.back())
         text = '<b>Pro на 30 дней</b>\n\nВыберите способ оплаты.\n'
-        text += 'СБП НСПК — <b>'+self.price()+'</b> · скоро.\n'
+        platega = self.billing.providers.get('platega')
+        text += 'СБП НСПК — <b>'+self.price()+'</b>'+('' if platega else ' · скоро')+'.\n'
+        if platega:
+            buyer_amount = getattr(platega, 'buyer_amount', None)
+            if buyer_amount and buyer_amount({'amount': self.billing.amount}) != self.billing.amount:
+                text += 'С комиссией СБП к оплате: <b>'+escape(buyer_amount({'amount': self.billing.amount}))+' ₽</b>.\n'
+            kb.row(self.button('Оплатить • '+platega.label, 'bill:buy:platega'))
         if self.stars is not None:
             text += 'Telegram Stars — <b>'+str(self.stars.amount)+' ⭐</b>\n'
             kb.row(self.button('Оплатить • Telegram Stars', 'bill:stars:'+TERMS_VERSION))
-        if self.billing.providers:
+        crypto = [p for p in self.billing.providers.values() if p.name != 'platega']
+        if crypto:
             text += 'Криптовалюта — <b>'+self.billing.amount.removesuffix('.00')+' ₽</b> по курсу провайдера.\n'
-            for provider in self.billing.providers.values():
+            for provider in crypto:
+                buyer_amount = getattr(provider, 'buyer_amount', None)
+                if buyer_amount:
+                    text += escape(provider.label)+': <b>'+escape(buyer_amount({'amount': self.billing.amount}))+' ₽</b> с учётом комиссии, по курсу Platega.\n'
                 kb.row(self.button('Оплатить • '+provider.label, 'bill:buy:'+provider.name))
         if self.stars is None and not self.billing.providers:
             text += '\n<b>Сейчас нет доступных способов оплаты.</b> Попробуйте позже.\n'
@@ -109,16 +119,26 @@ class BillingUI:
 
     async def invoice_screen(self, actor, order, notice=''):
         """Render the same order after creation/check, including failed checks."""
-        expires=(order['issued_at'] or order['created_at'])+3600
+        expires=order.get('expires_at') or (order['issued_at'] or order['created_at'])+3600
         expired=order['status'] in ('expired','cancelled','failed') or time.time()>=expires
         kb=types.InlineKeyboardMarkup()
         title='Счёт отменён' if order['status']=='cancelled' else 'Счёт истёк' if expired else 'Pro на 30 дней'
-        text='<b>'+title+'</b>\n\nК оплате: <b>'+escape(order['amount'])+' '+escape(order['currency'])+'</b>\n'
+        provider = self.billing.providers.get(order['provider'])
+        buyer_amount = getattr(provider, 'buyer_amount', None)
+        total = buyer_amount(order) if buyer_amount else order['amount']
+        amount_label = 'Эквивалент к оплате' if order['provider']=='platega_crypto' else 'К оплате'
+        text='<b>'+title+'</b>\n\n'+amount_label+': <b>'+escape(total)+' '+escape(order['currency'])+'</b>\n'
+        if total != order['amount']:
+            fee_label = 'Platega' if order['provider']=='platega_crypto' else 'СБП'
+            text += 'Включая комиссию '+fee_label+'. Стоимость Pro: '+escape(order['amount'])+' ₽.\n'
+        if order['provider']=='platega_crypto':
+            text += 'Оплата криптовалютой по курсу Platega. Монету, сеть и сумму проверьте на платёжной странице.\n'
         until=datetime.fromtimestamp(expires,timezone(timedelta(hours=3))).strftime('%d.%m.%Y %H:%M МСК')
         text+='Срок счёта: до '+until+'.\n\nЗаказ: <code>'+escape(order['id'])+'</code>'
         if notice:text+='\n\n'+escape(notice)
         if not expired and order['pay_url']:
-            kb.row(payment_button('Оплатить '+order['amount']+' '+('₽' if order['currency']=='RUB' else order['currency']),url=order['pay_url'],provider=order['provider']))
+            button_text = 'Оплатить криптовалютой' if order['provider']=='platega_crypto' else 'Оплатить '+total+' '+('₽' if order['currency']=='RUB' else order['currency'])
+            kb.row(payment_button(button_text,url=order['pay_url'],provider=order['provider']))
         if not expired:
             kb.row(self.button('Проверить ещё раз' if notice else 'Проверить оплату','bill:check:'+order['id']))
         else:
@@ -133,6 +153,15 @@ class BillingUI:
         if self.test_controls is not None and self.test_controls.authorized(actor):
             text += '\n\nКод: <code>'+escape(provider+'/'+error.code)+'</code>'
         kb = types.InlineKeyboardMarkup()
+        if error.definitive and provider in self.billing.providers:
+            kb.row(self.button('Попробовать ещё раз', 'bill:buy:'+provider))
+        owner = self.billing.routes.get(actor)
+        pending = self.billing.db.execute("SELECT id FROM purchase_orders WHERE owner_id=? AND provider=? "
+            "AND status IN ('creating','active') AND credited_at IS NULL ORDER BY created_at DESC LIMIT 1",
+            (owner, provider)).fetchone()
+        if pending:
+            text += '\n\nЗаказ: <code>'+escape(pending['id'])+'</code>\nЕсли вы уже оплатили, проверьте этот заказ.'
+            kb.row(self.button('Проверить оплату', 'bill:check:'+pending['id']))
         kb.row(self.button('Другой способ оплаты', 'bill:pay'))
         kb.row(self.button('К подписке', 'bill:menu'))
         return await self.send(actor, text, kb)
@@ -166,12 +195,12 @@ class BillingUI:
                 if call.data == 'bill:features':
                     return await self.features(actor)
                 if call.data in ('bill:bonus','bill:bonus_check') and self.lifecycle is not None:
-                    text='7 дней Pro за подписку на канал проекта. Бонус выдаётся один раз и добавляется после оставшихся дней Pro. Автосписаний нет.'
+                    text='<b>7 дней Pro в подарок</b>\n\nПодпишитесь на канал проекта и нажмите «Проверить подписку».\n\nБонус выдаётся один раз. Оплаченные дни сохраняются. Автосписаний нет.'
                     if call.data=='bill:bonus_check':
-                        text=await self.lifecycle.claim(actor)
+                        text='<b>Бонус Pro</b>\n\n'+escape(await self.lifecycle.claim(actor))
                     kb=types.InlineKeyboardMarkup()
                     if self.lifecycle.bonus_available(owner):
-                        kb.row(types.InlineKeyboardButton('Подписаться на канал',url='https://t.me/'+self.lifecycle.channel.lstrip('@')))
+                        kb.row(payment_button('Подписаться на канал',url='https://t.me/'+self.lifecycle.channel.lstrip('@'),provider='bonus'))
                         kb.row(self.button('Проверить подписку','bill:bonus_check'))
                     else:
                         from subscription_lifecycle import statistics_keyboard
@@ -181,6 +210,8 @@ class BillingUI:
                 if call.data == 'bill:pay':
                     return await self.payment_choices(actor)
                 if call.data in ('bill:rubles','bill:sbp','bill:platega'):
+                    if 'platega' in self.billing.providers:
+                        return await self.payment_choices(actor)
                     return await self.send(actor,
                         '<b>Оплата временно недоступна</b>\n\n'
                         'Pro — '+self.price()+' за 30 дней.\n'

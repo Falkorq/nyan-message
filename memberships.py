@@ -34,7 +34,8 @@ class Memberships:
         columns = {r[1] for r in db.execute('PRAGMA table_info(purchase_orders)')}
         for column, definition in {'payer_id': 'INTEGER', 'checkout_id': 'TEXT', 'issued_at':'INTEGER', 'failure_code':'TEXT',
                                    'check_failures':'INTEGER NOT NULL DEFAULT 0',
-                                   'next_check_at':'INTEGER NOT NULL DEFAULT 0'}.items():
+                                   'next_check_at':'INTEGER NOT NULL DEFAULT 0', 'expires_at':'INTEGER',
+                                   'platega_buyer_fee_percent':'TEXT'}.items():
             if column not in columns:
                 db.execute(f'ALTER TABLE purchase_orders ADD COLUMN {column} {definition}')
         for owner in complimentary_owners:

@@ -8,17 +8,19 @@ from unittest.mock import AsyncMock
 
 from billing import Billing
 from memberships import Memberships, PERIOD_SECONDS, TERMS_VERSION
-from payment_providers import CryptoPay, XRocket, Invoice
+from payment_providers import CryptoPay, XRocket, Platega, Invoice
 from stars_payments import StarsPayments
 
 
 class PaymentDiskRestartTests(unittest.IsolatedAsyncioTestCase):
     async def test_all_providers_restart_before_and_after_payment_and_renewal(self):
-        for name in ('stars','cryptobot','xrocket'):
+        for name in ('stars','cryptobot','xrocket','platega'):
             with self.subTest(provider=name), tempfile.TemporaryDirectory() as folder:
                 path=Path(folder)/'synthetic.sqlite3'
                 bot=SimpleNamespace(send_invoice=AsyncMock(),send_message=AsyncMock())
                 provider=XRocket('synthetic','synthetic') if name=='xrocket' else CryptoPay('synthetic')
+                if name=='platega':
+                    provider=Platega('11111111-1111-4111-8111-111111111111','synthetic','https://example.test/help')
                 if name=='xrocket':
                     provider.quote=AsyncMock(return_value=('1.490000','USDT'))
                 serial=iter(('first','second'))

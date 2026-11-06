@@ -7,6 +7,8 @@ import time
 from datetime import datetime, timezone, timedelta
 from urllib.parse import urlsplit
 from telebot import types
+from billing_icons import payment_button
+from profile_monitor.style import TEXT_EMOJI_IDS
 
 log=logging.getLogger(__name__)
 
@@ -21,10 +23,12 @@ def statistics_keyboard():
     except ValueError:
         url=None
     if url:
-        kb.row(types.InlineKeyboardButton('Открыть статистику',web_app=types.WebAppInfo(url)))
+        kb.row(types.InlineKeyboardButton('Открыть статистику',web_app=types.WebAppInfo(url),
+            icon_custom_emoji_id=TEXT_EMOJI_IDS['chat_stats'][0]))
     else:
-        kb.row(types.InlineKeyboardButton('Открыть статистику',callback_data='ny:stats'))
-    kb.row(types.InlineKeyboardButton('Моя подписка',callback_data='bill:menu'))
+        kb.row(types.InlineKeyboardButton('Открыть статистику',callback_data='ny:stats',
+            icon_custom_emoji_id=TEXT_EMOJI_IDS['chat_stats'][0]))
+    kb.row(payment_button('Моя подписка','bill:menu'))
     return kb
 
 

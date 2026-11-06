@@ -45,6 +45,9 @@ class PublicUI:
         action = kwargs.get('callback_data', '').removeprefix('ny:')
         icons = {
             'connect': '5877465816030515018',
+            'check': TEXT_EMOJI_IDS['success'][0],
+            'test': TEXT_EMOJI_IDS['notifications'][0],
+            'settings': TEXT_EMOJI_IDS['settings'][0],
             'status': TEXT_EMOJI_IDS['success'][0],
             'notifications': TEXT_EMOJI_IDS['notifications'][0],
             'help': TEXT_EMOJI_IDS['question'][0],
@@ -90,7 +93,7 @@ class PublicUI:
         return types.InlineKeyboardButton(text, **kwargs)
 
     async def send(self, actor, text, banner=None, **kwargs):
-        if banner and '\n' in text and 'parse_mode' not in kwargs:
+        if '\n' in text and 'parse_mode' not in kwargs:
             text = menu_html(text)
             kwargs['parse_mode'] = 'HTML'
         caption_fits = telegram_length(text, kwargs.get('parse_mode')) <= 900
@@ -197,22 +200,29 @@ class PublicUI:
         kb = types.InlineKeyboardMarkup()
         if allowed:
             states=self.actor_states(actor) if actor in self.routes else []
-            primary=None
-            if actor is not None:
-                if any(r['state']=='paused' for r in states):primary=('Управлять сохранением','ny:data')
-                elif not states or all(r['state'] in ('not_connected','disconnected') for r in states):primary=('Подключить аккаунт','ny:connect')
-                elif not any(r['state']=='connected' for r in states):primary=('Проверить первое сообщение','ny:check')
-            if primary:kb.row(self.button(primary[0],callback_data=primary[1]))
-            if os.getenv('WEBAPP_URL'):
-                kb.row(self.button('Открыть статистику', web_app=types.WebAppInfo(os.environ['WEBAPP_URL'])))
-            connection=[self.button('Состояние бота',callback_data='ny:status')]
-            if primary is None or primary[1]!='ny:connect':connection.insert(0,self.button('Подключить аккаунт',callback_data='ny:connect'))
-            kb.row(*connection)
-            kb.row(self.button('Настроить уведомления', callback_data='ny:notifications'))
-            if getattr(self.product, 'memberships', None) is not None:
-                kb.row(self.button('Моя подписка · Free / Pro', callback_data='bill:menu'))
-            kb.row(self.button('Мои данные', callback_data='ny:data'),
-                   self.button('Помощь', callback_data='ny:help'))
+            if actor is not None and self.needs_connection_onboarding(actor, states):
+                kb.row(self.button('Подключить аккаунт', callback_data='ny:connect'))
+                kb.row(self.button('Как это работает', callback_data='ny:help'))
+                kb.row(self.button('Данные и приватность', callback_data='ny:privacy'))
+            else:
+                primary=None
+                if actor is not None:
+                    if any(r['state']=='paused' for r in states):primary=('Управлять сохранением','ny:data')
+                    elif not states or all(r['state'] in ('not_connected','disconnected') for r in states):primary=('Подключить аккаунт','ny:connect')
+                    elif not any(r['state']=='connected' for r in states):primary=('Проверить первое сообщение','ny:check')
+                if primary:kb.row(self.button(primary[0],callback_data=primary[1]))
+                if os.getenv('WEBAPP_URL'):
+                    kb.row(self.button('Открыть статистику', web_app=types.WebAppInfo(os.environ['WEBAPP_URL'])))
+                connection=[self.button('Состояние бота',callback_data='ny:status')]
+                needs_connection = not states or any(r['state'] in ('not_connected','disconnected') for r in states)
+                if needs_connection and (primary is None or primary[1]!='ny:connect'):
+                    connection.insert(0,self.button('Подключить аккаунт',callback_data='ny:connect'))
+                kb.row(*connection)
+                kb.row(self.button('Настроить уведомления', callback_data='ny:notifications'))
+                if getattr(self.product, 'memberships', None) is not None:
+                    kb.row(self.button('Моя подписка · Free / Pro', callback_data='bill:menu'))
+                kb.row(self.button('Мои данные', callback_data='ny:data'),
+                       self.button('Помощь', callback_data='ny:help'))
         else:
             kb.row(self.button('Проверить приглашение', callback_data='ny:menu'))
             kb.row(self.button('Помощь', callback_data='ny:help'),
@@ -238,6 +248,19 @@ class PublicUI:
         current=[row for row in states if row['account_id']==actor]
         return current or states
 
+    def needs_connection_onboarding(self, actor, states):
+        # Waiting, disconnected and paused accounts already used the connection flow.
+        # Never gate existing functionality on receipt of a new message.
+        if self.mt_access is not None and self.mt_access.actor(actor):
+            return False
+        memberships = getattr(self.product, 'memberships', None)
+        if memberships is not None and memberships.pro(self.routes[actor]):
+            return False
+        owner_states = self.product.states(self.routes[actor])
+        if any(r['state']!='not_connected' or r.get('last_event') for r in owner_states):
+            return False
+        return not states or all(r['state']=='not_connected' and not r.get('last_event') for r in states)
+
     async def welcome(self, actor, invited=False):
         allowed = actor in self.routes
         if allowed:
@@ -260,6 +283,14 @@ class PublicUI:
                 text = ('Nyan message · Free\n\nСтатистика ваших переписок и уведомления об изменениях сообщений.\n\n'
                     + next_step + '\n\nБесплатно: уведомления об удалениях и правках, число сообщений, правок и удалений за 7 дней. '
                     'Расширенная статистика и импорт старой переписки доступны в Pro: /subscription.')
+            if self.needs_connection_onboarding(actor, states):
+                text = ('Nyan message\n\n'
+                        'Узнавайте, что изменили или удалили в ваших чатах. '
+                        'Nyan сохранит сообщения и покажет изменения здесь.\n\n'
+                        'Начнём с подключения\n'
+                        'Добавьте бота в настройках Telegram и выберите чаты. '
+                        'После подключения поможем проверить первое сообщение.\n\n'
+                        'Уведомления о правках и удалениях бесплатны.')
         else:
             text = ('Добро пожаловать в Nyan\n\n'
                     'Бот показывает правки, удаления и статистику выбранных чатов. Сейчас доступ по приглашению.\n\n'
@@ -313,7 +344,18 @@ class PublicUI:
                             'message to edit not found', "message can't be edited", 'message can not be edited', 'message_id_invalid')):
                         raise
             return await module.ui.send_main(actor)
-        if action == 'connect':
+        if action == 'settings':
+            states = self.actor_states(actor) if allowed else []
+            if allowed and self.needs_connection_onboarding(actor, states):
+                text = 'Настройки\n\nПодключение и управление данными появятся после подключения Nyan.'
+                kb.row(self.button('Подключить аккаунт', callback_data='ny:connect'))
+                kb.row(self.button('Помощь', callback_data='ny:help'),
+                       self.button('Данные и приватность', callback_data='ny:privacy'))
+            else:
+                text = 'Настройки\n\nПодключение, состояние бота и управление сохранёнными данными.'
+                for label, target in [('Подключить аккаунт','connect'), ('Состояние бота','status'), ('Мои данные','data')]:
+                    kb.row(self.button(label, callback_data='ny:'+target))
+        elif action == 'connect':
             username = os.getenv('BOT_USERNAME', '').strip().lstrip('@') or 'nya_app'
             if not re.fullmatch(r'[A-Za-z0-9_]{5,32}', username):
                 username = 'nya_app'
@@ -321,16 +363,12 @@ class PublicUI:
                     f'1. Скопируйте @{username}.\n'
                     '2. Нажмите «Изменить профиль Telegram», затем откройте «Автоматизация чатов» '
                     '(или «Чат-боты»). Вставьте юзернейм и выберите нужные чаты.\n'
-                    '3. Вернитесь сюда и проверьте подключение.\n\n'
+                    '3. Вернитесь сюда и нажмите «Проверить подключение».\n\n'
                     'Если Telegram сообщит о доступе бота, подтверждайте, только если вы подключили Nyan самостоятельно. '
-                    'Иначе отклоните подключение и проверьте активные сеансы.\n\n'
-                    'Первый тест: включите уведомления о своих сообщениях кнопкой ниже, затем отправьте, измените '
-                    'и удалите своё сообщение в выбранном чате. Паузы и фильтры проверяются в настройках уведомлений.')
+                    'Иначе отклоните подключение и проверьте активные сеансы.')
             kb.row(self.button('Скопировать @' + username, copy_text=types.CopyTextButton(text='@'+username)))
             kb.row(self.button('Изменить профиль Telegram', url='tg://settings/edit_profile'))
-            kb.row(self.button('Проверить подключение', callback_data='ny:status'))
-            kb.row(self.button('Проверить первое сообщение', callback_data='ny:check'))
-            kb.row(self.button('Включить уведомления о моих сообщениях', callback_data='ny:test:own'))
+            kb.row(self.button('Проверить подключение', callback_data='ny:check'))
             self.link(kb, 'Инструкция с пояснениями', 'help#connect')
         elif action == 'check':
             banner='connect'
@@ -346,16 +384,17 @@ class PublicUI:
                 own=self.db.execute('SELECT only_others FROM settings WHERE recipient_id=?',(owner,)).fetchone()
                 own_enabled=bool(own and not own[0])
                 text=('Проверка подключения\n\n'+('Сообщение получено — учёт работает.\n\n' if received else 'Подключение есть. Ждём первое сообщение из разрешённого чата.\n\n')+
-                      'Проверьте уведомления:\n1. Включите уведомления о своих сообщениях кнопкой ниже.\n'
-                      '2. Отправьте своё сообщение в выбранном чате, измените его и удалите.\n'
-                      '3. Проверьте правку и удаление в чате с Nyan.\n\n'
-                      'Полученное сообщение подтверждает учёт; доставку уведомления проверяйте отдельно.')
+                      'Проверьте уведомления:\n\n1. Включите уведомления о своих сообщениях кнопкой ниже.\n\n'
+                      '2. Отправьте своё сообщение в выбранном чате, измените его и удалите.\n\n'
+                      '3. Правка и удаление должны прийти сюда, в чат с Nyan.\n\n'
+                      'После теста можно отключить свои сообщения в настройках. '
+                      'Учёт работает отдельно: доставку уведомления проверяйте отдельно.')
                 if own_enabled:text=text.replace('1. Включите уведомления о своих сообщениях кнопкой ниже.','1. Уведомления о своих сообщениях включены.')
                 else:kb.row(self.button('Включить уведомления о моих сообщениях',callback_data='ny:test:own'))
                 prefs=self.db.execute('SELECT paused,edits,deletions FROM notification_preferences WHERE owner_id=?',(owner,)).fetchone()
                 if prefs and prefs['paused']:text+='\n\nУведомления на паузе — включите доставку в настройках ниже.'
                 elif prefs and not prefs['edits'] and not prefs['deletions']:text+='\n\nНе выбраны события — включите правки или удаления в настройках ниже.'
-                kb.row(self.button('Проверить первое сообщение',callback_data='ny:check'))
+                kb.row(self.button('Обновить проверку' if received else 'Проверить первое сообщение',callback_data='ny:check'))
                 if received and os.getenv('WEBAPP_URL'):kb.row(self.button('Открыть статистику',web_app=types.WebAppInfo(os.environ['WEBAPP_URL'])))
                 kb.row(self.button('Настроить уведомления',callback_data='ny:notifications'))
             kb.row(self.button('К инструкции подключения',callback_data='ny:connect'))
