@@ -139,7 +139,8 @@ class StarsPayments:
                 raise PaymentError('payment_mismatch')
             paid = self.db.execute('SELECT pro_until FROM memberships WHERE owner_id=?', (root['owner_id'],)).fetchone()
             bonus = self.db.execute('SELECT pro_until FROM membership_bonuses WHERE owner_id=?', (root['owner_id'],)).fetchone()
-            remaining_until = max(paid[0] if paid else 0, bonus[0] if bonus else 0)
+            referral = self.db.execute('SELECT pro_until FROM membership_referral_bonuses WHERE owner_id=?', (root['owner_id'],)).fetchone()
+            remaining_until = max(paid[0] if paid else 0, bonus[0] if bonus else 0, referral[0] if referral else 0)
             # Keep pre-existing paid/trial days. Later manual purchases become
             # an offset to Telegram's schedule, rather than moving its billing date.
             offset = sub['entitlement_offset']

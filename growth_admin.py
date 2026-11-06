@@ -12,6 +12,7 @@ from aiohttp import web
 from telebot import types
 from growth_reports import GrowthReport
 from billing_icons import payment_button
+from referral_wallet import WalletError
 
 
 class GrowthAdmin:
@@ -75,6 +76,8 @@ class GrowthAdmin:
         else:
             text+='\n\nДля веб-панели настройте WEBAPP_URL.'
         kb.row(payment_button('7 дней','ga:7'),payment_button('30 дней','ga:30'))
+        if getattr(self.growth,'referrals',None) is not None:
+            kb.row(types.InlineKeyboardButton('Заявки на вывод',callback_data='refadmin:menu'))
         kb.row(payment_button('В меню','ny:menu'))
         if self.renderer:
             return await self.renderer.send(actor,text,banner='menu',parse_mode='HTML',reply_markup=kb)
@@ -158,7 +161,14 @@ def register_growth(app, admin):
     async def settlement(request):
         params(request)
         data=await body(request)
-        growth.settlement(request['actor'],request.match_info['order'],data.get('net_rub'))
+        try:
+            growth.settlement(request['actor'],request.match_info['order'],data.get('net_rub'))
+        except WalletError as error:
+            if str(error)=='insufficient_balance':
+                raise web.HTTPConflict(text='Нельзя уменьшить награду: средства уже потрачены или зарезервированы. Сначала разберите баланс и заявки на вывод.') from None
+            raise web.HTTPBadRequest(text='Не удалось согласовать реферальное начисление с подтверждённой выручкой.') from None
+        except ValueError as error:
+            raise web.HTTPBadRequest(text=str(error)) from None
         return web.json_response({'ok':True})
     async def export(request):
         days,internal=params(request)

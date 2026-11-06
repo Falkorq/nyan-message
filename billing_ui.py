@@ -19,6 +19,7 @@ class BillingUI:
         self.test_controls, self.renderer = None, None
         self.lifecycle = None
         self.invoice_tasks = {}
+        self.referrals = None
 
     async def send(self, actor, text, keyboard):
         text=payment_text(text)
@@ -84,6 +85,8 @@ class BillingUI:
         if self.test_controls is not None and self.test_controls.authorized(actor):
             secondary.append(self.button('Тест', 'testsub:menu'))
         kb.row(*secondary)
+        if self.referrals is not None and self.referrals.available(actor):
+            kb.row(self.button('Приглашай','ref:menu'))
         kb.row(self.button('В меню', 'ny:menu'))
         return await self.send(actor, text, kb)
 
@@ -258,8 +261,13 @@ class BillingUI:
             if msg.chat.type != 'private' or msg.chat.id != msg.from_user.id:
                 return
             if msg.text.split()[0].split('@')[0] == '/paysupport':
+                kb = types.InlineKeyboardMarkup()
+                if support_url():
+                    kb.row(types.InlineKeyboardButton('Написать в поддержку',url=support_url()))
+                if self.referrals is not None and self.referrals.available(msg.from_user.id):
+                    kb.row(self.button('Приглашай','ref:menu'))
                 return await self.bot.send_message(msg.chat.id, 'Поддержка платежей: '+support_contact()+
-                    '\nПришлите номер заказа из счёта. Токены и ключи присылать не нужно.')
+                    '\nПришли номер заказа из счёта.\nВывод реферального баланса — вручную от 900 ₽. Создай заявку в «Приглашай» и пришли её номер.',reply_markup=kb)
             await self.screen(msg.from_user.id)
 
         decorate = self.renderer.edit_current if self.renderer is not None else lambda function: function

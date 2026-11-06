@@ -149,16 +149,21 @@ class Growth:
 
     def settlement(self, actor, order_id, amount):
         self.require_operator(actor)
-        order = self.db.execute('SELECT credited_at FROM purchase_orders WHERE id=?',(order_id,)).fetchone()
+        order = self.db.execute('SELECT credited_at,provider FROM purchase_orders WHERE id=?',(order_id,)).fetchone()
         if not order or order[0] is None:
             raise ValueError('Чистое поступление можно указать только для подтверждённой оплаты.')
         value, now = money(amount), int(time.time())
+        if order['provider']=='balance' and Decimal(value)!=0:
+            raise ValueError('Оплата с баланса не создаёт нового денежного поступления. Чистая выручка этого заказа — 0 ₽.')
         old = self.db.execute('SELECT net_rub FROM growth_settlements WHERE order_id=?',(order_id,)).fetchone()
         with self.db:
             self.db.execute('INSERT INTO growth_settlements VALUES(?,?,?,?) ON CONFLICT(order_id) DO UPDATE SET '
                             'net_rub=excluded.net_rub,at=excluded.at,updated_by=excluded.updated_by', (order_id,value,now,actor))
-            self.db.execute('INSERT INTO growth_finance_audit(order_id,old_value,new_value,at,actor) VALUES(?,?,?,?,?)',
+            audit = self.db.execute('INSERT INTO growth_finance_audit(order_id,old_value,new_value,at,actor) VALUES(?,?,?,?,?)',
                             (order_id,old[0] if old else None,value,now,actor))
+            referrals = getattr(self,'referrals',None)
+            if referrals is not None:
+                referrals.confirm_revenue(order_id,value,audit.lastrowid)
 
     def start(self, actor, payload, key, username='', display_name='', now=None):
         now = int(time.time()) if now is None else int(now)

@@ -19,7 +19,7 @@ class TermsVersionTests(unittest.IsolatedAsyncioTestCase):
         self.stars=StarsPayments(self.bot,self.billing)
 
     async def test_new_invoice_stores_current_revision_and_old_invoice_still_pays(self):
-        self.assertEqual(TERMS_VERSION,'2026-11-06.1')
+        self.assertEqual(TERMS_VERSION,'2026-11-06.2')
         fresh=await self.stars.create(100,TERMS_VERSION)
         self.assertEqual(fresh['terms_version'],TERMS_VERSION)
         self.db.execute("INSERT INTO purchase_orders(id,owner_id,payer_id,provider,amount,currency,period_seconds,created_at,terms_version,status) VALUES('old',1,100,'stars','149','XTR',?,?,'2026-10-24.3','active')",(PERIOD_SECONDS,int(time.time())))

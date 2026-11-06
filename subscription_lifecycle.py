@@ -123,8 +123,9 @@ class SubscriptionLifecycle:
             if self.retry_after>now:return
         # Only one soon + one expired notice per expiry timestamp, across restarts.
         rows=self.db.execute('SELECT owner_id FROM memberships WHERE complimentary=0 AND pro_until>? AND pro_until<=? '
-            'UNION SELECT owner_id FROM membership_bonuses WHERE pro_until>? AND pro_until<=?',
-            (now-86400,now+3*86400,now-86400,now+3*86400)).fetchall()
+            'UNION SELECT owner_id FROM membership_bonuses WHERE pro_until>? AND pro_until<=? '
+            'UNION SELECT owner_id FROM membership_referral_bonuses WHERE pro_until>? AND pro_until<=?',
+            (now-86400,now+3*86400,now-86400,now+3*86400,now-86400,now+3*86400)).fetchall()
         for row in rows:
             owner=row['owner_id']
             if owner not in owners:continue

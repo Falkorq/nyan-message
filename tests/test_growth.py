@@ -146,6 +146,14 @@ class GrowthTests(unittest.TestCase):
 
 
 class GrowthApiTests(unittest.IsolatedAsyncioTestCase):
+    async def test_settlement_cannot_hide_spent_referral_conflict(self):
+        from unittest.mock import patch
+        from referral_wallet import WalletError
+        with patch.object(self.g,'settlement',side_effect=WalletError('insufficient_balance')):
+            response=await self.req('payments/order/settlement','post',json={'net_rub':'0'})
+        self.assertEqual(response.status,409)
+        self.assertIn('зарезервированы',(await response.json())['error'])
+
     async def asyncSetUp(self):
         self.h=Harness();self.m=Memberships(self.h.db)
         self.g=Growth(self.h.db,self.h.routes,{100},bot_username='SyntheticBot')

@@ -220,6 +220,14 @@ subscription_notices = SubscriptionLifecycle(bot, billing)
 from growth import Growth
 growth = Growth(db, routes, admin_ids,
     {int(os.getenv('SUBSCRIPTION_TEST_USER_ID') or '0')}, os.getenv('BOT_USERNAME',''))
+from referrals import Referrals
+from test_subscription_ui import DEFAULT_TEST_ACCOUNT
+try:
+    referral_test_ids = {int(value.strip()) for value in os.getenv('REFERRAL_TEST_USER_IDS','').split(',') if value.strip()}
+except ValueError:
+    raise SystemExit('REFERRAL_TEST_USER_IDS должен содержать числовые ID через запятую') from None
+referrals = Referrals(memberships,growth,routes,admin_ids,billing.amount,
+    referral_test_ids | growth.internal_ids | {DEFAULT_TEST_ACCOUNT,int(os.getenv('SUBSCRIPTION_TEST_USER_ID') or '0')})
 product.growth = growth
 product.erasure_guard = erasure_guard
 mtproto_access.collection_check = lambda owner: any(product.allows(a) for a,o in routes.items() if o==owner)
@@ -512,6 +520,7 @@ def register_public_user(actor):
 
 public_ui.join = register_public_user
 public_ui.growth = growth
+public_ui.referrals = referrals
 subscription_ui = BillingUI(bot, billing, stars_payments if os.getenv('STARS_PAYMENTS_ENABLED', '1') == '1' else None)
 from test_subscription_ui import TestSubscriptionUI, DEFAULT_TEST_ACCOUNT
 test_subscriptions = TestSubscriptionUI(bot, billing, admin_ids,
@@ -519,6 +528,10 @@ test_subscriptions = TestSubscriptionUI(bot, billing, admin_ids,
 subscription_ui.test_controls = test_subscriptions
 subscription_ui.renderer = public_ui
 subscription_ui.lifecycle = subscription_notices
+subscription_ui.referrals = referrals
+from referral_ui import ReferralUI
+referral_ui = ReferralUI(bot,referrals,public_ui)
+referral_ui.register()
 test_subscriptions.renderer = public_ui
 public_ui.subscription = subscription_ui.screen
 public_ui.register()
@@ -839,7 +852,7 @@ async def dispatch_incoming(uid, payload):
 async def durable_polling():
     async def get_updates(**kwargs):
         # Subscribe to payment state changes without altering the reliable queue protocol.
-        kwargs['allowed_updates'] = list(dict.fromkeys([*kwargs.get('allowed_updates', []), 'subscription']))
+        kwargs['allowed_updates'] = list(dict.fromkeys([*kwargs.get('allowed_updates', []), 'subscription', 'inline_query']))
         return await asyncio_helper.get_updates(TOKEN, **kwargs)
     processor = asyncio.create_task(inbox.work(dispatch_incoming, normalize_update), name='incoming-worker')
     try:
@@ -1155,6 +1168,8 @@ async def maintain_storage():
                 if db.execute("SELECT 1 FROM sqlite_master WHERE name='business_avatar_cache'").fetchone():
                     db.execute('DELETE FROM business_avatar_cache WHERE (image IS NULL AND expires_at<?) OR (image IS NOT NULL AND expires_at<?)',(now,now-7*86400))
                 db.execute('DELETE FROM data_confirmations WHERE expires_at<?',(now,))
+                db.execute('DELETE FROM referral_ui_requests WHERE expires_at<?',(now-86400,))
+                db.execute('DELETE FROM referral_day_grants WHERE granted_at<?',(now-90*86400,))
             from profile_monitor.retention import cleanup_files
             cleanup_files(db,os.getenv('PROFILE_DATA_DIR','profile_data'))
             inbox.prune()

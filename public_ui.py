@@ -26,6 +26,7 @@ class PublicUI:
         self.join = None
         self.subscription = None
         self.growth = None
+        self.referrals = None
         self.button_icons_enabled = True
         self.text_icons_enabled = True
         self.plain_icon_chats = set()
@@ -277,7 +278,7 @@ class PublicUI:
             return False
         return not states or all(r['state']=='not_connected' and not r.get('last_event') for r in states)
 
-    async def welcome(self, actor, invited=False, start=False):
+    async def welcome(self, actor, invited=False, start=False, referral_days=0):
         allowed = actor in self.routes
         if not allowed:
             text = screen('Доступ ограничен',
@@ -288,8 +289,9 @@ class PublicUI:
         onboarding = self.needs_connection_onboarding(actor, states)
         if onboarding:
             text = screen('Nyan message',
-                'Сохраняю сообщения и показываю, что изменили или удалили.\n'
-                'Уведомления бесплатны.\nПодключи аккаунт — помогу всё проверить.', 'bot')
+                'Сохраняю сообщения и показываю, что изменили или удалили.\n'+
+                (f'По приглашению добавлены {referral_days} дня Pro. Уведомления бесплатны.\n' if referral_days else 'Уведомления бесплатны.\n')+
+                'Подключи аккаунт — помогу всё проверить.', 'bot')
             if start:
                 kb = types.InlineKeyboardMarkup()
                 kb.row(self.button('Подключить аккаунт', callback_data='ny:connect'))
@@ -556,13 +558,17 @@ class PublicUI:
             if msg.chat.type != 'private' or msg.chat.id != msg.from_user.id:
                 return
             action = (msg.text or '').split()[0].split('@')[0][1:]
+            tail = (msg.text or '').split(maxsplit=1)
+            start_key = 'start:'+str(msg.from_user.id)+':'+str(msg.message_id)
+            if action == 'start' and self.referrals is not None:
+                self.referrals.prepare_start(msg.from_user.id,tail[1] if len(tail)>1 else '',start_key)
             if action == 'start' and self.join is not None and msg.from_user.id not in self.routes:
                 self.join(msg.from_user.id)
-            tail = (msg.text or '').split(maxsplit=1)
             if action == 'start' and self.growth is not None:
                 self.growth.start(msg.from_user.id,tail[1] if len(tail)>1 else '',
                     'start:'+str(msg.from_user.id)+':'+str(msg.message_id),
                     getattr(msg.from_user,'username',None) or '',getattr(msg.from_user,'first_name',None) or '')
+            referral_days = self.referrals.activate_start(msg.from_user.id,start_key) if action=='start' and self.referrals is not None else 0
             if action == 'start' and len(tail)>1 and tail[1] == 'subscription' and self.subscription:
                 return await self.subscription(msg.from_user.id)
             if action == 'start' and len(tail)>1 and tail[1] in ('connect','check','status','notifications','data','help','privacy'):
@@ -570,7 +576,7 @@ class PublicUI:
             if action == 'id':
                 return await self.send(msg.chat.id, f'<b>Твой Telegram ID:</b> <code>{int(msg.from_user.id)}</code>', parse_mode='HTML', reply_markup=self.keyboard(msg.from_user.id in self.routes, msg.from_user.id))
             if action in ('start','menu'):
-                return await self.welcome(msg.from_user.id, start=action=='start')
+                return await self.welcome(msg.from_user.id, start=action=='start', referral_days=referral_days)
             return await self.page(msg.from_user.id, {'chatstats':'stats'}.get(action,action))
 
         @self.bot.callback_query_handler(func=lambda call: bool(call.data and (call.data.startswith('ny:') or call.data in ('pm:nav:main','pm:nav:tools'))))

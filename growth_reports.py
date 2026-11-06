@@ -32,12 +32,13 @@ class GrowthReport:
             'ORDER BY p.credited_at,p.id',(self.now,)) if include_internal or r['owner_id'] not in self.internal_ids]
         memberships = {r['owner_id']:dict(r) for r in self.db.execute('SELECT * FROM memberships')}
         bonuses = {r['owner_id']:r['pro_until'] for r in self.db.execute('SELECT owner_id,pro_until FROM membership_bonuses')}
+        referrals = {r['owner_id']:r['pro_until'] for r in self.db.execute('SELECT owner_id,pro_until FROM membership_referral_bonuses')}
         overrides = {r['owner_id']:dict(r) for r in self.db.execute('SELECT * FROM membership_test_overrides')}
         for u in users.values():
             m = memberships.get(u['user_id'],{})
             test = overrides.get(u['user_id'])
             u['internal'] = u['user_id'] in self.internal_ids
-            u['pro_until'] = test['pro_until'] if test else max(m.get('pro_until',0),bonuses.get(u['user_id'],0))
+            u['pro_until'] = test['pro_until'] if test else max(m.get('pro_until',0),bonuses.get(u['user_id'],0),referrals.get(u['user_id'],0))
             u['complimentary'] = bool(m.get('complimentary')) and not test
             u['test_mode'] = test is not None
             u['plan'] = ('pro' if test['mode']=='pro' and test['pro_until']>self.now else 'free') if test else (

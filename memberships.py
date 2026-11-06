@@ -4,7 +4,7 @@ from contextlib import nullcontext
 from decimal import Decimal, InvalidOperation
 
 PERIOD_SECONDS = 30 * 86400
-TERMS_VERSION = '2026-11-06.1'
+TERMS_VERSION = '2026-11-06.2'
 
 
 class Memberships:
@@ -31,6 +31,8 @@ class Memberships:
           CREATE TABLE IF NOT EXISTS membership_bonuses(
             owner_id INTEGER PRIMARY KEY, channel TEXT NOT NULL,claimed_at INTEGER NOT NULL,
             starts_at INTEGER NOT NULL,pro_until INTEGER NOT NULL);
+          CREATE TABLE IF NOT EXISTS membership_referral_bonuses(
+            owner_id INTEGER PRIMARY KEY,pro_until INTEGER NOT NULL);
           CREATE TABLE IF NOT EXISTS star_subscriptions(
             invoice_payload TEXT PRIMARY KEY,owner_id INTEGER NOT NULL,payer_id INTEGER NOT NULL,
             charge_id TEXT,state TEXT NOT NULL DEFAULT 'pending',paid_until INTEGER NOT NULL DEFAULT 0,
@@ -65,17 +67,20 @@ class Memberships:
         row = self.db.execute('SELECT pro_until,complimentary FROM memberships WHERE owner_id=?', (owner,)).fetchone()
         until, gift = (row[0], bool(row[1])) if row else (0, False)
         bonus=self.db.execute('SELECT pro_until FROM membership_bonuses WHERE owner_id=?',(owner,)).fetchone()
+        referral=self.db.execute('SELECT pro_until FROM membership_referral_bonuses WHERE owner_id=?',(owner,)).fetchone()
         paid_until=until
-        until=max(until,bonus[0] if bonus else 0)
+        until=max(until,bonus[0] if bonus else 0,referral[0] if referral else 0)
         return dict(plan='pro' if gift or until > now else 'free', pro_until=until,
-                    complimentary=gift, free_days=7,paid_until=paid_until,bonus_until=bonus[0] if bonus else 0)
+                    complimentary=gift, free_days=7,paid_until=paid_until,bonus_until=bonus[0] if bonus else 0,
+                    referral_until=referral[0] if referral else 0)
 
     def grant_channel_bonus(self, owner, channel, now=None):
         """Call only after a successful server-side channel membership check."""
         now=int(time.time()) if now is None else now
         with self.db:
             paid=self.db.execute('SELECT pro_until FROM memberships WHERE owner_id=?',(owner,)).fetchone()
-            start=max(now,paid[0] if paid else 0)
+            referral=self.db.execute('SELECT pro_until FROM membership_referral_bonuses WHERE owner_id=?',(owner,)).fetchone()
+            start=max(now,paid[0] if paid else 0,referral[0] if referral else 0)
             changed=self.db.execute('INSERT OR IGNORE INTO membership_bonuses VALUES(?,?,?,?,?)',
                                    (owner,channel,now,start,start+7*86400)).rowcount
         return bool(changed)
@@ -107,7 +112,8 @@ class Memberships:
             if changed:
                 if entitlement_until is None:
                     bonus=self.db.execute('SELECT pro_until FROM membership_bonuses WHERE owner_id=?',(row['owner_id'],)).fetchone()
-                    start=max(now,bonus[0] if bonus else 0)
+                    referral=self.db.execute('SELECT pro_until FROM membership_referral_bonuses WHERE owner_id=?',(row['owner_id'],)).fetchone()
+                    start=max(now,bonus[0] if bonus else 0,referral[0] if referral else 0)
                     self.db.execute('INSERT INTO memberships(owner_id,pro_until) VALUES(?,?) '
                         'ON CONFLICT(owner_id) DO UPDATE SET pro_until=MAX(memberships.pro_until,?)+?',
                         (row['owner_id'], start + row['period_seconds'], start, row['period_seconds']))
@@ -120,4 +126,7 @@ class Memberships:
                     self.db.execute("INSERT OR IGNORE INTO growth_events SELECT ?,?,'payment_success',? "
                         'WHERE EXISTS(SELECT 1 FROM growth_users WHERE user_id=? AND erased_at IS NULL)',
                         ('paid:'+row['id'], row['owner_id'], now, row['owner_id']))
+                referrals = getattr(self, 'referrals', None)
+                if referrals is not None:
+                    referrals.purchase(row['id'], now=now)
         return bool(changed)

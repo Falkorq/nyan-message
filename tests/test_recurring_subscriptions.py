@@ -144,7 +144,7 @@ class RecurringSubscriptionTests(unittest.IsolatedAsyncioTestCase):
             stars_payments=SimpleNamespace(prioritize=None))
         exec(compile(ast.Module(body=[node],type_ignores=[]), 'app.py', 'exec'), ctx)
         await ctx['durable_polling']()
-        self.assertEqual(api.await_args.kwargs['allowed_updates'], ['message','pre_checkout_query','subscription'])
+        self.assertEqual(api.await_args.kwargs['allowed_updates'], ['message','pre_checkout_query','subscription','inline_query'])
 
 
 class NurtureTests(unittest.IsolatedAsyncioTestCase):
