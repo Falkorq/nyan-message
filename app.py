@@ -14,7 +14,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from telebot import types
-from telebot.async_telebot import AsyncTeleBot
+from handler_errors import InteractiveBot
 from telebot import asyncio_helper
 from reliable import AtomicConnection, DurableInbox, DeliveryBudget, ensure_outbox_indexes
 from product_state import ProductState
@@ -35,6 +35,9 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(mess
 from safe_logging import install as install_safe_logging
 install_safe_logging()
 log = logging.getLogger(__name__)
+
+from startup_config import preflight
+preflight(Path(__file__).with_name('.env'))
 
 try:
     message_cipher = MessageCipher.from_env(Path(__file__).with_name('.env'))
@@ -188,7 +191,7 @@ try:
                                   os.getenv("MTPROTO_ALLOWED_USER_IDS", ""))
 except ValueError as exc:
     raise SystemExit(str(exc)) from None
-bot = AsyncTeleBot(TOKEN)
+bot = InteractiveBot(TOKEN)
 inbox = DurableInbox(db, message_cipher)
 # Seed explicitly configured friends once; /revoke remains effective across restarts.
 db.execute('CREATE TABLE IF NOT EXISTS initial_access_seeds(user_id INTEGER PRIMARY KEY)')
@@ -1190,10 +1193,6 @@ async def main():
         log.info("Бот запущен")
         await durable_polling()
     finally:
-        if web_runner:
-            await web_runner.cleanup()
-        growth_admin.close()
-        await profile_monitor.close()
         worker.cancel()
         recovery.cancel()
         maintenance.cancel()
@@ -1201,9 +1200,20 @@ async def main():
         payment_worker.cancel()
         subscription_worker.cancel()
         await asyncio.gather(worker, recovery, maintenance, offsite, payment_worker, subscription_worker, return_exceptions=True)
-        await bot.close_session()
-        db.close()
+        try:
+            if web_runner:
+                await web_runner.cleanup()
+        finally:
+            try:
+                growth_admin.close()
+                await profile_monitor.close()
+            finally:
+                try:
+                    await bot.close_session()
+                finally:
+                    db.close()
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    from shutdown_signals import run_with_signals
+    asyncio.run(run_with_signals(main))

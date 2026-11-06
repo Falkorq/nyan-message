@@ -1,5 +1,6 @@
 """Public invitation, connection, notification and data flows."""
 import json
+import logging
 import os
 import re
 import secrets
@@ -27,6 +28,7 @@ class PublicUI:
         self.growth = None
         self.button_icons_enabled = True
         self.text_icons_enabled = True
+        self.plain_icon_chats = set()
         self.banners = banner_cache(bot)
         self.current_message = ContextVar('nyan_public_message', default=None)
 
@@ -146,6 +148,7 @@ class PublicUI:
         return await self._send_with_icons(self.bot.send_message, actor, text, **kwargs)
 
     async def _send_with_icons(self, method, *args, **kwargs):
+        actor = kwargs.get('chat_id', args[0] if args and isinstance(args[0], (int, str)) else None)
         has_text_icons = any(isinstance(value, str) and '<tg-emoji ' in value
                              for value in (*args, kwargs.get('caption', ''), kwargs.get('text', '')))
         has_text_icons = has_text_icons or any(isinstance(value, types.InputMediaPhoto)
@@ -172,10 +175,10 @@ class PublicUI:
                 for item in row:
                     item.pop('icon_custom_emoji_id', None)
             return types.InlineKeyboardMarkup.de_json(data)
-        if has_icons and not self.button_icons_enabled:
+        if has_icons and (not self.button_icons_enabled or actor in self.plain_icon_chats):
             kwargs['reply_markup'] = plain_markup()
             has_icons = False
-        if has_text_icons and not self.text_icons_enabled:
+        if has_text_icons and (not self.text_icons_enabled or actor in self.plain_icon_chats):
             args, kwargs = plain_text()
             has_text_icons = False
         try:
@@ -184,8 +187,9 @@ class PublicUI:
             description = str(exc.description).lower()
             if not ((has_icons or has_text_icons) and exc.error_code == 400 and any(term in description for term in ('custom_emoji', 'custom emoji', 'premium', 'button_icon', 'icon_custom'))):
                 raise
-            self.button_icons_enabled = False
-            self.text_icons_enabled = False
+            if actor is not None:
+                self.plain_icon_chats.add(actor)
+            logging.getLogger(__name__).warning('Custom emoji отключены для chat_id=%s после ошибки 400', actor)
             if has_icons:
                 kwargs['reply_markup'] = plain_markup()
             args, kwargs = plain_text()
@@ -356,7 +360,9 @@ class PublicUI:
                 for label, target in [('Подключить аккаунт','connect'), ('Состояние бота','status'), ('Мои данные','data')]:
                     kb.row(self.button(label, callback_data='ny:'+target))
         elif action == 'connect':
-            username = os.getenv('BOT_USERNAME', '').strip().lstrip('@') or 'nya_app'
+            username = os.getenv('BOT_USERNAME', '').strip().lstrip('@')
+            if not username:
+                raise RuntimeError('BOT_USERNAME is required')
             if not re.fullmatch(r'[A-Za-z0-9_]{5,32}', username):
                 username = 'nya_app'
             text = ('Подключить аккаунт\n\n'

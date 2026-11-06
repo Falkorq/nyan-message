@@ -31,7 +31,7 @@ class PublicMenuIconTests(unittest.IsolatedAsyncioTestCase):
     async def test_premium_rejection_retries_plain_keyboard_and_disables_icons(self):
         ui = self.ui()
         error = ApiTelegramException('sendMessage', None, {'error_code': 400, 'description': 'Bad Request: PREMIUM_ACCOUNT_REQUIRED'})
-        ui.bot.send_message.side_effect = [error, 'sent', 'next']
+        ui.bot.send_message.side_effect = [error, 'sent', 'next', 'other']
         keyboard = ui.keyboard()
         original = keyboard.to_dict()
         self.assertEqual(await ui.send(100, 'Menu', reply_markup=keyboard), 'sent')
@@ -40,10 +40,11 @@ class PublicMenuIconTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(keyboard.to_dict(), original)
         self.assertEqual([(b.get('callback_data'), b.get('url')) for row in retry['inline_keyboard'] for b in row],
                          [(b.get('callback_data'), b.get('url')) for row in original['inline_keyboard'] for b in row])
-        self.assertFalse(ui.button_icons_enabled)
+        self.assertIn(100, ui.plain_icon_chats)
         await ui.send(100, 'Next', reply_markup=keyboard)
         self.assertTrue(all('icon_custom_emoji_id' not in b for row in ui.bot.send_message.await_args.kwargs['reply_markup'].to_dict()['inline_keyboard'] for b in row))
-        self.assertTrue(all('icon_custom_emoji_id' not in b for row in ui.keyboard().to_dict()['inline_keyboard'] for b in row))
+        await ui.send(200, 'Other chat', reply_markup=keyboard)
+        self.assertEqual(ui.bot.send_message.await_args.kwargs['reply_markup'].to_dict(), original)
 
     async def test_unrelated_errors_and_rate_limits_are_not_retried(self):
         for code, description in [(400, 'Bad Request: BUTTON_DATA_INVALID'), (429, 'Too Many Requests: retry after 10'), (403, 'Forbidden: bot was blocked')]:

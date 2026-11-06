@@ -25,7 +25,7 @@ class StorageReleaseTests(unittest.TestCase):
             for name in ('business_tools','profile_monitor'):
                 shutil.copytree(source/name,root/name,ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
             key=base64.b64encode(b's'*32).decode()
-            env_text=f'BOT_TOKEN=123456789:synthetic_token_for_local_test\nMESSAGE_ENCRYPTION_KEY={key}\nMY_CHAT_ID=1\nMY_ACCOUNT_IDS=100\nDB_PATH=synthetic.sqlite3\n'
+            env_text=f'BOT_TOKEN=123456789:synthetic_token_for_local_test\nMESSAGE_ENCRYPTION_KEY={key}\nMY_CHAT_ID=1\nMY_ACCOUNT_IDS=100\nBOT_USERNAME=SyntheticNyanBot\nDB_PATH=synthetic.sqlite3\n'
             (root/'.env').write_text(env_text,encoding='utf-8')
             environment={k:v for k,v in os.environ.items() if k.upper() in ('PATH','SYSTEMROOT','WINDIR','TEMP','TMP','COMSPEC')}
             environment['PYTHONUTF8']='1'
