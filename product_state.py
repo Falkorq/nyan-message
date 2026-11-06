@@ -124,6 +124,8 @@ class ProductState:
             self.db.execute('DELETE FROM style_emojis WHERE recipient_id=?', (owner,))
             self.db.execute('DELETE FROM settings WHERE recipient_id=?', (owner,))
             self.db.execute('DELETE FROM notification_preferences WHERE owner_id=?', (owner,))
+            if self.db.execute("SELECT 1 FROM sqlite_master WHERE name='notification_ui_state'").fetchone():
+                self.db.execute('DELETE FROM notification_ui_state WHERE owner_id=?', (owner,))
             if self.db.execute("SELECT 1 FROM sqlite_master WHERE name='avatar_refresh_limits'").fetchone():
                 self.db.execute('DELETE FROM avatar_refresh_limits WHERE owner_id=?',(owner,))
             self.db.execute('UPDATE account_state SET erased_through=MAX(erased_through,?) WHERE owner_id=?',(stamp,owner))

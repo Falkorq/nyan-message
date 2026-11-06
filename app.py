@@ -169,6 +169,10 @@ CREATE TABLE IF NOT EXISTS style_emojis (
     alt TEXT NOT NULL,
     PRIMARY KEY (recipient_id, event)
 );
+CREATE TABLE IF NOT EXISTS notification_ui_state (
+    owner_id INTEGER PRIMARY KEY,
+    first_delivered_at INTEGER NOT NULL
+);
 """)
 outbox_columns = {row[1] for row in db.execute("PRAGMA table_info(outbox)")}
 for column, definition in {
@@ -480,11 +484,10 @@ async def store_connection(connection, telemetry_key=None):
         if not known or known['enabled'] != int(connection.is_enabled):
             enqueue_html_notification(recipient_id,
                 '<b>Аккаунт подключён</b>\n\n'
-                'Если Telegram показывает уведомление о доступе бота: подтверждайте его, только если вы подключили Nyan самостоятельно. '
-                'Если нет — отклоните подключение и проверьте активные сеансы Telegram.\n\n'
-                '<b>Следующий шаг</b>\nОтправьте новое сообщение в выбранном чате и откройте /check. '
-                'Там проверим получение сообщения и уведомления о правках и удалениях.'
-                if connection.is_enabled else 'Соединение отключено. Сбор новых сообщений остановлен. Подключение: /connect.')
+                'Попроси собеседника отправить → изменить → удалить сообщение в выбранном чате.\n'
+                'Затем открой /check — проверим, что всё приходит.\n\n'
+                'Не ты подключил Nyan? Отключи его в настройках Telegram.'
+                if connection.is_enabled else 'Аккаунт отключён. Новые сообщения не сохраняются. Подключить снова: /connect.')
 
 
 @bot.business_connection_handler()
@@ -893,7 +896,7 @@ async def send_text(recipient_id, value):
 
 async def send_rich_text(
     recipient_id, event, title, account_id, record, body, after=None,
-    start_part=0, mark_part=None,
+    start_part=0, mark_part=None, reply_markup=None,
 ):
     chosen = saved_emoji(recipient_id, event)
     if chosen:
@@ -940,7 +943,7 @@ async def send_rich_text(
     )
     if start_part == 0:
         try:
-            await limited_send(bot.send_message, recipient_id, rich, parse_mode="HTML")
+            await limited_send(bot.send_message, recipient_id, rich, parse_mode="HTML", reply_markup=reply_markup)
         except ApiTelegramException as exc:
             # Если Telegram отверг кастомные эмодзи, доставим обычный текст.
             if exc.error_code != 400:
@@ -950,7 +953,7 @@ async def send_rich_text(
                 f"👤 Аккаунт: {account}\n"
                 f"🔄 Отправлено: {when}\n\n{body_plain}"
             )
-            await limited_send(bot.send_message, recipient_id, plain)
+            await limited_send(bot.send_message, recipient_id, plain, reply_markup=reply_markup)
         if mark_part:
             mark_part(1)
     continuations = []
@@ -1007,6 +1010,8 @@ async def send_notification(
         return
     old = payload["old"]
     account_id = payload["account_id"]
+    from notification_actions import notification_keyboard, record_delivery
+    markup = notification_keyboard(db, recipient_id) if text_parts_sent == 0 else None
     if payload["event"] == "delete":
         if not media_sent:
             try:
@@ -1020,7 +1025,10 @@ async def send_notification(
         await send_rich_text(
             recipient_id, "delete", "Удалено сообщение", account_id, old, describe(old),
             start_part=text_parts_sent, mark_part=mark_text_part,
+            reply_markup=markup,
         )
+        if markup is not None:
+            record_delivery(db, recipient_id)
         return
     new = payload["new"]
     if not media_sent:
@@ -1035,7 +1043,9 @@ async def send_notification(
             mark_media_sent()
     await send_rich_text(recipient_id, "edit", "Изменено сообщение", account_id, old,
                          describe(old), describe(new), start_part=text_parts_sent,
-                         mark_part=mark_text_part)
+                         mark_part=mark_text_part, reply_markup=markup)
+    if markup is not None:
+        record_delivery(db, recipient_id)
 
 
 async def limited_send(method, recipient, *args, **kwargs):

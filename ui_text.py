@@ -20,20 +20,14 @@ TITLE_ICONS = {
     'Сохранение фото профилей': 'photos', 'Вид уведомлений о профилях': 'format',
 }
 
-LABELS = ('События:', 'Сообщения:', 'Последнее сообщение:', 'Ваш Telegram ID:',
-          'Уведомлений ожидают отправки:', 'Не удалось доставить уведомлений:')
-EMPHASIS = ('Отправка включена.', 'Отправка приостановлена.',
-            'Сохранение новых сообщений остановлено.', 'Часть аккаунтов на паузе.',
-            'Сохранение новых сообщений включено для подключённых чатов.',
-            'Пауза отключает только доставку:', 'Пауза сохранения',
-            'Удаление уберёт сохранённую историю и статистику',
-            'Восстановить удалённую историю в Nyan нельзя.',
-            'Нет статистики или уведомлений?', 'Хотите меньше уведомлений?',
-            'Сейчас включены.', 'Сейчас выключены.',
-            'Новые фото сохраняются.', 'Новые фото не сохраняются.',
-            'Кратко:', 'Подробно:', 'Начнём с подключения', 'Проверьте уведомления:')
-BUTTON_NAMES = ('Подключить аккаунт', 'Мои данные', 'Проверить подключение',
-                'Проверить приглашение', 'Помощь', 'Отмена')
+class ScreenHTML(str):
+    """HTML produced by explicit, escaping UI builders."""
+
+
+def screen(title, body='', icon_name=None):
+    heading = (icon(icon_name) + ' ') if icon_name else ''
+    return ScreenHTML(heading + '<b>' + escape(title) + '</b>' +
+                      ('\n' + escape(body) if body else ''))
 
 
 def menu_html(text):
@@ -45,24 +39,7 @@ def menu_html(text):
         title_icon='bot'
     elif title.startswith('Статистика ·'):
         title_icon='chat_stats'
-    heading = (icon(title_icon) + ' ') if title_icon else ''
-    lines = []
-    for line in body.split('\n'):
-        value = escape(line)
-        for label in LABELS:
-            if line.startswith(label):
-                value = '<b>' + escape(label) + '</b>' + escape(line[len(label):])
-                if label == 'Ваш Telegram ID:':
-                    value = '<b>' + label + '</b> <code>' + escape(line[len(label):].strip()) + '</code>'
-                break
-        for phrase in EMPHASIS:
-            value = value.replace(escape(phrase), '<b>' + escape(phrase) + '</b>')
-        for label in BUTTON_NAMES:
-            value = value.replace('«' + label + '»', '<b>«' + label + '»</b>')
-        # Keep the three connection steps readable without adding an icon to every line.
-        value = re.sub(r'^([123]\.) ', r'<b>\1</b> ', value)
-        lines.append(value)
-    return heading + '<b>' + escape(title) + '</b>\n' + '\n'.join(lines)
+    return screen(title, body, title_icon)
 
 
 def without_custom_emoji(value):

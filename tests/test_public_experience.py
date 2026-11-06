@@ -55,7 +55,7 @@ class PublicExperienceTests(unittest.IsolatedAsyncioTestCase):
         self.ui.labels[100] = '<b>Untrusted account</b>'
         await self.ui.page(100,'status')
         text,_ = self.last_page()
-        self.assertIn('<b>Состояние бота</b>\n',text)
+        self.assertIn('<b>Твой аккаунт</b>\n',text)
         self.assertTrue(text.startswith('<tg-emoji '))
         self.assertIn('&lt;b&gt;Untrusted account&lt;/b&gt;',text)
         self.assertEqual(self.h.bot.send_photo.await_args.kwargs['parse_mode'],'HTML')
@@ -92,7 +92,7 @@ class PublicExperienceTests(unittest.IsolatedAsyncioTestCase):
             await self.ui.page(999,'privacy')
         text,rows=self.last_page()
         self.assertIn('/data',text)
-        self.assertFalse(any('url' in b for row in rows for b in row))
+        self.assertEqual([b['url'] for row in rows for b in row if 'url' in b], ['https://t.me/nyaaa_moe'])
 
 
 class PublicSiteTests(unittest.IsolatedAsyncioTestCase):

@@ -55,7 +55,7 @@ class ActivationJourneyTests(unittest.IsolatedAsyncioTestCase):
         text=self.ui.send.call_args.args[1]
         rows=self.ui.send.call_args.kwargs['reply_markup'].to_dict()['inline_keyboard']
         self.assertEqual([b['callback_data'] for row in rows for b in row if b.get('callback_data')],
-                         ['ny:connect','ny:help','ny:privacy'])
+                         ['ny:connect','ny:help'])
         self.assertNotIn('/subscription',text)
         self.assertTrue(all('web_app' not in b for row in rows for b in row))
         await self.ui.welcome(100)
@@ -65,9 +65,9 @@ class ActivationJourneyTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('ny:connect',callbacks)
         self.assertTrue(any('web_app' in b for row in rows for b in row))
 
-    async def test_new_user_menu_keeps_project_channel_link(self):
+    async def test_project_channel_remains_reachable_in_help(self):
         self.h.routes[500]=500;self.h.product.ensure(500,500)
-        await self.ui.welcome(500)
+        await self.ui.page(500,'help')
         rows=self.ui.send.call_args.kwargs['reply_markup'].to_dict()['inline_keyboard']
         urls={b.get('url') for row in rows for b in row}
         self.assertIn(PROJECT_CHANNEL_URL,urls)
@@ -78,7 +78,8 @@ class ActivationJourneyTests(unittest.IsolatedAsyncioTestCase):
         rows=self.ui.send.call_args.kwargs['reply_markup'].to_dict()['inline_keyboard']
         callbacks={b.get('callback_data') for row in rows for b in row}
         self.assertNotIn('ny:connect',callbacks)
-        self.assertIn('ny:status',callbacks)
+        self.assertNotIn('ny:status',callbacks)
+        self.assertIn('Сообщения поступают',self.ui.send.call_args.args[1])
 
     async def test_paused_account_menu_does_not_offer_connection_again(self):
         self.h.product.collection(1,False)
@@ -134,8 +135,8 @@ class ActivationJourneyTests(unittest.IsolatedAsyncioTestCase):
         before=tuple(h.db.execute('SELECT paused,edits,deletions,peers FROM notification_preferences WHERE owner_id=1').fetchone())
         for _ in range(2):await self.callback(self.call())
         text=self.ui.send.call_args.args[1]
-        self.assertIn('Проверка подключения',text)
-        self.assertIn('Уведомления о своих сообщениях включены',text)
+        self.assertIn('Проверка своего сообщения',text)
+        self.assertIn('Уведомления о твоих сообщениях включены',text)
         self.assertIn('ny:check',str(self.ui.send.call_args.kwargs['reply_markup'].to_dict()))
         self.assertEqual(h.db.execute('SELECT only_others FROM settings WHERE recipient_id=1').fetchone()[0],0)
         self.assertEqual(tuple(h.db.execute('SELECT paused,edits,deletions,peers FROM notification_preferences WHERE owner_id=1').fetchone()),before)
@@ -143,15 +144,15 @@ class ActivationJourneyTests(unittest.IsolatedAsyncioTestCase):
         self.assertLessEqual(telegram_length(text,'HTML'),900)
 
     async def test_first_event_confirmation_is_truthful_and_paused_state_stays_paused(self):
-        await self.ui.page(100,'check');self.assertIn('Ждём первое сообщение',self.ui.send.call_args.args[1])
+        await self.ui.page(100,'check');self.assertIn('сообщений пока нет',self.ui.send.call_args.args[1])
         await self.h.feed(self.h.message())
         await self.ui.page(100,'check')
-        text=self.ui.send.call_args.args[1];self.assertIn('Сообщение получено',text)
-        self.assertIn('доставку уведомления проверяйте отдельно',text)
+        text=self.ui.send.call_args.args[1];self.assertIn('Сообщения поступают',text)
+        self.assertIn('Попроси собеседника отправить → изменить → удалить',text)
         self.assertNotIn('Уведомление доставлено',text)
         self.assertLessEqual(telegram_length(text,'HTML'),900)
         self.h.product.collection(1,False);await self.callback(self.call())
-        self.assertFalse(self.h.product.allows(100));self.assertIn('Сохранение приостановлено',self.ui.send.call_args.args[1])
+        self.assertFalse(self.h.product.allows(100));self.assertIn('Сохранение на паузе',self.ui.send.call_args.args[1])
         await self.callback(self.call(999))
         self.assertIsNone(self.h.db.execute('SELECT * FROM settings WHERE recipient_id=999').fetchone())
 
@@ -169,7 +170,7 @@ class ActivationJourneyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.ui.send.call_args.kwargs['reply_markup'].keyboard[0][0].callback_data,'ny:check')
         await self.ui.page(500,'check')
         text=self.ui.send.call_args.args[1]
-        self.assertIn('Ждём первое сообщение',text);self.assertNotIn('Сообщение получено',text)
+        self.assertIn('сообщений пока нет',text);self.assertNotIn('Сообщения поступают',text)
 
 
 class EngagementTests(unittest.IsolatedAsyncioTestCase):

@@ -6,7 +6,7 @@ from html import escape
 from telebot import types
 from memberships import TERMS_VERSION
 from payment_providers import PaymentError, payment_error_text
-from public_pages import public_url, support_contact
+from public_pages import public_url, support_contact, support_url
 from billing_icons import payment_button, payment_text
 
 log = logging.getLogger(__name__)
@@ -51,7 +51,10 @@ class BillingUI:
 
     async def screen(self, actor):
         if actor not in self.billing.routes:
-            return await self.send(actor, 'Для начала отправьте /start.', self.back('ny:menu', 'В меню'))
+            kb = types.InlineKeyboardMarkup()
+            if support_url():
+                kb.row(types.InlineKeyboardButton('Написать в поддержку', url=support_url()))
+            return await self.send(actor, '<b>Доступ ограничен</b>\n\nНапиши в поддержку — поможем разобраться.', kb)
         status, active = self.status_line(actor)
         text = ('<b>Подписка</b>\n\nВаш тариф: <b>'+active+'</b>\n\n'
                 '<b>Pro · '+self.price()+' / 30 дней</b>\n'
@@ -164,6 +167,8 @@ class BillingUI:
             kb.row(self.button('Проверить оплату', 'bill:check:'+pending['id']))
         kb.row(self.button('Другой способ оплаты', 'bill:pay'))
         kb.row(self.button('К подписке', 'bill:menu'))
+        if support_url():
+            kb.row(types.InlineKeyboardButton('Написать в поддержку', url=support_url()))
         return await self.send(actor, text, kb)
 
     def register(self):

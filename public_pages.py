@@ -13,6 +13,19 @@ def support_contact():
     return os.getenv('SUPPORT_CONTACT', '').strip() or '@nyaaa_moe'
 
 
+def support_url():
+    contact = support_contact()
+    if re.fullmatch(r'@[A-Za-z0-9_]{5,32}', contact):
+        return 'https://t.me/' + contact[1:]
+    try:
+        parsed = urlsplit(contact)
+    except ValueError:
+        return None
+    if parsed.scheme == 'https' and parsed.netloc and not parsed.username and not parsed.password:
+        return contact
+    return None
+
+
 def public_url(page):
     base = (os.getenv('PUBLIC_SITE_URL') or os.getenv('WEBAPP_URL') or '').strip().rstrip('/')
     try:

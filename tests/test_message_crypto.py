@@ -173,6 +173,7 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
           CREATE TABLE connections(connection_id TEXT,account_id INTEGER);
           CREATE TABLE outbox(id INTEGER PRIMARY KEY,recipient_id INTEGER,data TEXT,created_at INTEGER,failed INTEGER NOT NULL DEFAULT 0);''')
         self.repo=BusinessToolsRepository(self.db,{100:1},message_cipher=self.cipher);self.repo.migrate()
+        self.db.execute('CREATE TABLE notification_ui_state(owner_id INTEGER PRIMARY KEY,first_delivered_at INTEGER NOT NULL)')
 
     def tearDown(self):self.db.close()
 

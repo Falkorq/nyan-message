@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 from telebot import types
 from telebot.asyncio_helper import ApiTelegramException
 from public_ui import PublicUI
-from ui_text import menu_html, telegram_length, without_custom_emoji
+from ui_text import menu_html, screen, telegram_length, without_custom_emoji
 
 
 class ValidTelegramHTML(HTMLParser):
@@ -35,9 +35,11 @@ class MenuTextTests(unittest.IsolatedAsyncioTestCase):
         text = menu_html('Уведомления о сообщениях\n\nОтправка включена.\nСобытия: правки\n\n'
                          'Выберите «Мои данные».\n<script>& "user"</script>')
         self.assertIn('<b>Уведомления о сообщениях</b>', text)
-        self.assertIn('<b>Отправка включена.</b>', text)
-        self.assertIn('<b>События:</b> правки', text)
-        self.assertIn('<b>«Мои данные»</b>', text)
+        self.assertIn('Отправка включена.', text)
+        self.assertIn('События: правки', text)
+        self.assertIn('«Мои данные»', text)
+        self.assertNotIn('<b>Отправка включена.</b>', text)
+        self.assertEqual(screen('Любой новый заголовок', '<script>', 'question').count('<b>'), 1)
         self.assertIn('&lt;script&gt;&amp;', text)
         validator = ValidTelegramHTML();validator.feed(text);validator.close()
         self.assertEqual(validator.stack, [])
@@ -50,7 +52,7 @@ class MenuTextTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(telegram_length('🔔'), 2)
         self.assertEqual(telegram_length('<b>', None), 3)
         text = menu_html('Подключить аккаунт\n\n1. Откройте настройки.\n2. Выберите Nyan.\n3. Вернитесь сюда.')
-        self.assertIn('<b>1.</b> Откройте', text)
+        self.assertIn('1. Откройте', text)
 
     async def test_html_source_length_does_not_split_short_caption(self):
         ui = self.ui()

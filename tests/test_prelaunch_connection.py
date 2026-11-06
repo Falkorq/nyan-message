@@ -92,7 +92,7 @@ class ConnectionOnboardingTests(unittest.IsolatedAsyncioTestCase):
         text,rows = self.page()
         self.assertIn({'text':'@nya_app'},[b['copy_text'] for row in rows for b in row if 'copy_text' in b])
         self.assertIn('tg://settings/edit_profile',[b['url'] for row in rows for b in row if 'url' in b])
-        self.assertIn('самостоятельно',text)
+        self.assertIn('ny:connect_missing',str(rows))
         self.h.product.collection(1,False)
         for _ in range(2):
             await self.handlers['callback'](SimpleNamespace(id='test',data='ny:set:own:1',
@@ -108,7 +108,7 @@ class ConnectionOnboardingTests(unittest.IsolatedAsyncioTestCase):
         rows=self.h.db.execute('SELECT data FROM outbox WHERE recipient_id=1').fetchall()
         self.assertEqual(len(rows),1)
         payload=self.h.cipher.open_payload(json.loads(rows[0][0]))
-        self.assertIn('только если вы подключили Nyan самостоятельно',payload['text'])
+        self.assertIn('Не ты подключил Nyan?',payload['text'])
 
     async def test_first_test_button_allows_real_pipeline_own_edits_and_deletions(self):
         await self.handlers['callback'](SimpleNamespace(id='test',data='ny:set:own:1',

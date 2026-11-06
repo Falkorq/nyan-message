@@ -35,9 +35,9 @@ class OwnNotificationDefaultsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((metrics['o_n'],metrics['o_edits'],metrics['o_deleted']),(1,1,1))
         await self.ui.page(100,'notifications')
         rows = h.bot.send_photo.await_args.kwargs['reply_markup'].to_dict()['inline_keyboard']
-        self.assertIn('Сообщать о моих сообщениях', str(rows))
+        self.assertIn('Мои сообщения: выкл · включить', str(rows))
         self.assertIn('ny:set:own:1', str(rows))
-        self.assertNotIn('Не сообщать о моих сообщениях', str(rows))
+        self.assertNotIn('Мои сообщения: вкл · выключить', str(rows))
 
     async def test_explicit_enable_survives_restart_and_delivers_own_events(self):
         h = self.h
@@ -50,7 +50,7 @@ class OwnNotificationDefaultsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(h.db.execute('SELECT COUNT(*) FROM outbox').fetchone()[0],2)
         await self.ui.page(100,'notifications')
         rows = h.bot.send_photo.await_args.kwargs['reply_markup'].to_dict()['inline_keyboard']
-        self.assertIn('Не сообщать о моих сообщениях', str(rows))
+        self.assertIn('Мои сообщения: вкл · выключить', str(rows))
 
     async def test_previously_queued_own_event_is_discarded_by_default(self):
         h = self.h

@@ -23,10 +23,10 @@ class PublicMenuIconTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(buttons[0]['web_app']['url'], 'https://example.test/stats')
         self.assertEqual(buttons[0]['icon_custom_emoji_id'], '5931472654660800739')
         self.assertEqual({b['callback_data'] for b in buttons if 'callback_data' in b},
-                         {'ny:connect', 'ny:status', 'ny:notifications', 'ny:help', 'ny:data'})
+                         {'ny:notifications', 'ny:help', 'ny:data'})
         self.assertTrue(all('<' not in b['text'] for b in buttons))
-        self.assertEqual(len(ui.keyboard(False).keyboard), 3)
-        self.assertEqual(buttons[-1]['url'], 'https://t.me/nyanPJ')
+        self.assertEqual(len(ui.keyboard(False).keyboard), 2)
+        self.assertEqual(ui.keyboard(False).keyboard[0][0].url, 'https://t.me/nyaaa_moe')
 
     async def test_premium_rejection_retries_plain_keyboard_and_disables_icons(self):
         ui = self.ui()
