@@ -16,6 +16,7 @@ def main():
     parser.add_argument('--deep-data',action='store_true')
     parser.add_argument('--cards',action='store_true')
     parser.add_argument('--admin',action='store_true')
+    parser.add_argument('--archive-pages',action='store_true')
     parser.add_argument('--free',action='store_true');parser.add_argument('--archive',action='store_true');args=parser.parse_args()
     temporary=tempfile.TemporaryDirectory();h=Harness(str(Path(temporary.name)/'synthetic.sqlite3'))
     h.db.execute('PRAGMA journal_mode=WAL')
@@ -64,6 +65,17 @@ def main():
         h.repo.record_message('second-account',101,1,1,dict(chat_id=1000,
             chat_name='Синтетический чат 0',sender_id=101,sent_at=int(time.time()),
             text='Второй аккаунт',type='text'))
+    if args.archive_pages:
+        import time
+        now=int(time.time())
+        for i in range(201):
+            h.repo.archive.record(1,100,('c',2000+i,1),f'page-chat:{i}','delete',
+                                 dict(type='text',text='Synthetic extra chat '+str(i),sent_at=now))
+        for i in range(90):
+            h.repo.archive.record(1,100,('c',1000,10000+i),f'page-message:{i}',
+                                 'delete' if i%2 else 'edit',dict(type='text',text='Page marker '+str(i),sent_at=now))
+        h.repo.archive.record(1,101,('second-account',1000,1),'other-account-archive','delete',
+                             dict(type='text',text='Account 101 exclusive',sent_at=now))
     h.db.execute("UPDATE business_stats_progress SET value=1 WHERE name='backfill_complete'")
     for account in (500,600,700):
         h.routes[account]=account;h.product.ensure(account,account);h.repo.reset_continuity(account)

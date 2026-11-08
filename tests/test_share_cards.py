@@ -1,3 +1,4 @@
+from mini_app_links import mini_app_url
 import asyncio
 import json
 import sqlite3
@@ -42,6 +43,20 @@ class CardApiTests(unittest.IsolatedAsyncioTestCase):
         response=await self.post('/api/cards/preview?period=all&metric=messages',config)
         self.assertEqual(response.status,200,await response.text() if response.status!=200 else '')
         return response,await response.read()
+
+    async def test_month_card_excludes_current_month_and_labels_calendar_end(self):
+        from business_tools.analytics import period_bounds,MOSCOW
+        from datetime import datetime
+        start,end=period_bounds('month')
+        for mid,stamp in [(900,start),(901,end-1),(902,end)]:
+            self.repo.record_message('100',100,1,mid,dict(chat_id=999,chat_name='Monthly',sender_id=999,type='text',text='synthetic',sent_at=stamp))
+        with patch('business_tools.web_cards.render_card',wraps=render_card) as renderer:
+            response=await self.post('/api/cards/preview?period=month',{'hide_avatars':True})
+            self.assertEqual(response.status,200)
+            await response.read()
+        data=renderer.call_args.args[0]
+        self.assertEqual(data['summary']['messages'],2)
+        self.assertTrue(data['period_label'].endswith(datetime.fromtimestamp(end-1,MOSCOW).strftime('%d.%m.%Y')))
 
     async def test_merged_card_renders_cached_photo_when_preferred_account_is_retrying(self):
         self.routes[101]=1
@@ -175,7 +190,7 @@ class CardApiTests(unittest.IsolatedAsyncioTestCase):
         with patch.dict('os.environ',{'WEBAPP_URL':'https://example.com'}):
             await ui.handle_command(message)
         kwargs=self.bot.send_message.await_args.kwargs
-        self.assertEqual(kwargs['reply_markup'].keyboard[0][0].web_app.url,'https://example.com/#cards')
+        self.assertEqual(kwargs['reply_markup'].keyboard[0][0].web_app.url,mini_app_url('https://example.com','cards'))
 
 
 class CardPrivacyTests(unittest.TestCase):

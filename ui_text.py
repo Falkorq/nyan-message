@@ -3,7 +3,11 @@ import re
 from html import escape
 from html.parser import HTMLParser
 
-from profile_monitor.style import icon
+def icon(name):
+    # Keep text-budget helpers importable without initializing the profile UI,
+    # which in turn imports telegram_length from this module.
+    from profile_monitor.style import icon as render_icon
+    return render_icon(name)
 
 
 TITLE_ICONS = {

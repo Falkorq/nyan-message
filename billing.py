@@ -235,6 +235,19 @@ class Billing:
         return self.order(order_id)
 
     async def reconcile(self):
+        """Supervise sweeps as well as individual orders; cancellation propagates."""
+        while True:
+            try:
+                await self._reconcile_loop()
+                log.error('Payment reconciliation exited; retry in 30s')
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                self.db.rollback()
+                log.error('Payment reconciliation restarting code=%s',type(exc).__name__)
+            await asyncio.sleep(30)
+
+    async def _reconcile_loop(self):
         while True:
             rows = self.db.execute("SELECT id FROM purchase_orders WHERE credited_at IS NULL AND status IN ('creating','active') "
                 "AND provider<>'stars' AND created_at>? AND checked_at<? AND next_check_at<=? ORDER BY checked_at LIMIT 30",
@@ -243,11 +256,10 @@ class Billing:
                 try:
                     await self.check(row[0])
                 except PaymentError as exc:
-                    order = self.order(row[0])
-                    log.warning('Payment reconciliation deferred provider=%s order=%s code=%s http=%s retry_in=%ss',
-                                order['provider'], order['id'], exc.code, exc.http_status,
-                                max(0,order['next_check_at']-int(time.time())))
-                except (ValueError, KeyError):
-                    log.warning('Payment reconciliation deferred code=invalid_invoice_response')
+                    self.db.rollback()
+                    log.warning('Payment reconciliation deferred code=%s',exc.code)
+                except Exception as exc:
+                    self.db.rollback()
+                    log.warning('Payment reconciliation deferred code=%s',type(exc).__name__)
                 await asyncio.sleep(1)
             await asyncio.sleep(30)

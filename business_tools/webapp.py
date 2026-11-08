@@ -57,7 +57,7 @@ def validate_init_data(raw, token, now=None):
             raise ValueError('user')
         return actor
     except (ValueError, KeyError, TypeError):
-        raise web.HTTPUnauthorized(text='Откройте приложение заново из бота.') from None
+        raise web.HTTPUnauthorized(text='Открой приложение заново из бота.') from None
 
 
 def validate_url(url):
@@ -98,23 +98,27 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
         try:
             await asyncio.wait_for(slots.acquire(), .15)
         except TimeoutError:
-            raise web.HTTPTooManyRequests(text='Статистика занята. Повторите через несколько секунд.', headers={'Retry-After':'3'})
+            raise web.HTTPTooManyRequests(text='Статистика занята. Повтори через несколько секунд.', headers={'Retry-After':'3'})
         def run():
             if not database:  # Only tiny isolated in-memory fixtures; production always uses a file.
                 return function(repository, *args)
+            from .repository import BusinessToolsRepository
+            scope_routes=dict(routes)
+            deadline=time.monotonic()+8
             db = sqlite3.connect(Path(database).as_uri()+'?mode=ro', uri=True, timeout=2)
             db.row_factory = sqlite3.Row
-            deadline=time.monotonic()+8
             db.set_progress_handler(lambda:int(time.monotonic()>deadline),10000)
             try:
                 db.execute('PRAGMA query_only=ON')
                 db.execute('BEGIN')
-                from .repository import BusinessToolsRepository
-                return function(BusinessToolsRepository(db, dict(routes)), *args)
+                return function(BusinessToolsRepository(db, scope_routes, seed_history=False), *args)
             finally:
                 db.close()
         deferred=False
         try:
+            if request.path in ('/api/overview','/api/cards/preview') or request.path.startswith('/api/chats/'):
+                from .seed_history import prepare_peer_seeds
+                await prepare_peer_seeds(repository,owner)
             if database:
                 future=asyncio.get_running_loop().run_in_executor(pool,run)
                 try:data=await asyncio.shield(future)
@@ -134,6 +138,10 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
         repository.check_account(owner, args[1] if len(args)>1 else None)
         erase_after=repository.db.execute('SELECT MAX(erased_through) FROM account_state WHERE owner_id=?',(owner,)).fetchone()[0] if erase_row else None
         if erase_after!=erase_before:raise web.HTTPConflict(text='Данные удалены. Обновите экран.')
+        if isinstance(data,dict):
+            data=dict(data,history_seed=[dict(r) for r in repository.db.execute(
+                'SELECT account_id,chat_id,state,reason,words_state FROM business_history_seeds WHERE account_id IN ('+
+                ','.join('?' for _ in permitted)+')',permitted)]) if permitted else dict(data,history_seed=[])
         cache[key] = (time.monotonic(), data)
         while len(cache)>64: cache.popitem(last=False)
         return data
@@ -144,7 +152,7 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
             if request.path.startswith('/api/'):
                 raw = request.headers.get('Authorization', '')
                 if not raw.startswith('tma '):
-                    raise web.HTTPUnauthorized(text='Откройте приложение из Telegram.')
+                    raise web.HTTPUnauthorized(text='Открой приложение из Telegram.')
                 actor = validate_init_data(raw[4:], token)
                 if actor not in routes:
                     raise web.HTTPForbidden(text='Нет доступа к статистике.')
@@ -167,7 +175,7 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
                 now = time.monotonic()
                 while recent and recent[0] < now-60: recent.popleft()
                 if len(recent) >= {'archive':240,'admin':120,'avatars':120,'cards':60,'preferences':60,'stats':40}[group]:
-                    raise web.HTTPTooManyRequests(text='Слишком много запросов. Подождите минуту.', headers={'Retry-After':'60'})
+                    raise web.HTTPTooManyRequests(text='Слишком много запросов. Подожди минуту.', headers={'Retry-After':'60'})
                 recent.append(now)
                 if len(limits)>2048:
                     for old in list(limits):
@@ -181,7 +189,7 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
         except (ValueError, LookupError, OverflowError):
             response = web.json_response({'error': 'Недоступный чат или неверные параметры.','code':'chat_unavailable'}, status=400)
         except Exception:
-            response = web.json_response({'error':'Сервис временно недоступен. Попробуйте позже или обратитесь в поддержку.', 'code':'server_error'}, status=500)
+            response = web.json_response({'error':'Сервис временно недоступен. Попробуй позже или напиши в поддержку.', 'code':'server_error'}, status=500)
         # Only authorized avatar responses may be kept privately by the browser.
         # Every reuse revalidates through the ownership checks above.
         if request.path.startswith('/api/'):
@@ -192,11 +200,15 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
                 if request.query.get('v') else 'public, max-age=0, must-revalidate')
         elif request.path.startswith('/payments/') or response.status >= 400:
             response.headers['Cache-Control'] = 'no-store'
+        elif request.path in ('/','/index.html','/admin','/admin.html'):
+            response.headers['Cache-Control'] = 'no-store, max-age=0, must-revalidate'
+            response.headers['Pragma'] = 'no-cache'
+            response.headers['Expires'] = '0'
         else:
             response.headers['Cache-Control'] = 'no-cache'
         response.headers['X-Content-Type-Options'] = 'nosniff'
         response.headers['Referrer-Policy'] = 'no-referrer'
-        response.headers['Content-Security-Policy'] = "default-src 'self'; script-src 'self' https://telegram.org '" + bootstrap_hash + "'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; frame-ancestors 'self' https://web.telegram.org https://*.telegram.org"
+        response.headers['Content-Security-Policy'] = "default-src 'self'; script-src 'self' https://telegram.org '" + bootstrap_hash + "'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; frame-ancestors 'self' https://web.telegram.org https://*.telegram.org"
         return response
 
     def filters(request):
@@ -222,7 +234,7 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
             m = row['metrics']
             account_ids=row.get('account_ids',[row['account_id']])
             chat.update(account_ids=account_ids,avatar_account_id=row.get('avatar_account_id',row['account_id']),
-                        account_name=f'Все ваши аккаунты · {len(account_ids)}' if len(account_ids)>1 else service.account_labels.get(row['account_id'], str(row['account_id'])),
+                        account_name=f'Все твои аккаунты · {len(account_ids)}' if len(account_ids)>1 else service.account_labels.get(row['account_id'], str(row['account_id'])),
                         totals_basis=row['totals_basis'], undetailed=row['undetailed'],
                         voice=m['p_media_voice'], voice_seconds=m['p_voice_seconds'],
                         voice_missing=m['p_voice_missing'], deleted=m['p_deleted'], own_deleted=m['o_deleted'])
@@ -270,6 +282,8 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
         data['bot_username'] = os.getenv('BOT_USERNAME','').lstrip('@')
         if memberships is not None:
             data['membership'] = memberships.status(request['owner'])
+            from .web_onboarding import needed
+            data['pro_onboarding_needed'] = needed(repository.db,request['owner'])
         data['connection_states'] = product.states(request['owner']) if product else []
         starts=[row['since'] for row in data['connection_states'] if account is None or row['account_id']==account]
         if starts:data['coverage']=dict(data['coverage'],since=min(starts))
@@ -324,6 +338,15 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
                                   'views': choices, 'word_count': data['word_count'], 'media_count': media_count,
                                   'sections': SECTIONS, 'page': page, 'generated_at':now}
 
+    def html_document(request,filename):
+        html=(assets/filename).read_text(encoding='utf-8')
+        fresh=request.query.get('_reload','')
+        if re.fullmatch(r'[A-Za-z0-9_-]{1,32}',fresh):
+            # Fresh primary resources, with the CSP bootstrap unchanged.
+            html=re.sub(r'((?:src|href)="/[^"\s]+\?v=[A-Za-z0-9_.-]+)',
+                        lambda match:match[1]+'&reload='+fresh,html)
+        return web.Response(text=html,content_type='text/html')
+
     async def asset(request):
         page = {'/privacy':'privacy', '/privacy.html':'privacy', '/help':'help', '/terms':'terms'}.get(request.path)
         if page:
@@ -334,9 +357,14 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
             if image is None:
                 raise web.HTTPNotFound()
             return web.FileResponse(image)
-        if filename not in ('archive.js','archive.css','admin.html','admin.js','admin.css','index.html', 'app.js', 'import.js', 'cards.js', 'choices.js', 'pages.js', 'material.js', 'hubs.js', 'm3-palettes.css', 'redesign.css', 'inter-400.ttf', 'inter-600.ttf', 'inter-700.ttf', 'style.css', 'public.css', 'nyan-icon.jpg', 'icons.svg',
-                            'inter-400.woff2', 'inter-600.woff2', 'inter-700.woff2', 'nyan-icon.webp'):
+        if filename not in ('lottie_light.min.js','lottie-LICENSE.txt','archive.js','archive.css','admin.html','admin.js','admin.css','index.html', 'app.js', 'import.js', 'cards.js', 'choices.js', 'pages.js', 'material.js', 'hubs.js', 'demo.js', 'm3-palettes.css', 'redesign.css', 'inter-400.ttf', 'inter-600.ttf', 'inter-700.ttf', 'style.css', 'public.css', 'nyan-icon.jpg', 'icons.svg',
+                            'inter-400.woff2', 'inter-600.woff2', 'inter-700.woff2', 'nyan-icon.webp',
+                            'nyan-message-logo.svg','nyan-message-logo-light.svg','nyan-message-splash-mobile.svg','nyan-message-splash-desktop.svg'):
             raise web.HTTPNotFound()
+        if filename in ('index.html','admin.html'):
+            # Always send the document, including requests carrying stale
+            # If-None-Match/If-Modified-Since from an embedded WebView.
+            return html_document(request,filename)
         return web.FileResponse(assets / filename)
 
     async def avatar(request):
@@ -366,7 +394,7 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
         repository.check_account(request['owner'],account)
         retry=avatars.refresh(request['owner'],account)
         if retry:
-            raise web.HTTPTooManyRequests(text='Фото уже обновляются. Повторите через минуту.', headers={'Retry-After':str(retry)})
+            raise web.HTTPTooManyRequests(text='Фото уже обновляются. Повтори через минуту.', headers={'Retry-After':str(retry)})
         return web.json_response({'status':'refreshing','retry_after':60,
             'message':'Серверный кеш обновлён. Видимые фото проверяются заново; остальные — при открытии. Ограничения Telegram сохраняются.'})
 
@@ -381,7 +409,9 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
     register_cards(app, repository, service, avatars, calculate, overview_data, filters)
     register_preferences(app, repository, product)
     register_engagement(app, product)
-    register_archive(app, repository, calculate)
+    from .web_onboarding import register_onboarding
+    register_onboarding(app, repository, memberships)
+    register_archive(app, repository, calculate, service.bot)
     register_import(app,repository,routes,product,cache.clear)
     if billing is not None:
         from billing_web import register_billing
@@ -390,7 +420,7 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
         from growth_admin import register_growth
         register_growth(app,growth_admin)
         async def admin_page(request):
-            return web.FileResponse(assets/'admin.html')
+            return html_document(request,'admin.html')
         async def close_admin(app):
             growth_admin.close()
         app.router.add_get('/admin',admin_page)

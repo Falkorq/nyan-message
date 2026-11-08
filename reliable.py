@@ -6,6 +6,8 @@ import logging
 import sqlite3
 import time
 
+from message_crypto import is_record_blob
+
 log = logging.getLogger(__name__)
 ALLOWED_UPDATES = ['message', 'callback_query', 'business_connection', 'business_message',
                    'edited_business_message', 'deleted_business_messages', 'pre_checkout_query']
@@ -73,11 +75,31 @@ class DurableInbox:
           CREATE TABLE IF NOT EXISTS delivery_cooldowns(recipient_id INTEGER PRIMARY KEY,until_at REAL NOT NULL);
         ''')
         columns={row[1] for row in db.execute('PRAGMA table_info(incoming_updates)')}
-        for column, definition in [('lane',"TEXT NOT NULL DEFAULT 'global'"),('retry_at','REAL NOT NULL DEFAULT 0'),('quarantined_at','INTEGER')]:
+        for column, definition in [('lane',"TEXT NOT NULL DEFAULT 'global'"),('retry_at','REAL NOT NULL DEFAULT 0'),('quarantined_at','INTEGER'),
+                                   ('scope_account','INTEGER'),('scope_connection','TEXT'),('scope_known','INTEGER NOT NULL DEFAULT 0')]:
             if column not in columns: db.execute(f'ALTER TABLE incoming_updates ADD COLUMN {column} {definition}')
         db.execute('CREATE INDEX IF NOT EXISTS incoming_lane_pending ON incoming_updates(lane,done_at,quarantined_at,update_id)')
         db.execute('CREATE INDEX IF NOT EXISTS incoming_retry ON incoming_updates(done_at,quarantined_at,retry_at)')
+        db.execute('CREATE INDEX IF NOT EXISTS incoming_account ON incoming_updates(scope_account)')
+        db.execute('CREATE INDEX IF NOT EXISTS incoming_connection ON incoming_updates(scope_connection)')
+        db.execute('CREATE INDEX IF NOT EXISTS incoming_done ON incoming_updates(done_at,update_id)')
         db.commit()
+        # One-time legacy metadata migration before polling/erasure is enabled.
+        # Authentication failure aborts startup: never silently lose erase scope.
+        while True:
+            rows=db.execute('SELECT * FROM incoming_updates WHERE scope_known=0 LIMIT 50').fetchall()
+            if not rows:break
+            with db:
+                for row in rows:
+                    account,connection=self.scope(self.payload(row)) if row['payload'] is not None else (None,None)
+                    db.execute('UPDATE incoming_updates SET scope_account=?,scope_connection=?,scope_known=1 WHERE update_id=?',
+                               (account,connection,row['update_id']))
+
+    @staticmethod
+    def scope(payload):
+        event=(payload.get('raw') or {}).get('business_connection') or {}
+        return (payload.get('account_id') or (event.get('user') or {}).get('id'),
+                payload.get('connection_id') or event.get('id'))
 
     @property
     def offset(self):
@@ -106,6 +128,8 @@ class DurableInbox:
                     sealed=json.dumps(self.cipher.seal(json.dumps({'kind':'raw_retry','raw':raw,'connection_id':connection,'account_id':account},ensure_ascii=False),'incoming'))
                     self.db.execute('INSERT INTO incoming_updates(update_id,payload,received_at,lane,quarantined_at,last_error) VALUES(?,?,?,?,?,?)',
                                     (uid,sealed,int(time.time()),'quarantine',int(time.time()),type(exc).__name__))
+                    self.db.execute('UPDATE incoming_updates SET scope_account=?,scope_connection=?,scope_known=1 WHERE update_id=?',
+                                    (account,connection,uid))
                     log.error('Incoming update %s quarantined during normalization (%s)',uid,type(exc).__name__)
                     continue
                 body = json.dumps(normalized, ensure_ascii=False)
@@ -114,6 +138,9 @@ class DurableInbox:
                 sealed = json.dumps(self.cipher.seal(body, 'incoming'), ensure_ascii=False)
                 self.db.execute('INSERT INTO incoming_updates(update_id,payload,received_at,lane) VALUES(?,?,?,?)',
                                 (uid, sealed, int(time.time()),lane))
+                account,scope_connection=self.scope(normalized)
+                self.db.execute('UPDATE incoming_updates SET scope_account=?,scope_connection=?,scope_known=1 WHERE update_id=?',
+                                (account,scope_connection,uid))
             size = self.db.execute('SELECT COALESCE(SUM(quarantined_at IS NULL),0),COALESCE(SUM(length(payload)),0) FROM incoming_updates WHERE done_at IS NULL').fetchone()
             if size[0] > self.max_rows or size[1] > self.max_bytes:
                 raise InboxFull('incoming_capacity')
@@ -146,7 +173,8 @@ class DurableInbox:
         if not row:
             previous = self.db.execute('SELECT data FROM messages WHERE connection_id=? AND chat_id=? AND message_id=?', key).fetchone()
             if previous and not deleted:
-                old = json.loads(previous[0])
+                old = (self.cipher.open_record_blob(previous[0]) if is_record_blob(previous[0])
+                       else json.loads(previous[0]))
                 old_version = int(old.get('edit_at') or old.get('sent_at') or 0)*2+int(bool(old.get('edit_at')))
                 if version < old_version:
                     return False
@@ -161,8 +189,8 @@ class DurableInbox:
         return True
 
     def prune(self, days=7):
-        self.db.execute('DELETE FROM incoming_updates WHERE done_at<?', (int(time.time())-days*86400,))
-        self.db.execute('DELETE FROM incoming_updates WHERE update_id IN (SELECT update_id FROM incoming_updates WHERE done_at IS NOT NULL ORDER BY done_at DESC,update_id DESC LIMIT -1 OFFSET 100000)')
+        self.db.execute('DELETE FROM incoming_updates WHERE update_id IN (SELECT update_id FROM incoming_updates WHERE done_at<? LIMIT 250)', (int(time.time())-days*86400,))
+        self.db.execute('DELETE FROM incoming_updates WHERE update_id IN (SELECT update_id FROM incoming_updates WHERE done_at IS NOT NULL ORDER BY done_at DESC,update_id DESC LIMIT 250 OFFSET 100000)')
         self.db.commit()
 
     def health(self):

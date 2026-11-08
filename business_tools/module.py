@@ -37,7 +37,7 @@ class BusinessToolsModule:
     async def recover_history(self):
         while True:
             try:
-                self.repo.backfill(max_batches=1)
+                self.repo.backfill(batch_size=20,max_batches=1)
                 complete = self.repo.db.execute("SELECT value FROM business_stats_progress WHERE name='backfill_complete'").fetchone()
                 if complete and complete[0]: return
             except Exception:

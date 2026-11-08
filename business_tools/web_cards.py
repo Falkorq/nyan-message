@@ -97,9 +97,9 @@ def register_cards(app, repository, service, avatars, calculate, overview_data, 
         if config['template'] == 'summary':
             metric = 'messages'
         if actor in pending or time.monotonic()-recent.get(actor, -100) < 1:
-            raise web.HTTPTooManyRequests(text='Подождите несколько секунд перед созданием следующей карточки.', headers={'Retry-After':'1'})
+            raise web.HTTPTooManyRequests(text='Подожди несколько секунд перед созданием следующей карточки.', headers={'Retry-After':'1'})
         if rendering.locked():
-            raise web.HTTPTooManyRequests(text='Карточки сейчас создаются. Повторите через несколько секунд.', headers={'Retry-After':'1'})
+            raise web.HTTPTooManyRequests(text='Карточки сейчас создаются. Повтори через несколько секунд.', headers={'Retry-After':'1'})
         pending.add(actor)
         recent[actor] = time.monotonic()
         before = policy(owner)
@@ -119,23 +119,23 @@ def register_cards(app, repository, service, avatars, calculate, overview_data, 
                 if policy(owner) != before or repository.routes.get(actor) != owner:
                     raise web.HTTPConflict(text='Доступ или данные изменились. Создайте карточку заново.')
                 if failed and not photos:
-                    raise web.HTTPServiceUnavailable(text='Не удалось загрузить все аватарки из Telegram. Карточка не создана. Повторите позже или выберите «Без фотографий».',
+                    raise web.HTTPServiceUnavailable(text='Не удалось загрузить все аватарки из Telegram. Карточка не создана. Повтори позже или выбери «Без фотографий».',
                                                      headers={'Retry-After':'30'})
                 if waiting:
                     return web.json_response({'state':'loading_avatars', 'loaded':len(photos)+missing,
                                               'total':len(contacts)}, status=202, headers={'Retry-After':'2'})
                 missing += failed
             now = int(time.time())
-            start, _ = period_bounds(period, now)
+            start, end = period_bounds(period, now)
             label = PERIODS[period]
             if start is not None:
-                label += ' · '+datetime.fromtimestamp(start,MOSCOW).strftime('%d.%m.%Y')+' — '+datetime.fromtimestamp(now,MOSCOW).strftime('%d.%m.%Y')
+                label += ' · '+datetime.fromtimestamp(start,MOSCOW).strftime('%d.%m.%Y')+' — '+datetime.fromtimestamp(min(now,end-1),MOSCOW).strftime('%d.%m.%Y')
             else:
                 label += ' · сохранённая история'
             data.update(contacts=contacts, metric=metric, period_label=label,
                         metric_title={'messages':'По числу сообщений','peer_messages':'По сообщениям собеседника',
                                       'voice':'По числу голосовых','voice_seconds':'По длительности голосовых',
-                                      'deleted':'По удалениям у собеседника','own_deleted':'По вашим удалениям'}[metric],
+                                      'deleted':'По удалениям у собеседника','own_deleted':'По твоим удалениям'}[metric],
                         scope_label=next((a['name'] for a in data['accounts'] if a['id']==account),'Все аккаунты'))
             await rendering.acquire()
             future = asyncio.get_running_loop().run_in_executor(pool, render_card, data, config, photos)
@@ -170,7 +170,7 @@ def register_cards(app, repository, service, avatars, calculate, overview_data, 
         if card['state']=='sent':
             return web.json_response({'sent':True})
         if card['state']!='ready':
-            raise web.HTTPConflict(text='Отправка уже началась. Проверьте чат с ботом; при необходимости создайте карточку заново.')
+            raise web.HTTPConflict(text='Отправка уже началась. Проверь чат с ботом; при необходимости создай карточку заново.')
         if not service.bot:
             raise web.HTTPServiceUnavailable(text='Отправка через бота временно недоступна. Сохраните PNG.')
         caption=await card_caption()
@@ -178,7 +178,7 @@ def register_cards(app, repository, service, avatars, calculate, overview_data, 
         if previews.get(token) is not card or policy(request['owner']) != card['policy'] or repository.routes.get(request['actor']) != card['owner']:
             raise web.HTTPConflict(text='Доступ или данные изменились. Создайте карточку заново.')
         if card['state']=='sent':return web.json_response({'sent':True})
-        if card['state']!='ready':raise web.HTTPConflict(text='Отправка уже началась. Проверьте чат с ботом.')
+        if card['state']!='ready':raise web.HTTPConflict(text='Отправка уже началась. Проверь чат с ботом.')
         # The recipient is always the authenticated actor, never a supplied chat ID.
         card['state']='sending'
         file = BytesIO(card['image'])
@@ -188,7 +188,7 @@ def register_cards(app, repository, service, avatars, calculate, overview_data, 
                 caption=caption,parse_mode='HTML'), timeout=30)
         except Exception:
             card['state']='uncertain'
-            raise web.HTTPBadGateway(text='Не удалось подтвердить отправку. Проверьте чат с ботом. PNG можно сохранить из предпросмотра.') from None
+            raise web.HTTPBadGateway(text='Не удалось подтвердить отправку. Проверь чат с ботом. PNG можно сохранить из предпросмотра.') from None
         card['state']='sent'
         return web.json_response({'sent':True})
 

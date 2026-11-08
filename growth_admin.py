@@ -13,6 +13,7 @@ from telebot import types
 from growth_reports import GrowthReport
 from billing_icons import payment_button
 from referral_wallet import WalletError
+from mini_app_links import mini_app_url
 
 
 class GrowthAdmin:
@@ -72,7 +73,7 @@ class GrowthAdmin:
         kb=types.InlineKeyboardMarkup()
         base=os.getenv('WEBAPP_URL','').rstrip('/')
         if base:
-            kb.row(types.InlineKeyboardButton('Открыть панель',web_app=types.WebAppInfo(base+'/admin')))
+            kb.row(types.InlineKeyboardButton('Открыть панель',web_app=types.WebAppInfo(mini_app_url(base+'/admin'))))
         else:
             text+='\n\nДля веб-панели настройте WEBAPP_URL.'
         kb.row(payment_button('7 дней','ga:7'),payment_button('30 дней','ga:30'))

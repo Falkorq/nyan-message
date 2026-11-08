@@ -68,14 +68,15 @@ class AvatarRefreshTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_served_resources_match_current_files_and_share_version(self):
         response=await self.client.get('/')
-        self.assertEqual(response.headers['Cache-Control'],'no-cache')
+        self.assertEqual(response.headers['Cache-Control'],'no-store, max-age=0, must-revalidate')
         html=await response.text()
         resources=re.findall(r'(?:src|href)="(/[^"?]+\.(?:js|css)\?v=[^"]+)"',html)
         self.assertTrue(resources)
         self.assertEqual(resources,re.findall(r'(?:src|href)="(/[^"?]+\.(?:js|css)(?:\?[^\"]*)?)"',html))
-        self.assertEqual({url.split('?v=')[1] for url in resources},{'20261106-traffic'})
-        self.assertIn('/material.js?v=20261106-traffic',resources)
+        self.assertEqual({url.split('?v=')[1] for url in resources},{'20261108-rowheight1'})
+        self.assertIn('/material.js?v=20261108-rowheight1',resources)
         assets=Path(__file__).resolve().parents[1]/'business_tools'/'web'
+        resources+=['/'+name+'?v=20261108-rowheight1' for name in ('nyan-message-logo.svg','nyan-message-logo-light.svg','nyan-message-splash-mobile.svg','nyan-message-splash-desktop.svg','nyan-icon.webp')]
         for url in resources:
             served=await self.client.get(url)
             self.assertEqual(served.status,200,url)
@@ -133,7 +134,7 @@ class InvoiceScreenTests(unittest.IsolatedAsyncioTestCase):
     async def test_unpaid_check_and_error_keep_same_invoice_and_no_duplicate(self):
         self.provider.get=AsyncMock(return_value=Invoice('42',self.order['id'],self.order['amount'],'RUB','active'))
         text,kb=await self.check()
-        self.assertIn('237.00 RUB',text);self.assertIn(self.order['id'],text);self.assertIn('МСК',text)
+        self.assertIn('237.00 RUB',text);self.assertNotIn(self.order['id'],text);self.assertIn('МСК',text)
         self.assertEqual(kb.keyboard[0][0].url,self.order['pay_url'])
         self.assertEqual(self.h.db.execute('SELECT COUNT(*) FROM purchase_orders').fetchone()[0],1)
         self.billing.db.execute('UPDATE purchase_orders SET checked_at=0');self.billing.db.commit()

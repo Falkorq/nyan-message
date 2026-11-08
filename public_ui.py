@@ -16,6 +16,7 @@ from ui_banners import banner_for, banner_cache
 from public_pages import PROJECT_CHANNEL_URL, public_url, support_contact, support_url
 from ui_text import menu_html, telegram_length, without_custom_emoji, screen, ScreenHTML
 from billing_icons import ICONS as PAYMENT_ICONS
+from mini_app_links import mini_app_url
 
 
 class PublicUI:
@@ -30,6 +31,7 @@ class PublicUI:
         self.button_icons_enabled = True
         self.text_icons_enabled = True
         self.plain_icon_chats = set()
+        self.icon_retry_at = {}
         self.banners = banner_cache(bot)
         self.current_message = ContextVar('nyan_public_message', default=None)
         self.send_revisions = {}
@@ -51,7 +53,6 @@ class PublicUI:
             'connect': '5877465816030515018',
             'check': TEXT_EMOJI_IDS['success'][0],
             'test': TEXT_EMOJI_IDS['notifications'][0],
-            'settings': TEXT_EMOJI_IDS['settings'][0],
             'status': TEXT_EMOJI_IDS['account'][0],
             'notifications': TEXT_EMOJI_IDS['notifications'][0],
             'help': TEXT_EMOJI_IDS['question'][0],
@@ -154,6 +155,8 @@ class PublicUI:
 
     async def _send_with_icons(self, method, *args, **kwargs):
         actor = kwargs.get('chat_id', args[0] if args and isinstance(args[0], (int, str)) else None)
+        if actor in self.plain_icon_chats and time.monotonic() >= self.icon_retry_at.get(actor, float('inf')):
+            self.plain_icon_chats.discard(actor)
         has_text_icons = any(isinstance(value, str) and '<tg-emoji ' in value
                              for value in (*args, kwargs.get('caption', ''), kwargs.get('text', '')))
         has_text_icons = has_text_icons or any(isinstance(value, types.InputMediaPhoto)
@@ -194,6 +197,7 @@ class PublicUI:
                 raise
             if actor is not None:
                 self.plain_icon_chats.add(actor)
+                self.icon_retry_at[actor] = time.monotonic() + 3600
             logging.getLogger(__name__).warning('Custom emoji отключены для chat_id=%s после ошибки 400', actor)
             if has_icons:
                 kwargs['reply_markup'] = plain_markup()
@@ -224,10 +228,12 @@ class PublicUI:
             elif any(r['state']=='waiting' for r in states):
                 kb.row(self.button('Проверить сообщения', callback_data='ny:check'))
         if os.getenv('WEBAPP_URL'):
-            kb.row(self.button('Статистика', web_app=types.WebAppInfo(os.environ['WEBAPP_URL'])))
+            kb.row(self.button('Статистика', web_app=types.WebAppInfo(mini_app_url(os.environ['WEBAPP_URL']))))
         else:
             kb.row(self.button('Статистика', callback_data='ny:stats'))
         kb.row(self.button('Уведомления', callback_data='ny:notifications'))
+        if actor is not None and self.referrals is not None and self.referrals.available(actor) and self.db.execute('SELECT 1 FROM notification_ui_state WHERE owner_id=?',(self.routes.get(actor),)).fetchone():
+            kb.row(self.button('Приглашай',callback_data='ref:menu'))
         if getattr(self.product, 'memberships', None) is not None and actor in self.routes:
             kb.row(self.button(self.plan_label(self.routes[actor]), callback_data='bill:menu'))
         kb.row(self.button('Мои данные', callback_data='ny:data'), self.button('Помощь', callback_data='ny:help'))
@@ -235,7 +241,7 @@ class PublicUI:
             kb.row(self.button('Проверить аккаунт', callback_data='ny:status'))
         return kb
 
-    def back(self, kb, target='menu', label='В главное меню'):
+    def back(self, kb, target='menu', label='В меню'):
         kb.row(self.button(label, callback_data='ny:'+target))
         return kb
 
@@ -257,11 +263,11 @@ class PublicUI:
         status = memberships.status(owner)
         if status['plan'] == 'pro':
             if status.get('complimentary'):
-                return 'Pro · без срока'
+                return 'Подписка · Pro без срока'
             days = max(1, (status['pro_until'] - int(time.time()) + 86399) // 86400)
-            return f'Pro · осталось {days} дн.'
+            return f'Подписка · Pro · осталось {days} дн.'
         claimed = self.db.execute('SELECT 1 FROM membership_bonuses WHERE owner_id=?', (owner,)).fetchone()
-        return 'Free · Пробник' if not claimed and os.getenv('PRO_BONUS_CHANNEL', '').strip() else 'Free · Подписка'
+        return 'Подписка · есть пробник' if not claimed and os.getenv('PRO_BONUS_CHANNEL', '@nyanPJ').strip() else 'Подписка · Free'
 
     def account_name(self, account):
         return str(self.labels.get(account) or f'Аккаунт · {str(account)[-4:]}')
@@ -289,7 +295,7 @@ class PublicUI:
         onboarding = self.needs_connection_onboarding(actor, states)
         if onboarding:
             text = screen('Nyan message',
-                'Сохраняю сообщения и показываю, что изменили или удалили.\n'+
+                'Покажу, с кем и как ты общаешься. Правки и удалённые сообщения пришлю сюда.\n'+
                 (f'По приглашению добавлены {referral_days} дня Pro. Уведомления бесплатны.\n' if referral_days else 'Уведомления бесплатны.\n')+
                 'Подключи аккаунт — помогу всё проверить.', 'bot')
             if start:
@@ -305,7 +311,7 @@ class PublicUI:
             elif any(r['state']=='waiting' for r in states):
                 status = 'Аккаунт подключён, но сообщений пока нет. Проверь выбранные чаты.'
             elif any(r['state']=='connected' for r in states):
-                status = 'Сообщения поступают. Правки и удаления приходят сюда.'
+                status = 'Сообщения поступают — статистика обновляется. Правки и удаления приходят сюда.'
             else:
                 status = 'Подключи аккаунт, чтобы получать правки и удаления.'
             queue = self.db.execute('SELECT COUNT(*),COALESCE(SUM(failed),0) FROM outbox WHERE recipient_id=?',
@@ -315,6 +321,9 @@ class PublicUI:
                 status += f'\n{pending} уведомлений в очереди — отправлю, как только смогу.'
             if failed:
                 status += f'\nНе дошло уведомлений: {failed}. Загляни в помощь.'
+            from notification_health import silence_note
+            note = silence_note(self.db, self.routes[actor])
+            if note: status += '\n' + note
             text = screen('Nyan message', '\n' + ('Приглашение принято.\n' if invited else '') + status, 'bot')
             kb = self.keyboard(True, actor)
             if failed and not any(r['state']!='connected' for r in states):
@@ -336,11 +345,8 @@ class PublicUI:
         if action == 'stats' and actor in self.routes and memberships is not None and not memberships.pro(self.routes[actor]):
             from basic_stats import basic_statistics
             data = basic_statistics(self.tools().repo, self.routes[actor])
-            kb = self.back(types.InlineKeyboardMarkup())
-            if os.getenv('WEBAPP_URL'):
-                kb.row(self.button('Открыть статистику', web_app=types.WebAppInfo(os.environ['WEBAPP_URL'])))
-            kb.row(self.button('Возможности Pro', callback_data='bill:menu'))
-            return await self.send(actor, f"Статистика · Free · 7 дней\n\nСообщений: {data['messages']}\nПравок: {data['edits']}\nУдалений: {data['deleted']}", reply_markup=kb)
+            from product_copy import free_statistics, free_keyboard
+            return await self.send(actor, free_statistics(data), reply_markup=free_keyboard())
         if action == 'menu':
             return await self.welcome(actor)
         allowed = actor in self.routes
@@ -364,18 +370,7 @@ class PublicUI:
                             'message to edit not found', "message can't be edited", 'message can not be edited', 'message_id_invalid')):
                         raise
             return await module.ui.send_main(actor)
-        if action == 'settings':
-            states = self.actor_states(actor) if allowed else []
-            if allowed and self.needs_connection_onboarding(actor, states):
-                text = 'Настройки\n\nПодключение и управление данными появятся после подключения Nyan.'
-                kb.row(self.button('Подключить аккаунт', callback_data='ny:connect'))
-                kb.row(self.button('Помощь', callback_data='ny:help'),
-                       self.button('Данные и приватность', callback_data='ny:privacy'))
-            else:
-                text = 'Настройки\n\nПодключение, состояние бота и управление сохранёнными данными.'
-                for label, target in [('Подключить аккаунт','connect'), ('Твой аккаунт','status'), ('Мои данные','data')]:
-                    kb.row(self.button(label, callback_data='ny:'+target))
-        elif action == 'connect':
+        if action == 'connect':
             username = os.getenv('BOT_USERNAME', '').strip().lstrip('@')
             if not re.fullmatch(r'[A-Za-z0-9_]{5,32}', username):
                 raise RuntimeError('BOT_USERNAME is required and must be valid')
@@ -437,11 +432,14 @@ class PublicUI:
                      'connected':'Сообщения поступают.',
                      'paused':'Ты приостановил сохранение.'}
             lines = ['Твой аккаунт']
+            from product_status import activity_status
+            lines.append(activity_status(self.db,self.routes,owner))
+            from notification_unseen import unseen_total
+            unseen = unseen_total(self.db, owner)
+            if unseen:
+                lines.append(f'Удалено без сохранённого текста: {unseen}.')
             for row in states:
                 lines.append(f"\n{self.account_name(row['account_id'])}\n{names[row['state']]}")
-                if row.get('last_event'):
-                    stamp = datetime.fromtimestamp(row['last_event'], timezone(timedelta(hours=3))).strftime('%d.%m, %H:%M МСК')
-                    lines.append(f'Последнее сообщение: {stamp}')
             if not states:
                 lines.append('\nПока нет подключённых аккаунтов.')
             queue = self.db.execute('SELECT COUNT(*),SUM(failed) FROM outbox WHERE recipient_id=?', (owner,)).fetchone()
@@ -453,7 +451,12 @@ class PublicUI:
                 lines.append(f'\nНе дошло уведомлений: {failed}. Напиши в поддержку.')
             if self.db.execute("SELECT 1 FROM sqlite_master WHERE name='notification_drops'").fetchone():
                 dropped=self.db.execute('SELECT count FROM notification_drops WHERE recipient_id=?',(owner,)).fetchone()
-                if dropped:lines.append(f'\nПропущено уведомлений из-за переполнения очереди: {dropped[0]}. Сами события сохранены.')
+                if dropped:lines.append(f'\n{dropped[0]} уведомлений не влезли в очередь. События сохранены.')
+            from notification_health import silence_note
+            note = silence_note(self.db, owner)
+            if note:
+                lines.append('\n' + note)
+                kb.row(self.button('Настроить уведомления', callback_data='ny:notifications'))
             text = '\n'.join(lines)
             kb.row(self.button('Обновить состояние', callback_data='ny:status'))
             if any(r['state'] in ('not_connected','disconnected') for r in states) or not states:
@@ -468,23 +471,24 @@ class PublicUI:
             settings = dict(row) if row else dict(paused=0, edits=1, deletions=1, peers=1)
             own = self.db.execute('SELECT only_others FROM settings WHERE recipient_id=?', (owner,)).fetchone()
             own_enabled = not (own[0] if own else True)
-            text = ('Уведомления\n\n' + ('Доставка на паузе.' if settings['paused'] else 'Доставка включена.') +
-                    '\nВыбери события и авторов кнопками ниже.\n'
-                    'На паузе сообщения сохраняются, но уведомления за это время не придут.')
-            kb.row(self.button('Доставка: выкл · включить' if settings['paused'] else 'Доставка: вкл · выключить',
-                               callback_data=f"ny:set:paused:{0 if settings['paused'] else 1}"))
+            lines=['Уведомления','', 'Уведомления · выкл' if settings['paused'] else 'Уведомления · вкл',
+                'Пауза уведомлений не меняет настройку сохранения сообщений в «Моих данных».']
+            kb.row(self.button('Включить уведомления' if settings['paused'] else 'Приостановить уведомления',
+                callback_data=f"ny:set:paused:{0 if settings['paused'] else 1}"))
             for field, enabled, label in [('edits',settings['edits'],'Правки'), ('deletions',settings['deletions'],'Удаления'),
-                                           ('own',own_enabled,'Мои сообщения'), ('peers',settings['peers'],'Собеседники')]:
-                state = 'вкл · выключить' if enabled else 'выкл · включить'
-                kb.row(self.button(label + ': ' + state, callback_data=f'ny:set:{field}:{0 if enabled else 1}'))
+                                         ('own',own_enabled,'Мои сообщения'), ('peers',settings['peers'],'Сообщения собеседников')]:
+                lines.append(label+' · '+('вкл' if enabled else 'выкл'))
+                kb.row(self.button(('Выключить ' if enabled else 'Включить ')+label.lower(),callback_data=f'ny:set:{field}:{0 if enabled else 1}'))
+            text='\n'.join(lines)
             kb.row(self.button('Управлять сохранением', callback_data='ny:data'))
             self.link(kb, 'Как работают уведомления', 'help#notifications')
         elif action.startswith('rules'):
             rows = self.tools().repo.active_mutes(owner)
+            if not rows:return await self.page(actor,'data')
             page = int(action.split(':')[1]) if ':' in action and action.split(':')[1].isdigit() else 0
             page = max(0, min(page, max(0, (len(rows)-1)//6)))
             text = ('Старые правила автоудаления\n\n'
-                    'Автоудаление сейчас отключено: Nyan не удаляет входящие сообщения по этим правилам. '
+                    'Эти правила больше не применяются — Nyan не удаляет по ним сообщения. '
                     'Здесь можно убрать сохранённые правила. На историю чатов это не повлияет.')
             for row in rows[page*6:page*6+6]:
                 name = row['display_name'] or row['username'] or str(row['chat_id'])
@@ -510,6 +514,8 @@ class PublicUI:
                 if paused or not states:
                     kb.row(self.button('Возобновить сохранение', callback_data='ny:resume'))
                 kb.row(self.button('Удалить мои данные', callback_data='ny:erase'))
+                if self.tools().repo.active_mutes(owner):
+                    kb.row(self.button('Старые правила',callback_data='ny:rules'))
             else:
                 text += 'Если нужен доступ к своим данным или удаление, напиши в поддержку.'
                 self.support_button(kb)
@@ -527,8 +533,8 @@ class PublicUI:
             self.support_button(kb)
         elif action == 'help':
             text = ('Помощь\n\n'
-                    'Nyan сохраняет новые сообщения из выбранных чатов. Если собеседник изменит или удалит сообщение, пришлю уведомление.\n'
-                    'Не приходят уведомления? Проверь сообщения и настройки доставки.')
+                    'Nyan считает статистику сообщений из выбранных чатов. Правки и удалённые сообщения пришлю сюда.\n'
+                    'Не приходят уведомления? Проверь сообщения и настройки уведомлений.')
             if allowed:
                 kb.row(self.button('Проверить сообщения', callback_data='ny:check'))
                 kb.row(self.button('Настроить уведомления', callback_data='ny:notifications'))
@@ -536,11 +542,14 @@ class PublicUI:
             self.link(kb, 'Ответы на вопросы', 'help')
             self.link(kb, 'Данные и условия', 'privacy')
             kb.row(self.button('Канал проекта', url=PROJECT_CHANNEL_URL))
+        elif action == 'wrapped':
+            text='Карточки пока недоступны. Попробуй позже или напиши в поддержку.'
+            self.support_button(kb)
         elif action == 'stats':
             banner = 'menu'
             text = 'Статистика чатов\n\nПосмотри, с кем и как ты общаешься, или собери карточку с итогами.'
             if os.getenv('WEBAPP_URL'):
-                kb.row(self.button('Открыть статистику', web_app=types.WebAppInfo(os.environ['WEBAPP_URL'])))
+                kb.row(self.button('Открыть статистику', web_app=types.WebAppInfo(mini_app_url(os.environ['WEBAPP_URL']))))
             else:
                 text = 'Статистика чатов\n\nСтатистика пока недоступна. Уведомления продолжают работать.'
                 self.support_button(kb)
@@ -649,9 +658,9 @@ class PublicUI:
             if action.startswith('confirm:'):
                 row = self.db.execute('SELECT * FROM data_confirmations WHERE owner_id=?',(owner,)).fetchone()
                 if not row or row['expires_at'] < time.time() or not secrets.compare_digest(row['nonce'],action[8:]):
-                    return await self.send(actor, 'Время подтверждения истекло. Если ты всё ещё хочешь удалить данные, откройте «Мои данные» заново.', reply_markup=self.back(types.InlineKeyboardMarkup(),'data','Открыть мои данные'))
+                    return await self.send(actor, 'Время подтверждения истекло. Если ты всё ещё хочешь удалить данные, открой «Мои данные» заново.', reply_markup=self.back(types.InlineKeyboardMarkup(),'data','Открыть мои данные'))
                 self.product.erase(owner, self.inbox)
                 self.db.execute('DELETE FROM data_confirmations WHERE owner_id=?',(owner,))
                 self.db.commit()
-                return await self.send(actor, 'Данные удалены. Сохранение новых сообщений остановлено.\n\nЕсли захочешь пользоваться Nyan снова, откройте «Мои данные» и возобнови сохранение. Статистика начнётся заново.', banner='erase', reply_markup=self.back(types.InlineKeyboardMarkup(),'data','Открыть мои данные'))
+                return await self.send(actor, 'Данные удалены. Сохранение новых сообщений остановлено.\n\nЕсли захочешь пользоваться Nyan снова, открой «Мои данные» и возобнови сохранение. Статистика начнётся заново.', banner='erase', reply_markup=self.back(types.InlineKeyboardMarkup(),'data','Открыть мои данные'))
             await self.page(actor, action)

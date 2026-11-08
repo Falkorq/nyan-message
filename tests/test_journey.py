@@ -104,7 +104,7 @@ class ActivationJourneyTests(unittest.IsolatedAsyncioTestCase):
         await self.ui.page(500,'settings')
         rows=self.ui.send.call_args.kwargs['reply_markup'].to_dict()['inline_keyboard']
         callbacks={b.get('callback_data') for row in rows for b in row}
-        self.assertTrue({'ny:connect','ny:help','ny:privacy'} <= callbacks)
+        self.assertTrue({'ny:connect','ny:help'} <= callbacks)
         self.assertNotIn('ny:status',callbacks)
         self.assertNotIn('ny:data',callbacks)
 
@@ -124,11 +124,12 @@ class ActivationJourneyTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue({'ny:status','ny:notifications','ny:data'} <= callbacks)
         self.assertTrue(any('web_app' in b for row in rows for b in row))
 
-    async def test_settings_keeps_connection_and_data_management_reachable(self):
+    async def test_retired_settings_returns_live_menu_with_data_management(self):
         await self.ui.page(100,'settings')
         rows=self.ui.send.call_args.kwargs['reply_markup'].to_dict()['inline_keyboard']
-        self.assertEqual([b['callback_data'] for row in rows for b in row],
-                         ['ny:connect','ny:status','ny:data','ny:menu'])
+        callbacks={b.get('callback_data') for row in rows for b in row}
+        self.assertTrue({'ny:status','ny:notifications','ny:data'} <= callbacks)
+        self.assertNotIn('ny:settings',callbacks)
 
     async def test_test_opt_in_keeps_context_and_other_filters_and_is_repeatable(self):
         h=self.h;h.db.execute('INSERT OR REPLACE INTO notification_preferences(owner_id,paused,edits,deletions,peers) VALUES(1,1,0,1,0)');h.db.commit()

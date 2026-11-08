@@ -1,4 +1,5 @@
 """Paid-traffic activation paths without Telegram calls or the working database."""
+from mini_app_links import mini_app_url
 import ast
 from html import escape
 import os
@@ -83,13 +84,15 @@ class ActivationUITests(unittest.IsolatedAsyncioTestCase):
         self.ui.send.assert_not_awaited()
 
     async def test_plan_menu_and_notification_state_are_explicit(self):
-        self.assertEqual(self.ui.plan_label(1), 'Free · Пробник')
+        self.assertEqual(self.ui.plan_label(1), 'Подписка · есть пробник')
         self.memberships.grant_channel_bonus(1, '@nyanPJ')
         self.assertIn('Pro · осталось 7 дн.', self.ui.plan_label(1))
         await self.ui.page(100, 'notifications')
-        _, rows = self.page()
-        self.assertIn('Правки: вкл · выключить', str(rows))
-        self.assertIn('Мои сообщения: выкл · включить', str(rows))
+        text, rows = self.page()
+        self.assertIn('Правки · вкл',text)
+        self.assertIn('Мои сообщения · выкл',text)
+        self.assertIn('Выключить правки',str(rows))
+        self.assertIn('Включить мои сообщения',str(rows))
 
 
 class FirstNotificationTests(unittest.IsolatedAsyncioTestCase):
@@ -113,8 +116,8 @@ class FirstNotificationTests(unittest.IsolatedAsyncioTestCase):
         with patch.dict(os.environ, {'WEBAPP_URL':'https://example.test'}):
             await self.deliver()
         rows = self.rich.await_args.kwargs['reply_markup'].to_dict()['inline_keyboard']
-        self.assertEqual(rows[0][0]['callback_data'], 'ny:notifications')
-        self.assertEqual(rows[1][0]['web_app']['url'], 'https://example.test')
+        self.assertEqual(len(rows),1)
+        self.assertEqual(rows[0][0]['web_app']['url'], mini_app_url('https://example.test'))
         await self.deliver()
         self.assertIsNone(self.rich.await_args.kwargs['reply_markup'])
         await self.deliver(3)
@@ -128,6 +131,36 @@ class FirstNotificationTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(RuntimeError):
             await self.deliver()
         self.assertEqual(self.h.db.execute('SELECT COUNT(*) FROM notification_ui_state').fetchone()[0], 0)
+
+    async def test_text_precedes_file_and_retry_does_not_repeat_warm_note(self):
+        order=[];parts=[]
+        async def rich(*args,**kwargs):
+            if kwargs['start_part']==0:
+                order.append('text');kwargs['mark_part'](1)
+        async def file(*args):
+            order.append('file')
+            if order.count('file')==1:raise TimeoutError('synthetic media retry')
+        self.rich.side_effect=rich;self.ctx['send_media'].side_effect=file
+        payload=self.h.cipher.protect_payload(dict(event='delete',account_id=100,old=dict(type='photo',caption='caption',file_id='synthetic')))
+        with self.assertRaises(TimeoutError):
+            await self.ctx['send_notification'](1,payload,mark_text_part=parts.append)
+        await self.ctx['send_notification'](1,payload,text_parts_sent=parts[-1],mark_text_part=parts.append)
+        self.assertEqual(order,['text','file','file'])
+        self.assertFalse(self.rich.await_args.args[4]['_first_delete'])
+
+    async def test_erase_during_await_does_not_recreate_ui_state(self):
+        from contextvars import ContextVar
+        context=ContextVar('erasure-test',default=None)
+        self.ctx['current_delivery']=context
+        self.ctx['notification_target']=lambda _:1
+        self.h.db.execute("INSERT INTO outbox(recipient_id,data,created_at) VALUES(1,'{}',1)")
+        row_id=self.h.db.execute('SELECT id FROM outbox').fetchone()[0]
+        context.set((row_id,{}))
+        async def erase(*args,**kwargs):self.h.product.erase(1,self.h.inbox)
+        self.rich.side_effect=erase
+        await self.deliver()
+        self.assertEqual(self.h.db.execute('SELECT COUNT(*) FROM notification_ui_state').fetchone()[0],0)
+        self.ctx['send_media'].assert_not_awaited()
 
     async def test_real_rich_sender_keeps_keyboard_on_emoji_fallback(self):
         tree = ast.parse((Path(__file__).resolve().parents[1] / 'app.py').read_text(encoding='utf-8'))

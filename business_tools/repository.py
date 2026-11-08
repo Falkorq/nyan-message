@@ -1,5 +1,6 @@
 import json
 import logging
+import sqlite3
 import time
 from .analytics import AnalyticsRepository
 from .backup import backup_database
@@ -19,10 +20,11 @@ log = logging.getLogger(__name__)
 
 
 class BusinessToolsRepository(AnalyticsRepository):
-    def __init__(self, db, routes, message_cipher=None):
+    def __init__(self, db, routes, message_cipher=None, seed_history=True):
         self.db = db
         self.routes = routes
         self.message_cipher = message_cipher
+        self.seed_history_enabled = seed_history
         from message_archive import MessageArchive
         self.archive = MessageArchive(db, routes, message_cipher)
 
@@ -89,9 +91,13 @@ class BusinessToolsRepository(AnalyticsRepository):
             created_at INTEGER NOT NULL,
             PRIMARY KEY(connection_id, chat_id, message_id)
         );
+        CREATE INDEX IF NOT EXISTS business_seen_observed_at ON business_stats_seen(observed_at);
+        CREATE INDEX IF NOT EXISTS business_self_created_at ON business_self_deletions(created_at);
         """)
         self.db.commit()
         self.migrate_analytics()
+        from .seed_history import migrate as migrate_seed_history
+        migrate_seed_history(self.db)
 
     def record_message(self, connection_id, account_id, owner_id, message_id, record, commit=True):
         record = self.stats_source(record)
@@ -110,6 +116,7 @@ class BusinessToolsRepository(AnalyticsRepository):
         self.check_account(owner_id, account_id)
         self.check_chat_owner(owner_id,account_id,record['chat_id'])
         connection_id = self.statistics_connection(connection_id,account_id,record['chat_id'],message_id)
+        self.adopt_seed(connection_id,account_id,message_id,record)
         chars, words = text_metrics(record)
         now = int(record.get('_observed_at') or time.time())
         inserted = self.db.execute(
@@ -203,10 +210,10 @@ class BusinessToolsRepository(AnalyticsRepository):
                 self.db.execute("INSERT OR REPLACE INTO business_stats_progress VALUES('backfill_complete',1)")
                 self.db.commit()
                 break
-            self.db.execute("INSERT OR REPLACE INTO business_stats_progress VALUES('backfill_complete',0)")
-            added += self._backfill_batch(rows)
-            self.db.execute("INSERT OR REPLACE INTO business_stats_progress VALUES('backfill_rowid',?)", (rows[-1]['cursor'],))
-            self.db.commit()
+            with self.db:
+                self.db.execute("INSERT OR REPLACE INTO business_stats_progress VALUES('backfill_complete',0)")
+                added += self._backfill_batch(rows)
+                self.db.execute("INSERT OR REPLACE INTO business_stats_progress VALUES('backfill_rowid',?)", (rows[-1]['cursor'],))
             batches += 1
         return added
 
@@ -222,7 +229,11 @@ class BusinessToolsRepository(AnalyticsRepository):
                 if lifecycle and (not lifecycle['collecting'] or (row['observed_at'] or 0)*1000 <= (lifecycle['cutoff']*1000 if 0<lifecycle['cutoff']<100000000000 else lifecycle['cutoff'])):
                     continue
             try:
-                record = json.loads(row["data"])
+                from message_crypto import is_record_blob
+                if is_record_blob(row["data"]):
+                    record = self.message_cipher.open_record_blob(row["data"])
+                else:
+                    record = json.loads(row["data"])
                 if not isinstance(record, dict):
                     raise ValueError("record is not an object")
                 # Older bot versions stored the chat ID only in messages.chat_id.
@@ -240,6 +251,9 @@ class BusinessToolsRepository(AnalyticsRepository):
                     raise
                 finally:
                     self.db.execute("RELEASE SAVEPOINT business_stats_backfill")
+            except sqlite3.Error:
+                # Storage failure is retryable, not a corrupt source record.
+                raise
             except Exception:
                 skipped += 1
                 continue
@@ -248,12 +262,14 @@ class BusinessToolsRepository(AnalyticsRepository):
         return added
 
     def chats(self, owner_id, limit=50):
+        self._ensure_seed(owner_id)
         return self.db.execute(
             "SELECT * FROM business_chat_stats WHERE owner_id=? ORDER BY last_at DESC LIMIT ?",
             (owner_id, limit),
         ).fetchall()
 
     def stats_summary(self, owner_id):
+        self._ensure_seed(owner_id)
         return self.db.execute(
             "SELECT COUNT(*) AS chats,COALESCE(SUM(total_messages),0) AS messages,"
             "COALESCE(SUM(owner_messages),0) AS own,COALESCE(SUM(peer_messages),0) AS peer "

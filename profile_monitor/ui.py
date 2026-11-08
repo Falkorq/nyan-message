@@ -333,13 +333,13 @@ class ProfileUI:
 
     def main_keyboard(self, actor_id=None):
         if not self.profile_access(actor_id):
-            return keyboard([button("В меню бота", "pm:nav:main")])
+            return keyboard([button("В меню", "pm:nav:main")])
         return keyboard(
             [button("Мои профили", "pm:nav:profiles"), button("Добавить профиль", "pm:add")],
             [button("Управление наблюдением", "pm:nav:watch")],
             [button("Последние изменения", "pm:nav:events")],
             [button("Настройки наблюдения", "pm:nav:settings")],
-            [button("В меню бота", "pm:nav:main")],
+            [button("В меню", "pm:nav:main")],
         )
 
     async def render_watch(self, chat_id, message_id, notice=None):

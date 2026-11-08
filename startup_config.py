@@ -7,6 +7,8 @@ from dotenv import dotenv_values
 
 
 def preflight(path, environ=None):
+    from runtime_version import require_python
+    require_python()
     env = os.environ if environ is None else environ
     file_env = dotenv_values(Path(path), interpolate=False)
     required = ('BOT_TOKEN', 'MY_CHAT_ID', 'MY_ACCOUNT_IDS', 'BOT_USERNAME')

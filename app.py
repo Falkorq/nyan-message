@@ -1,5 +1,8 @@
 """Личный журнал правок и удалений для Telegram Business аккаунтов."""
 
+from runtime_version import require_python
+require_python()
+
 import asyncio
 from contextvars import ContextVar
 import json
@@ -23,7 +26,7 @@ from telebot.asyncio_helper import ApiTelegramException
 from telebot.util import content_type_media, content_type_service
 
 from access_control import AccessManager
-from message_crypto import MessageCipher, EncryptionError
+from message_crypto import MessageCipher, EncryptionError, is_record_blob
 from business_notifications import chat_identity
 from business_tools import BusinessToolsModule
 from profile_monitor import ProfileMonitorModule
@@ -82,12 +85,19 @@ if os.getenv("SECOND_ACCOUNT_IDS"):
     if overlap:
         raise SystemExit(f"SECOND_ACCOUNT_IDS не должен пересекаться с MY_ACCOUNT_IDS: {sorted(overlap)}")
 
-try:
-    retention_days = int(os.getenv("RETENTION_DAYS", "90"))
-except ValueError as exc:
-    raise SystemExit("RETENTION_DAYS должен быть числом") from exc
-if retention_days < 1:
-    raise SystemExit("RETENTION_DAYS должен быть положительным")
+def retention_env(name, default):
+    try:
+        value = int(os.getenv(name, str(default)))
+    except ValueError as exc:
+        raise SystemExit(name + " должен быть числом") from exc
+    if value < 1:
+        raise SystemExit(name + " должен быть положительным")
+    return value
+
+
+retention_days = retention_env("RETENTION_DAYS", 30)
+archive_retention_days = retention_env("ARCHIVE_RETENTION_DAYS", 20)
+stats_detail_retention_days = retention_env("STATS_DETAIL_RETENTION_DAYS", 600)
 
 
 def parse_account_labels(all_account_ids):
@@ -153,6 +163,7 @@ CREATE TABLE IF NOT EXISTS outbox (
     created_at INTEGER NOT NULL,
     attempts INTEGER NOT NULL DEFAULT 0,
     retry_at INTEGER NOT NULL DEFAULT 0,
+    deferred INTEGER NOT NULL DEFAULT 0,
     media_sent INTEGER NOT NULL DEFAULT 0,
     text_parts_sent INTEGER NOT NULL DEFAULT 0,
     failed INTEGER NOT NULL DEFAULT 0,
@@ -169,9 +180,22 @@ CREATE TABLE IF NOT EXISTS style_emojis (
     alt TEXT NOT NULL,
     PRIMARY KEY (recipient_id, event)
 );
+CREATE TABLE IF NOT EXISTS notification_storm (
+    outbox_id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL, account_id INTEGER NOT NULL,
+    chat_id INTEGER NOT NULL, at INTEGER NOT NULL, buffered INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS storm_chat ON notification_storm(owner_id,account_id,chat_id,at);
+CREATE TABLE IF NOT EXISTS unseen_deletions (
+    owner_id INTEGER NOT NULL, account_id INTEGER NOT NULL, chat_id INTEGER NOT NULL,
+    last_at INTEGER NOT NULL, pending_id INTEGER, PRIMARY KEY(owner_id,account_id,chat_id)
+);
+CREATE TABLE IF NOT EXISTS notification_unseen_stats (
+    owner_id INTEGER PRIMARY KEY, count INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS notification_ui_state (
     owner_id INTEGER PRIMARY KEY,
-    first_delivered_at INTEGER NOT NULL
+    first_delivered_at INTEGER NOT NULL,
+    first_event_at INTEGER
 );
 """)
 outbox_columns = {row[1] for row in db.execute("PRAGMA table_info(outbox)")}
@@ -179,15 +203,22 @@ for column, definition in {
     "media_sent": "INTEGER NOT NULL DEFAULT 0",
     "text_parts_sent": "INTEGER NOT NULL DEFAULT 0",
     "failed": "INTEGER NOT NULL DEFAULT 0",
+    "deferred": "INTEGER NOT NULL DEFAULT 0",
     "last_error": "TEXT",
 }.items():
     if column not in outbox_columns:
         db.execute(f"ALTER TABLE outbox ADD COLUMN {column} {definition}")
 ensure_outbox_indexes(db)
+if 'pending_id' not in {row[1] for row in db.execute('PRAGMA table_info(unseen_deletions)')}:
+    db.execute('ALTER TABLE unseen_deletions ADD COLUMN pending_id INTEGER')
 if db.execute("PRAGMA user_version").fetchone()[0] < 1:
     # Новое оформление заменяет сохранённые ранее значки заголовков один раз.
     db.execute("DELETE FROM style_emojis WHERE event IN ('delete', 'edit')")
     db.execute("PRAGMA user_version=1")
+# Older builds may have left events in a storm buffer.  They are delivered
+# immediately by this build, without waiting for a digest window.
+db.execute('UPDATE outbox SET retry_at=0,deferred=0 WHERE deferred=1')
+db.execute('DELETE FROM notification_storm')
 db.commit()
 access = AccessManager(db, routes, account_labels, set(routes))
 try:
@@ -267,6 +298,8 @@ for method_name in ('edit_message_media','edit_message_caption','edit_message_te
 
 
 def notification_target(payload):
+    if payload.get('digest'):
+        return next((target for item in payload['digest'] if (target := notification_target(item)) is not None), None)
     if payload.get('event') not in ('edit','delete','profile_change','text_notification'):
         return None
     if payload.get('event')=='text_notification' and payload.get('source')!='business_tools':
@@ -326,7 +359,9 @@ def record_from_message(msg):
         part for part in (getattr(chat, "first_name", None), getattr(chat, "last_name", None)) if part
     )
     chat_name = chat_name or getattr(chat, "username", None) or str(chat.id)
+    from notification_content import capture_metadata, entity_fingerprint
     return {
+        "_notification_metadata": capture_metadata(msg, message_cipher),
         "name": (msg.from_user.first_name if msg.from_user else "Пользователь"),
         "sender_id": (msg.from_user.id if msg.from_user else None),
         "username": (getattr(msg.from_user, "username", None) if msg.from_user else None),
@@ -341,7 +376,10 @@ def record_from_message(msg):
         "chat_username": getattr(chat, "username", None),
         "sent_at": getattr(msg, "date", None),
         "edit_at": getattr(msg, "edit_date", None),
-        "metadata": {"duration": getattr(media, "duration", None)},
+        "metadata": {
+            "duration": getattr(media, "duration", None),
+            **({"entities_fingerprint": fingerprint} if (fingerprint := entity_fingerprint(msg)) else {}),
+        },
     }
 
 
@@ -413,7 +451,7 @@ def save_message(key, record):
     db.execute(
         "INSERT INTO messages VALUES (?, ?, ?, ?, ?) "
         "ON CONFLICT(connection_id, chat_id, message_id) DO UPDATE SET data=excluded.data",
-        (*key, json.dumps(message_cipher.protect_record(record), ensure_ascii=False), int(time.time())),
+        (*key, message_cipher.seal_record_blob(record), int(time.time())),
     )
     db.commit()
 
@@ -422,10 +460,15 @@ def load_message(key):
     row = db.execute(
         "SELECT data FROM messages WHERE connection_id=? AND chat_id=? AND message_id=?", key
     ).fetchone()
-    record = json.loads(row["data"]) if row else None
-    if record is not None:
-        message_cipher.validate_record(record)
-    return record
+    if not row:
+        return None
+    data = row["data"]
+    if is_record_blob(data):
+        return message_cipher.open_record_blob(data)
+    # Transitional fallback for databases created before storage v2.
+    record = json.loads(data)
+    message_cipher.validate_record(record)
+    return message_cipher.open_payload({'old': record})['old']
 
 
 def enqueue(recipient_id, payload):
@@ -434,13 +477,16 @@ def enqueue(recipient_id, payload):
     if (db.execute("SELECT COUNT(*) FROM outbox WHERE recipient_id=? AND failed=0", (recipient_id,)).fetchone()[0] >= 2000
             or db.execute("SELECT COUNT(*) FROM outbox WHERE failed=0").fetchone()[0] >= 20000):
         db.execute('CREATE TABLE IF NOT EXISTS notification_drops(recipient_id INTEGER PRIMARY KEY,count INTEGER NOT NULL,last_at INTEGER NOT NULL)')
-        db.execute('INSERT INTO notification_drops VALUES(?,1,?) ON CONFLICT(recipient_id) DO UPDATE SET count=count+1,last_at=excluded.last_at', (recipient_id,int(time.time())))
+        db.execute('INSERT INTO notification_drops(recipient_id,count,last_at) VALUES(?,1,?) ON CONFLICT(recipient_id) DO UPDATE SET count=count+1,last_at=excluded.last_at', (recipient_id,int(time.time())))
         log.warning('Уведомление пропущено: очередь доставки заполнена; событие сохраняется')
         return
-    db.execute(
+    cursor = db.execute(
         "INSERT INTO outbox(recipient_id, data, created_at) VALUES (?, ?, ?)",
         (recipient_id, json.dumps(message_cipher.protect_payload(payload), ensure_ascii=False), int(time.time())),
     )
+    # Every deletion/edit is delivered immediately.  No memory buffers, digest
+    # windows or coalescing: the durable outbox is the only queue.
+    return cursor.lastrowid
 
 
 async def recipient_for(connection_id):
@@ -490,12 +536,11 @@ async def store_connection(connection, telemetry_key=None):
             business_tools.repo.reset_continuity(account_id)
         log.info("Состояние Business-подключения обновлено")
         if not known or known['enabled'] != int(connection.is_enabled):
-            enqueue_html_notification(recipient_id,
-                '<b>Аккаунт подключён</b>\n\n'
-                'Попроси собеседника отправить → изменить → удалить сообщение в выбранном чате.\n'
-                'Затем открой /check — проверим, что всё приходит.\n\n'
-                'Не ты подключил Nyan? Отключи его в настройках Telegram.'
-                if connection.is_enabled else 'Аккаунт отключён. Новые сообщения не сохраняются. Подключить снова: /connect.')
+            from notification_actions import connection_notice
+            text, markup = connection_notice(connection.is_enabled)
+            enqueue(recipient_id, dict(event='text_notification', source='business_tools', owner_id=recipient_id,
+                text=text, parse_mode='HTML', keyboard=markup.to_dict()))
+            db.commit()
 
 
 @bot.business_connection_handler()
@@ -742,12 +787,13 @@ def normalize_update(raw):
                     'account_id': account_for(msg.business_connection_id), 'chat_id': msg.chat.id,
                     'message_id': msg.message_id, 'received_at': int(time.time()*1000),
                     'event_at': (msg.edit_date or msg.date) if kind=='edited_business_message' else msg.date,
-                    'record': message_cipher.protect_record(record_from_message(msg))}
+                    'record': record_from_message(msg)}
     if 'deleted_business_messages' in raw:
         event = raw['deleted_business_messages']
         return dict(kind='delete', connection_id=event['business_connection_id'],
                     account_id=account_for(event['business_connection_id']),
-                    chat_id=event['chat']['id'], message_ids=event['message_ids'], received_at=int(time.time()*1000))
+                    chat_id=event['chat']['id'], chat_name=event['chat'].get('title') or event['chat'].get('first_name') or 'чат',
+                    message_ids=event['message_ids'], received_at=int(time.time()*1000))
     return {'kind': 'control', 'raw': raw}
 
 
@@ -762,10 +808,16 @@ def apply_business(uid, payload, recipient):
     state = db.execute('SELECT since,erased_through FROM account_state WHERE account_id=?',(account,)).fetchone()
     if payload['kind'] == 'delete':
         accepted_deletions = 0
-        for mid in payload['message_ids']:
+        unseen = 0
+        for mid in dict.fromkeys(payload['message_ids']):
             key = (connection, chat, mid)
             old = load_message(key)
-            if not old or (old.get('sent_at') or 0)*1000 < state['erased_through']:
+            if not old:
+                version=db.execute('SELECT deleted FROM message_versions WHERE connection_id=? AND chat_id=? AND message_id=?',key).fetchone()
+                if version and version[0]:continue
+                unseen += 1
+                continue
+            if (old.get('sent_at') or 0)*1000 < state['erased_through']:
                 continue
             if not inbox.accept_version(key, old or {}, uid, deleted=True):
                 continue
@@ -775,8 +827,14 @@ def apply_business(uid, payload, recipient):
             self_deleted = business_tools.consume_self_deleted(*key)
             business_tools.service.record_deletion(recipient, account, key, old, self_deleted)
             if old and not self_deleted and not (only_others_enabled(recipient) and old.get('sender_id') == account):
-                enqueue(recipient, dict(event='delete', old=old, account_id=account))
+                enqueue(recipient, dict(event='delete', old=old, account_id=account, deleted_at=event_at))
             db.execute('DELETE FROM messages WHERE connection_id=? AND chat_id=? AND message_id=?', key)
+        # Deletions of messages whose body was never saved are ignored: they
+        # are mostly old history cleanup before connection and would be spam.
+        # A passive counter is shown in /status, without any push.
+        if unseen and not state['erased_through']:
+            from notification_unseen import record_unseen
+            record_unseen(db, recipient, unseen, event_at)
         tracker = getattr(product, 'growth', None)
         if tracker is not None and accepted_deletions:
             tracker.business(recipient,uid,'delete',accepted_deletions,now=payload['received_at']//1000)
@@ -797,8 +855,8 @@ def apply_business(uid, payload, recipient):
             business_tools.repo.record_message(connection,account,recipient,key[2],new)
         return
     db.execute('UPDATE account_state SET last_event=? WHERE account_id=?', (event_at, account))
-    business_tools.repo.archive.record(recipient,account,key,str(uid),
-        'edit' if payload['kind']=='edited_business_message' else 'message',new)
+    if payload['kind']=='edited_business_message' and old:
+        business_tools.repo.archive.record(recipient,account,key,str(uid),'edit',old)
     if payload['kind'] == 'business_message':
         business_tools.repo.record_message(connection, account, recipient, key[2], new)
     else:
@@ -892,19 +950,6 @@ def emoji_html(emoji_id, alt):
     return f'<tg-emoji emoji-id="{emoji_id}">{escape(alt)}</tg-emoji>'
 
 
-DECORATIONS = {
-    "delete": ("5879896690210639947", "🗑"),
-    "edit": ("5879841310902324730", "✏️"),
-    "sender": ("5879770735999717115", "👤"),
-    "account": ("5954175920506933873", "👤"),
-    "time": ("5778202206922608769", "🔄"),
-    "before": ("5854776233950188167", "🏷"),
-    "after": ("5886763041541853781", "🏷"),
-    "body": ("5879937509579820068", "🗑"),
-    "chat": ("5891169510483823323", "💬"),
-}
-
-
 async def send_text(recipient_id, value):
     # 1800 символов оставляют запас для эмодзи, считающихся двумя UTF-16 единицами.
     for pos in range(0, len(value), 1800):
@@ -915,84 +960,58 @@ async def send_rich_text(
     recipient_id, event, title, account_id, record, body, after=None,
     start_part=0, mark_part=None, reply_markup=None,
 ):
-    chosen = saved_emoji(recipient_id, event)
+    from notification_content import render_notification, legacy_notification
+    try:
+        rich, plain = render_notification(event, record, body, after, record.get('_new_record'))
+    except Exception:
+        rich, plain = legacy_notification(event,record,body,after)
+    chosen=saved_emoji(recipient_id,event)
     if chosen:
-        heading_emoji = emoji_html(chosen["emoji_id"], chosen["alt"])
-        heading_alt = chosen["alt"]
-    else:
-        heading_emoji = emoji_html(*DECORATIONS[event])
-        heading_alt = DECORATIONS[event][1]
-    name = record.get("name") or "Пользователь"
-    username = valid_username(record)
-    if username:
-        sender_html = f'<a href="https://t.me/{username}">{escape(name)}</a> <code>@{username}</code>'
-        sender_plain = f"{name} (@{username})"
-    elif isinstance(record.get("sender_id"), int) and record["sender_id"] > 0:
-        sender_id = record["sender_id"]
-        sender_html = f'<a href="tg://user?id={sender_id}">{escape(name)}</a> <code>ID {sender_id}</code>'
-        sender_plain = f"{name} (ID {sender_id})"
-    else:
-        sender_html = escape(name)
-        sender_plain = name
-    chat_html, chat_plain = chat_identity(record)
-    account = account_labels.get(account_id, str(account_id))
-    when = sent_time(record)
-    if event == "edit":
-        before_first = body[:700]
-        after_text = after or ""
-        after_first = after_text[:700]
-        body_rich = (
-            f"{emoji_html(*DECORATIONS['before'])} <b>Было:</b>\n{escape(before_first)}\n\n"
-            f"{emoji_html(*DECORATIONS['after'])} <b>Стало:</b>\n{escape(after_first)}"
-        )
-        body_plain = f"🏷 Было:\n{before_first}\n\n🏷 Стало:\n{after_first}"
-    else:
-        first = body[:1500]
-        body_rich = f"{emoji_html(*DECORATIONS['body'])} {escape(first)}"
-        body_plain = f"🗑 {first}"
-    rich = (
-        f"{heading_emoji} <b>{escape(title)}</b>\n"
-        f"{emoji_html(*DECORATIONS['sender'])} <b>Автор:</b> {sender_html}\n"
-        f"{emoji_html(*DECORATIONS['chat'])} <b>Чат:</b> {chat_html}\n"
-        f"{emoji_html(*DECORATIONS['account'])} <b>Аккаунт:</b> {escape(account)}\n"
-        f"{emoji_html(*DECORATIONS['time'])} <b>Отправлено:</b> {escape(when)}\n\n"
-        f"{body_rich}"
-    )
+        symbol='🗑' if event=='delete' else '✏️'
+        rich=rich.replace(escape(symbol),emoji_html(chosen['emoji_id'],chosen['alt']),1)
+        plain=plain.replace(symbol,chosen['alt'],1)
+    after_text = after or ""
+    if record.get('_first_delete'):
+        from product_copy import FIRST_DELETE_NOTE
+        note = FIRST_DELETE_NOTE
+        rich += '\n\n' + note
+        plain += '\n\n' + note
     if start_part == 0:
+        import time as render_time
+        renderer = globals().get('public_ui')
+        degraded = renderer and recipient_id in renderer.plain_icon_chats and render_time.monotonic() < renderer.icon_retry_at.get(recipient_id, 0)
         try:
-            await limited_send(bot.send_message, recipient_id, rich, parse_mode="HTML", reply_markup=reply_markup)
+            await limited_send(bot.send_message, recipient_id, plain if degraded else rich, parse_mode=None if degraded else "HTML", reply_markup=reply_markup)
         except ApiTelegramException as exc:
-            # Если Telegram отверг кастомные эмодзи, доставим обычный текст.
             if exc.error_code != 400:
                 raise
-            plain = (
-                f"{heading_alt} {title}\n👤 Автор: {sender_plain}\n💬 Чат: {chat_plain}\n"
-                f"👤 Аккаунт: {account}\n"
-                f"🔄 Отправлено: {when}\n\n{body_plain}"
-            )
+            if renderer:
+                renderer.plain_icon_chats.add(recipient_id)
+                renderer.icon_retry_at[recipient_id] = render_time.monotonic() + 3600
             await limited_send(bot.send_message, recipient_id, plain, reply_markup=reply_markup)
         if mark_part:
             mark_part(1)
+    from notification_content import body_fragment
     continuations = []
+    def append_tail(source, value, offset, size, label=''):
+        for pos in range(offset, len(value), size):
+            continuations.append((label + value[pos:pos+size], escape(label) + body_fragment(source,value,pos,pos+size)))
     if event == "edit":
-        if len(body) > 700:
-            continuations.extend(
-                "Продолжение «Было»:\n" + body[pos:pos + 1600]
-                for pos in range(700, len(body), 1600)
-            )
-        if len(after_text) > 700:
-            continuations.extend(
-                "Продолжение «Стало»:\n" + after_text[pos:pos + 1600]
-                for pos in range(700, len(after_text), 1600)
-            )
-    elif len(body) > 1500:
-        continuations.extend(body[pos:pos + 1800] for pos in range(1500, len(body), 1800))
-    for index, continuation in enumerate(continuations, start=1):
+        append_tail(record, body, 700, 1600, 'Продолжение «Было»:\n')
+        append_tail(record.get('_new_record') or {}, after_text, 700, 1600, 'Продолжение «Стало»:\n')
+    else:
+        append_tail(record, body, 1500, 1800)
+    for index, (plain_part, rich_part) in enumerate(continuations, start=1):
         if index < start_part:
             continue
-        await limited_send(bot.send_message, recipient_id, continuation)
+        try:
+            await limited_send(bot.send_message, recipient_id, rich_part, parse_mode='HTML')
+        except ApiTelegramException as exc:
+            if exc.error_code != 400:raise
+            await limited_send(bot.send_message, recipient_id, plain_part)
         if mark_part:
             mark_part(index + 1)
+
 
 
 async def send_media(recipient_id, record):
@@ -1011,43 +1030,91 @@ async def send_media(recipient_id, record):
     }
     method = methods.get(record["type"])
     if method:
-        await limited_send(method, recipient_id, file_id)
+        from notification_actions import media_caption
+        caption = media_caption(record)
+        if record['type'] in ('video_note', 'sticker'):
+            await limited_send(bot.send_message, recipient_id, caption)
+            await limited_send(method, recipient_id, file_id)
+        else:
+            await limited_send(method, recipient_id, file_id, caption=caption)
 
 
 async def send_notification(
     recipient_id, payload, media_sent=False, mark_media_sent=None,
     text_parts_sent=0, mark_text_part=None,
 ):
+    def active():
+        context=globals().get('current_delivery')
+        current=context.get() if context is not None else None
+        return not current or (db.execute('SELECT 1 FROM outbox WHERE id=?',(current[0],)).fetchone() is not None and notification_target(current[1])==recipient_id)
+    if payload.get('digest'):
+        from notification_digest import deliver_digest, restore_digest
+        def persist_plan(sealed):
+            current = current_delivery.get()
+            if current:
+                row = db.execute('SELECT data FROM outbox WHERE id=?',(current[0],)).fetchone()
+                if row:
+                    saved = json.loads(row[0]);saved['digest_plan'] = sealed
+                    db.execute('UPDATE outbox SET data=? WHERE id=?',(json.dumps(saved,ensure_ascii=False),current[0]))
+                    db.commit()
+        def restore(plan,completed):
+            current=current_delivery.get()
+            if current:restore_digest(db,current[0],payload,plan,completed)
+        return await deliver_digest(recipient_id, payload, message_cipher, bot, limited_send,
+                                    text_parts_sent, mark_text_part, send_media, db,
+                                    allowed=lambda item: notification_target(item) == recipient_id, send_one=send_notification,
+                                    persist_plan=persist_plan,restore=restore if current_delivery.get() else None,active=active)
+    from notification_content import open_metadata
     payload = message_cipher.open_payload(payload)
+    for field in ('old', 'new'):
+        if payload.get(field):
+            payload[field] = open_metadata(payload[field], message_cipher)
+    if payload.get('unseen_count'):
+        # Legacy rows from builds with "didn't have time to see" notices are
+        # drained silently; the passive counter was already updated on intake.
+        return
     if payload["event"] in ("profile_change", "text_notification"):
         if text_parts_sent == 0:
-            await limited_send(bot.send_message, recipient_id, payload["text"], parse_mode=payload.get("parse_mode"))
+            from telebot import types as notification_types
+            markup = notification_types.InlineKeyboardMarkup.de_json(payload['keyboard']) if payload.get('keyboard') else None
+            await limited_send(bot.send_message, recipient_id, payload["text"], parse_mode=payload.get("parse_mode"), **({'reply_markup':markup} if markup else {}))
             if mark_text_part:
                 mark_text_part(1)
         return
-    old = payload["old"]
+    old = dict(payload["old"])
+    old['deleted_at'] = payload.get('deleted_at')
+    if payload.get('new'):
+        old['edit_at'] = payload['new'].get('edit_at')
+        old['_new_record'] = payload['new']
     account_id = payload["account_id"]
     from notification_actions import notification_keyboard, record_delivery
     markup = notification_keyboard(db, recipient_id) if text_parts_sent == 0 else None
     if payload["event"] == "delete":
+        from notification_actions import first_delete, record_delete_delivery
+        old['_first_delete'] = first_delete(db, recipient_id)
+        await send_rich_text(
+            recipient_id, "delete", "Удалено сообщение", account_id, old, describe(old),
+            start_part=text_parts_sent, mark_part=mark_text_part,
+            reply_markup=markup,
+        )
+        if not active():return
+        record_delete_delivery(db, recipient_id, payload.get('deleted_at'))
         if not media_sent:
             try:
                 await send_media(recipient_id, old)
             except ApiTelegramException as exc:
                 if exc.error_code != 400:
                     raise
-                log.warning("Удалённое медиа недоступно (400)")
+                await limited_send(bot.send_message, recipient_id, "Файл уже недоступен в Telegram")
             if mark_media_sent:
                 mark_media_sent()
-        await send_rich_text(
-            recipient_id, "delete", "Удалено сообщение", account_id, old, describe(old),
-            start_part=text_parts_sent, mark_part=mark_text_part,
-            reply_markup=markup,
-        )
-        if markup is not None:
-            record_delivery(db, recipient_id)
         return
     new = payload["new"]
+    await send_rich_text(recipient_id, "edit", "Изменено сообщение", account_id, old,
+                         describe(old), describe(new), start_part=text_parts_sent,
+                         mark_part=mark_text_part, reply_markup=markup)
+    if not active():return
+    record_delivery(db, recipient_id, new.get('edit_at'))
     if not media_sent:
         if old.get("file_unique_id") and old.get("file_unique_id") != new.get("file_unique_id"):
             try:
@@ -1055,14 +1122,9 @@ async def send_notification(
             except ApiTelegramException as exc:
                 if exc.error_code != 400:
                     raise
-                log.warning("Не удалось переслать исходное медиа после правки: %s", exc)
+                await limited_send(bot.send_message, recipient_id, "Файл уже недоступен в Telegram")
         if mark_media_sent:
             mark_media_sent()
-    await send_rich_text(recipient_id, "edit", "Изменено сообщение", account_id, old,
-                         describe(old), describe(new), start_part=text_parts_sent,
-                         mark_part=mark_text_part, reply_markup=markup)
-    if markup is not None:
-        record_delivery(db, recipient_id)
 
 
 async def limited_send(method, recipient, *args, **kwargs):
@@ -1080,9 +1142,13 @@ class DeliveryCancelled(Exception):
 
 
 async def deliver_row(row):
+    from notification_digest import DigestRestored
+    token=current_delivery.set(None)
     try:
         payload = json.loads(row['data'])
         current_delivery.set((row['id'],payload))
+        if row['deferred']:
+            db.execute('UPDATE outbox SET deferred=0 WHERE id=?',(row['id'],));db.commit()
         if notification_target(payload) != row['recipient_id']:
             db.execute('DELETE FROM outbox WHERE id=?', (row['id'],)); db.commit()
             return
@@ -1093,6 +1159,8 @@ async def deliver_row(row):
         await send_notification(row['recipient_id'], payload, media_sent=bool(row['media_sent']),
                                 mark_media_sent=mark_media_sent, text_parts_sent=row['text_parts_sent'],
                                 mark_text_part=mark_text_part)
+    except DigestRestored:
+        return  # Original rows are back in the outbox, with their own checkpoints.
     except DeliveryCancelled:
         db.execute('DELETE FROM outbox WHERE id=?',(row['id'],)); db.commit()
     except Exception as exc:
@@ -1112,21 +1180,28 @@ async def deliver_row(row):
         if tracker is not None and payload.get('event') in ('edit', 'delete'):
             tracker.delivered(row['recipient_id'], 'delivered:' + str(row['id']))
         db.execute('DELETE FROM outbox WHERE id=?',(row['id'],)); db.commit()
+    finally:
+        current_delivery.reset(token)
 
 
 async def outbox_worker():
     active = {}
+    health_at = 0
     try:
         while True:
             for recipient, task in list(active.items()):
                 if task.done():
                     task.result(); del active[recipient]
             now = time.time()
+            if now >= health_at:
+                from notification_health import report_drops
+                await report_drops(db, bot, routes)
+                health_at = now + 60
             rows = db.execute("""SELECT o.* FROM outbox o
                 WHERE o.failed=0 AND o.retry_at<=? AND NOT EXISTS(
                     SELECT 1 FROM delivery_cooldowns c WHERE c.recipient_id IN (o.recipient_id,0) AND c.until_at>?)
-                AND o.id=(SELECT MIN(x.id) FROM outbox x WHERE x.recipient_id=o.recipient_id AND x.failed=0)
-                ORDER BY o.id LIMIT 32""",(now,now)).fetchall()
+                AND o.id=(SELECT MIN(x.id) FROM outbox x WHERE x.recipient_id=o.recipient_id AND x.failed=0 AND (x.deferred=0 OR x.retry_at<=?))
+                ORDER BY o.id LIMIT 32""",(now,now,now)).fetchall()
             for row in rows:
                 if row['recipient_id'] not in active and len(active)<8:
                     active[row['recipient_id']] = asyncio.create_task(deliver_row(row))
@@ -1151,25 +1226,32 @@ async def maintain_storage():
     while True:
         try:
             now = int(time.time())
+            from storage_maintenance import delete_batches
+            side_cutoff=(datetime.now(timezone(timedelta(hours=3)))-timedelta(days=stats_detail_retention_days)).strftime('%Y-%m-%d')
+            policies = [
+                ('messages','created_at<?',(now-retention_days*86400,)),
+                ('archive_versions','observed_at<?',(now-archive_retention_days*86400,)),
+                ('archive_messages','created_at<? AND NOT EXISTS(SELECT 1 FROM archive_versions v WHERE v.entry_id=archive_messages.id)',(now-archive_retention_days*86400,)),
+                ('outbox','created_at<?',(now-7*86400,)),
+                ('notification_storm','at<? AND buffered=0',(now-180,)),
+                ('unseen_deletions','last_at<? AND (pending_id IS NULL OR NOT EXISTS(SELECT 1 FROM outbox WHERE id=pending_id))',(now-86400,)),
+                ('business_stats_events','detected_at<?',(now-stats_detail_retention_days*86400,)),
+                ('business_stats_seen','observed_at<?',(now-stats_detail_retention_days*86400,)),
+                ('business_stats_side_words','day<?',(side_cutoff,)),
+                ('profile_changes','created_at<?',(now-90*86400,)),
+                ('business_stats_ui','updated_at<?',(now-7*86400,)),
+                ('business_self_deletions','created_at<?',(now-86400,)),
+                ('business_avatar_cache','expires_at<? OR (image IS NULL AND expires_at<?)',(now-7*86400,now)),
+                ('data_confirmations','expires_at<?',(now,)),
+                ('referral_ui_requests','expires_at<?',(now-86400,)),
+                ('referral_day_grants','granted_at<?',(now-90*86400,)),
+            ]
+            for table,where,args in policies:
+                if db.execute('SELECT 1 FROM sqlite_master WHERE name=?',(table,)).fetchone():
+                    await delete_batches(db,table,where,args)
+            from profile_monitor.retention import retire_photos
             with db:
-                db.execute('DELETE FROM messages WHERE created_at<?',(now-retention_days*86400,))
-                business_tools.repo.archive.prune(now-retention_days*86400)
-                db.execute('DELETE FROM outbox WHERE created_at<?',(now-7*86400,))
-                db.execute('DELETE FROM business_stats_events WHERE detected_at<?',(now-90*86400,))
-                # Compact seen rows only when a durable version guard prevents recounting.
-                db.execute('DELETE FROM business_stats_seen WHERE observed_at<? AND EXISTS('
-                           'SELECT 1 FROM message_versions v WHERE v.connection_id=business_stats_seen.connection_id '
-                           'AND v.chat_id=business_stats_seen.chat_id AND v.message_id=business_stats_seen.message_id)',(now-90*86400,))
-                db.execute('DELETE FROM profile_changes WHERE created_at<?',(now-90*86400,))
-                from profile_monitor.retention import retire_photos
                 retire_photos(db,now-90*86400)
-                db.execute('DELETE FROM business_stats_ui WHERE updated_at<?',(now-7*86400,))
-                db.execute('DELETE FROM business_self_deletions WHERE created_at<?',(now-86400,))
-                if db.execute("SELECT 1 FROM sqlite_master WHERE name='business_avatar_cache'").fetchone():
-                    db.execute('DELETE FROM business_avatar_cache WHERE (image IS NULL AND expires_at<?) OR (image IS NOT NULL AND expires_at<?)',(now,now-7*86400))
-                db.execute('DELETE FROM data_confirmations WHERE expires_at<?',(now,))
-                db.execute('DELETE FROM referral_ui_requests WHERE expires_at<?',(now-86400,))
-                db.execute('DELETE FROM referral_day_grants WHERE granted_at<?',(now-90*86400,))
             from profile_monitor.retention import cleanup_files
             cleanup_files(db,os.getenv('PROFILE_DATA_DIR','profile_data'))
             inbox.prune()
@@ -1186,6 +1268,8 @@ async def maintain_storage():
 
 
 async def main():
+    from notification_capabilities import probe
+    await probe(bot, db, my_chat_id)
     from offsite_backup import backup_loop
     offsite = asyncio.create_task(backup_loop(bot, db_path, message_cipher, os.getenv('BACKUP_CHAT_ID')))
     worker = asyncio.create_task(supervise_outbox())
@@ -1210,15 +1294,12 @@ async def main():
         # hit Telegram's long setMyName flood limit and must not stop polling.
         try:
             await bot.set_my_commands([
-                types.BotCommand("menu", "Главное меню"),
+                types.BotCommand("check", "Проверить сообщения"),
+                types.BotCommand("status", "Состояние подключения"),
                 types.BotCommand("chatstats", "Открыть статистику"),
                 types.BotCommand("wrapped", "Карточки с итогами переписок"),
-                types.BotCommand("connect", "Подключение и состояние"),
-                types.BotCommand("notifications", "Уведомления"),
-                types.BotCommand("data", "Управление данными"),
-                types.BotCommand("help", "Помощь"),
-                types.BotCommand("subscription", "Подписка Free / Pro"),
-                types.BotCommand("paysupport", "Поддержка платежей"),
+                types.BotCommand("subscription", "Подписка и Пробник Pro"),
+                types.BotCommand("paysupport", "Помощь с оплатой"),
             ])
         except Exception as exc:
             log.warning('Меню команд не обновлено (%s); продолжаю запуск', type(exc).__name__)

@@ -23,55 +23,78 @@ function informationNote(text,title,explanation){
 }
 function segments(items,value,onChange,label){
   const group=node('div',undefined,'hub-segments');group.setAttribute('role','group');group.setAttribute('aria-label',label);
-  for(const [key,text] of items){const b=button(text,()=>onChange(key));b.setAttribute('aria-pressed',String(value===key));group.append(b);}
-  return group;
+  group.style.setProperty('--segment-count',items.length);
+  const indicator=node('span',undefined,'segment-indicator');indicator.setAttribute('aria-hidden','true');group.append(indicator);
+  const buttons=new Map();
+  function select(key){
+    const index=Math.max(0,items.findIndex(([itemKey])=>itemKey===key));
+    group.style.setProperty('--segment-index',index);
+    for(const [itemKey,b] of buttons)b.setAttribute('aria-pressed',String(itemKey===key));
+  }
+  for(const [key,text] of items){
+    const b=button(text,()=>{select(key);onChange(key);});
+    b.style.gridColumn=String(buttons.size+1);
+    buttons.set(key,b);group.append(b);
+  }
+  select(value);return group;
 }
 function analyticsHub(){
   heading('Аналитика','');
-  $('content').append(segments([['summary','Общая сводка'],['mine','Мой вклад'],['rankings','Рейтинги']],state.analyticsView,key=>{
-    state.analyticsView=key;render();
-  },'Раздел аналитики'));
-  if(state.analyticsView==='mine')personalAnalytics();
-  else if(state.analyticsView==='rankings')rankingAnalytics();
-  else generalAnalytics();
+  const group=segments([['summary','Общая сводка'],['mine','Твои цифры'],['rankings','Рейтинги']],state.analyticsView,key=>{
+    state.analyticsView=key;paint();
+  },'Раздел аналитики');
+  const body=node('div',undefined,'analytics-content');
+  body.setAttribute('role','region');body.setAttribute('aria-label','Общая сводка');
+  function paint(){
+    // render() wraps this hub in .view-body. Keep every section in this
+    // owned container rather than appending beyond that wrapper on each click.
+    body.replaceChildren();
+    body.setAttribute('aria-label',group.querySelector('[aria-pressed=true]').textContent);
+    if(state.analyticsView==='mine')personalAnalytics(body);
+    else if(state.analyticsView==='rankings')rankingAnalytics(body);
+    else generalAnalytics(body);
+  }
+  $('content').append(group,body);paint();
 }
-function generalAnalytics(){
+function generalAnalytics(target){
   const d=state.overview,s=d.summary,m=d.media_summary || {};
-  const hero=panel('Ваше общение');hero.classList.add('analytics-hero');
+  const hero=panel('Твоё общение');hero.classList.add('analytics-hero');
   hero.append(node('strong',fmt(s.messages),'hero-number'),node('p',plural(s.messages,'сообщение','сообщения','сообщений')+' за выбранный период','note'));
   const track=node('div',undefined,'split-track');const fill=node('span');fill.style.width=`${s.messages?100*s.own/s.messages:0}%`;track.append(fill);
   track.setAttribute('role','img');track.setAttribute('aria-label',`От тебя ${pct(s.own,s.messages)}, от собеседников ${pct(s.peer,s.messages)}`);
   const balance=node('div',undefined,'hero-balance');balance.append(node('p',`Ты ${pct(s.own,s.messages)} · Собеседники ${pct(s.peer,s.messages)}`,'balance-caption'));
   const create=button('Создать карточку',()=>{state.cardChat=null;document.dispatchEvent(new CustomEvent('nyan-open-cards'));},'hero-card-action');create.append(icon('caret-right'));balance.append(create);hero.append(track,balance);
-  $('content').append(hero,activityChart(d.days,'Общение по дням'),kpis([[s.chats,'Активных чатов',''],[m.voice || 0,'Голосовых',duration(m.voice_seconds || 0)],
+  hero.append(overviewInsight(d,false));
+  target.append(hero,activityChart(d.days,'Общение по дням'),kpis([[s.chats,'Активных чатов',''],[m.voice || 0,'Голосовых',duration(m.voice_seconds || 0)],
     [(m.video_note || 0)+(m.video || 0),'Кружочков и видео',`${fmt(m.video_note)} кружочков · ${fmt(m.video)} видео`],
     [(m.edits || 0)+(m.deleted || 0),'Правок и удалений',`${fmt(m.edits)} ${plural(m.edits,'правка','правки','правок')} · ${fmt(m.deleted)} ${plural(m.deleted,'удаление','удаления','удалений')}`]]),
     coverage(d.coverage),hoursPanel(d.hours));
   const week=Array(7).fill(0);for(const day of d.days){const i=(new Date(`${day.day}T12:00:00+03:00`).getUTCDay()+6)%7;week[i]+=(day.own || 0)+(day.peer || 0);}
-  const rhythm=panel('Ритм недели','Сообщения по дням недели · сохранённая история');rhythm.append(bars(week,['Пн','Вт','Ср','Чт','Пт','Сб','Вс']));$('content').append(rhythm);
+  const rhythm=panel('По дням недели','Сообщения по дням недели · сохранённая история');rhythm.append(bars(week,['Пн','Вт','Ср','Чт','Пт','Сб','Вс']));target.append(rhythm);
 }
-function personalAnalytics(){
+function personalAnalytics(target){
   const d=state.overview,m=d.mine;
-  $('content').append(kpis([[d.summary.own,'Твоих сообщений',''],[m.starts,'Начатых разговоров','После паузы больше 4 часов'],
+  target.append(overviewInsight(d,true));
+  target.append(kpis([[d.summary.own,'Твоих сообщений',''],[m.starts,'Начатых разговоров','После паузы больше 4 часов'],
     [fmt(m.length_mean),'Средняя длина','Символов · подробная история'],[duration(m.voice_seconds),'Голосом',`${fmt(m.voice)} ${plural(m.voice,'голосовое','голосовых','голосовых')}`]]));
   const events=panel('Твои сообщения');events.append(rows([['Отредактировано',fmt(m.edits)],['Удалено',fmt(m.deleted)],['Голосовых без длительности',fmt(m.voice_missing)]]));
-  $('content').append(events,coverage(d.coverage));
+  target.append(events,coverage(d.coverage));
 }
-function rankingAnalytics(){
+function rankingAnalytics(target){
   const items=[['total_messages','Все сообщения'],['peer_messages','От собеседника'],['voice','Голосовые'],['voice_seconds','Длительность'],['deleted','Удаления'],['own_deleted','Твои удаления']];
   const metric=compactChoice('Показатель рейтинга',items,state.rank,value=>{state.rank=value;state.overviewAt=0;load();},'ranking-metric');
   delete metric.querySelector('select').dataset.leadingIcon;
   metric.prepend(node('span','Показатель:','metric-label'));
-  $('content').append(metric,node('p',rankComparisonNote(),'note rank-comparison'));
-  if(state.period==='30' && !state.overview.rank_comparison?.available)$('content').append(button('Показать 7 дней',()=>{$('period-picker').value='7';$('period-picker').dispatchEvent(new Event('change'));},'comparison-action'));
+  target.append(metric,node('p',rankComparisonNote(),'note rank-comparison'));
+  if(state.period==='30' && !state.overview.rank_comparison?.available)target.append(button('Показать 7 дней',()=>{$('period-picker').value='7';$('period-picker').dispatchEvent(new Event('change'));},'comparison-action'));
   const chats=[...state.overview.chats].sort((a,b)=>(b[state.rank] || 0)-(a[state.rank] || 0));
   const visible=state.rankVisible || 10;
-  const list=chatRows(chats,visible,state.rank,true);list.id='ranking-list';list.classList.add('ranking-list');$('content').append(list);
+  const list=chatRows(chats,visible,state.rank,true);list.id='ranking-list';list.classList.add('ranking-list');target.append(list);
   for(const row of list.querySelectorAll('.ranked-row')){const position=row.querySelector('.rank-position')?.textContent;if(['#1','#2','#3'].includes(position))row.classList.add('podium-'+position.slice(1));}
   if(chats.length>visible || state.overview.pagination?.has_more){const more=button('Ещё собеседники',async()=>{
     more.disabled=true;more.setAttribute('aria-busy','true');more.firstChild.textContent='Загружаем…';const sequence=state.sequence;try{if(chats.length<=visible){const q=params();q.set('offset',state.overview.chats.length);const next=await api('/api/overview',q,state.controller.signal);if(sequence!==state.sequence)return;state.overview.chats.push(...next.chats);state.overview.pagination=next.pagination;}state.rankVisible=visible+10;render();document.querySelectorAll('.ranking-list .ranked-row')[visible]?.focus({preventScroll:true});}
     catch(error){more.disabled=false;more.removeAttribute('aria-busy');more.firstChild.textContent='Ещё собеседники';if(sequence===state.sequence && error.name!=='AbortError')status(error.message,true);}
-  },'list-more');more.append(icon('caret-down'));more.setAttribute('aria-controls',list.id);$('content').append(more);}
+  },'list-more');more.append(icon('caret-down'));more.setAttribute('aria-controls',list.id);target.append(more);}
 }
 function detailMedia(d){
   $('content').append(sideSelector());
@@ -127,4 +150,20 @@ function showWords(highlight){
   function populate(){if($('data-sheet').open){$('data-sheet').close();showWords(highlight);}}
   if($('data-sheet').open)$('data-sheet').close();openData('Все слова',area);
   if(highlight)area.querySelector('.word-highlight')?.scrollIntoView({block:'nearest'});
+}
+
+function overviewInsight(data,mine){
+  const copy=node('p',undefined,'stat-insight'),c=mine?data.mine_comparison:data.comparison;
+  const lines=[];
+  if(c?.available && Number.isFinite(c.percent)){
+    const period=state.period==='7'?'на прошлой неделе':'в прошлом периоде';
+    lines.push(c.percent===0?(mine?'Ты пишешь столько же, сколько '+period+'.':'В чатах столько же сообщений, сколько '+period+'.'):(mine?'Ты пишешь':'В чатах сообщений')+` на ${Math.abs(c.percent).toLocaleString('ru-RU')}% ${c.percent>0?'больше':'меньше'}, чем ${period}.`);
+  }
+  if(mine){if(data.summary.messages)lines.push(`Твои сообщения — ${pct(data.summary.own,data.summary.messages)} всего общения.`);}
+  else{
+    const total=(data.hours || []).reduce((a,b)=>a+b,0),night=(data.hours || []).slice(0,6).reduce((a,b)=>a+b,0);
+    if(total && night/total>=.25)lines.push(`Ночью чаты не спят: ${pct(night,total)} сообщений между 00:00 и 06:00.`);
+    else if(total){const peak=Math.max(...data.hours);lines.push(`Самый активный час — ${String(data.hours.indexOf(peak)).padStart(2,'0')}:00.`);}
+  }
+  copy.textContent=lines.slice(0,2).join(' ');copy.hidden=!copy.textContent;return copy;
 }

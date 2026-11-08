@@ -1,4 +1,5 @@
 import os
+import time
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -60,6 +61,13 @@ class PublicExperienceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('&lt;b&gt;Untrusted account&lt;/b&gt;',text)
         self.assertEqual(self.h.bot.send_photo.await_args.kwargs['parse_mode'],'HTML')
 
+    async def test_status_shows_passive_unseen_deletion_count(self):
+        self.h.db.execute('INSERT INTO notification_unseen_stats VALUES(1,3,?)',(int(time.time()),))
+        self.h.db.commit()
+        await self.ui.page(100,'status')
+        text,_ = self.last_page()
+        self.assertIn('Удалено без сохранённого текста: 3.',text)
+
     async def test_new_buttons_set_explicit_preferences_and_old_buttons_still_work(self):
         handlers={}
         self.h.bot.message_handler=lambda **kw:lambda fn:fn
@@ -93,6 +101,29 @@ class PublicExperienceTests(unittest.IsolatedAsyncioTestCase):
         text,rows=self.last_page()
         self.assertIn('/data',text)
         self.assertEqual([b['url'] for row in rows for b in row if 'url' in b], ['https://t.me/nyaaa_moe'])
+
+    async def test_rules_exist_only_when_saved_and_are_reached_from_data(self):
+        await self.ui.page(100,'data')
+        self.assertNotIn('ny:rules',str(self.last_page()[1]))
+        await self.ui.page(100,'rules')
+        self.assertIn('Мои данные',self.last_page()[0])
+        self.h.repo._legacy_mute(1,dict(account_id=100,chat_id=200,display_name='Чат',username=None),0)
+        await self.ui.page(100,'data')
+        self.assertIn('ny:rules',str(self.last_page()[1]))
+        await self.ui.page(100,'rules')
+        self.assertIn('Старые правила',self.last_page()[0])
+
+    async def test_retired_settings_screen_redirects_and_copy_uses_product_voice(self):
+        await self.ui.page(100,'settings')
+        self.assertNotIn('<b>Настройки</b>',self.last_page()[0])
+        for page in ('check','status','notifications','data','help'):
+            await self.ui.page(100,page)
+            text,rows=self.last_page()
+            for old in ('откройте','переполнения очереди','удалёнки','слежу'):
+                self.assertNotIn(old,text.lower())
+            for row in rows:
+                for item in row:
+                    if item.get('callback_data')=='ny:menu':self.assertEqual(item['text'],'В меню')
 
 
 class PublicSiteTests(unittest.IsolatedAsyncioTestCase):

@@ -1,0 +1,921 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Поиск и чаты</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f7f9;
+    --panel: #ffffff;
+    --text: #111827;
+    --muted: #6b7280;
+    --border: #e5e7eb;
+    --accent: #4f46e5;
+    --accent-soft: #eef2ff;
+    --mark: #fde68a;
+    --mark-text: #111827;
+    --shadow: 0 1px 2px rgba(17, 24, 39, .04), 0 8px 24px rgba(17, 24, 39, .05);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1115;
+      --panel: #171a21;
+      --text: #e5e7eb;
+      --muted: #9ca3af;
+      --border: #262b36;
+      --accent: #818cf8;
+      --accent-soft: #1e1b4b;
+      --mark: #a16207;
+      --mark-text: #fef3c7;
+      --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 8px 24px rgba(0, 0, 0, .25);
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  main { max-width: 960px; margin: 0 auto; padding: 40px 20px 64px; }
+  header { margin-bottom: 18px; }
+  .eyebrow {
+    color: var(--accent); font-size: 12px; font-weight: 700;
+    letter-spacing: .12em; text-transform: uppercase; margin-bottom: 8px;
+  }
+  h1 { margin: 0 0 6px; font-size: clamp(26px, 4vw, 36px); line-height: 1.15; letter-spacing: -.02em; }
+  .sub { margin: 0; color: var(--muted); font-size: 15px; }
+  .tabs { display: flex; gap: 6px; margin-top: 18px; border-bottom: 1px solid var(--border); }
+  .tab {
+    appearance: none; border: 0; background: transparent; color: var(--muted);
+    font: inherit; font-weight: 650; padding: 10px 14px; cursor: pointer;
+    border-bottom: 2px solid transparent; margin-bottom: -1px;
+  }
+  .tab:hover { color: var(--text); }
+  .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+  .search-panel { position: sticky; top: 0; z-index: 5; padding: 14px 0 12px; background: linear-gradient(var(--bg) 78%, transparent); }
+  form { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px; }
+  input[type="search"], select, button {
+    height: 48px; border-radius: 12px; border: 1px solid var(--border);
+    background: var(--panel); color: var(--text); font: inherit; outline: none;
+  }
+  input[type="search"] { padding: 0 16px; box-shadow: var(--shadow); }
+  input[type="search"]::placeholder { color: var(--muted); }
+  input[type="search"], select { transition: border-color .15s, box-shadow .15s; }
+  input[type="search"]:focus, select:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 16%, transparent);
+  }
+  select { padding: 0 36px 0 12px; cursor: pointer; }
+  button {
+    padding: 0 20px; cursor: pointer; border-color: transparent;
+    background: var(--accent); color: #fff; font-weight: 650;
+    transition: filter .15s, transform .05s;
+  }
+  button:hover { filter: brightness(1.07); }
+  button:active { transform: translateY(1px); }
+  button:disabled { opacity: .45; cursor: default; }
+  .hint { margin-top: 8px; color: var(--muted); font-size: 13px; }
+  code, kbd {
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: .92em; padding: 1px 5px; border-radius: 5px;
+    background: var(--accent-soft); color: var(--accent);
+  }
+  kbd { border: 1px solid var(--border); background: var(--panel); color: var(--text); }
+  .status { min-height: 22px; margin: 12px 2px 10px; color: var(--muted); font-size: 14px; }
+  #results { display: grid; gap: 12px; }
+  .card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+    padding: 16px 18px; box-shadow: var(--shadow); transition: border-color .15s;
+  }
+  .card:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+  .card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .chat-link {
+    background: transparent; color: var(--text); border: 0; padding: 0; height: auto;
+    font: inherit; font-weight: 700; text-align: left; cursor: pointer;
+    min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .chat-link:hover { color: var(--accent); filter: none; }
+  .date { color: var(--muted); font-size: 13px; white-space: nowrap; }
+  .badge {
+    display: inline-block; margin-left: 8px; padding: 1px 7px; border-radius: 999px;
+    font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+    background: var(--accent-soft); color: var(--accent); vertical-align: 1px;
+  }
+  .snippet { margin: 8px 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; }
+  mark { background: var(--mark); color: var(--mark-text); padding: 0 2px; border-radius: 3px; }
+  .ids {
+    color: var(--muted); font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 11.5px; overflow-wrap: anywhere;
+  }
+  .pager { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 22px; }
+  .pager button { background: var(--panel); color: var(--text); border-color: var(--border); height: 40px; padding: 0 16px; }
+  .pager button:not(:disabled):hover { border-color: var(--accent); color: var(--accent); filter: none; }
+  #page-info { color: var(--muted); font-size: 14px; min-width: 160px; text-align: center; }
+  .empty { padding: 44px 20px; text-align: center; color: var(--muted); border: 1px dashed var(--border); border-radius: 14px; }
+
+  .chats-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 14px 0 16px; flex-wrap: wrap; }
+  .chats-toolbar .status { margin: 0; }
+  .chats-toolbar select { height: 40px; }
+  #chat-list { display: grid; gap: 10px; }
+  .chat-row {
+    appearance: none; display: grid; grid-template-columns: 42px minmax(0, 1fr) auto;
+    align-items: center; gap: 12px; width: 100%; height: auto;
+    padding: 12px 14px; text-align: left; cursor: pointer;
+    background: var(--panel); color: var(--text); border: 1px solid var(--border);
+    border-radius: 14px; box-shadow: var(--shadow); transition: border-color .15s;
+  }
+  .chat-row:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); filter: none; }
+  .avatar {
+    width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center;
+    background: var(--accent-soft); color: var(--accent); font-weight: 750; font-size: 17px;
+    overflow: hidden;
+  }
+  .chat-main { min-width: 0; }
+  .chat-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chat-preview { color: var(--muted); font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
+  .chat-meta { color: var(--muted); font-size: 12.5px; text-align: right; white-space: nowrap; }
+  .chat-meta strong { display: block; color: var(--text); font-size: 13px; }
+  .chat-list-empty { padding: 44px 20px; text-align: center; color: var(--muted); border: 1px dashed var(--border); border-radius: 14px; }
+
+  .thread-head { display: flex; align-items: flex-start; gap: 14px; margin: 14px 0 18px; }
+  .back {
+    background: var(--panel); color: var(--text); border: 1px solid var(--border);
+    height: 38px; padding: 0 14px; border-radius: 10px; font-size: 14px; white-space: nowrap;
+  }
+  .back:hover { border-color: var(--accent); color: var(--accent); filter: none; }
+  .thread-latest { margin-left: auto; }
+  .thread-title-wrap { min-width: 0; }
+  .thread-title-wrap h2 { margin: 0; font-size: 22px; line-height: 1.2; overflow-wrap: anywhere; }
+  .thread-meta { color: var(--muted); font-size: 13px; margin-top: 3px; }
+  .thread-more-wrap { text-align: center; margin: 6px 0 18px; }
+  .thread-more-wrap .ghost {
+    background: var(--panel); color: var(--text); border-color: var(--border);
+    height: 38px; font-size: 14px;
+  }
+  .thread-more-wrap .ghost:hover { border-color: var(--accent); color: var(--accent); filter: none; }
+
+  .chat-search { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; margin: 0 0 4px; }
+  .chat-search input[type="search"] { height: 42px; }
+  .chat-search button { height: 42px; padding: 0 14px; }
+  .chat-search .ghost {
+    background: var(--panel); color: var(--text); border-color: var(--border);
+  }
+  .chat-search .ghost:hover { border-color: var(--accent); color: var(--accent); filter: none; }
+  #chat-search-status { min-height: 20px; margin: 4px 2px 10px; }
+  #chat-search-results { display: grid; gap: 12px; }
+  .hit {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+    padding: 14px 16px; box-shadow: var(--shadow);
+  }
+  .hit-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .hit-who { font-weight: 700; font-size: 13.5px; overflow-wrap: anywhere; }
+  .open-hit {
+    margin-left: auto; height: 30px; padding: 0 10px; border-radius: 8px;
+    background: var(--panel); color: var(--text); border: 1px solid var(--border);
+    font-size: 12px; font-weight: 600;
+  }
+  .open-hit:hover { border-color: var(--accent); color: var(--accent); filter: none; }
+  .target-label {
+    padding: 1px 7px; border-radius: 999px; background: var(--accent-soft);
+    color: var(--accent); font-size: 10.5px; font-weight: 700;
+    letter-spacing: .04em; text-transform: uppercase;
+  }
+  .context {
+    border-left: 2px solid var(--border); margin-top: 10px;
+    padding-left: 10px; display: grid; gap: 5px;
+  }
+  .ctx { padding: 7px 9px; border-radius: 9px; border: 1px solid transparent; }
+  .ctx.target {
+    background: var(--accent-soft);
+    border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
+  }
+  .ctx-head { display: flex; align-items: baseline; gap: 8px; }
+  .ctx-sender { color: var(--accent); font-weight: 650; font-size: 12.5px; overflow-wrap: anywhere; }
+  .ctx-time { color: var(--muted); font-size: 11.5px; margin-left: auto; white-space: nowrap; }
+  .ctx-body { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14.5px; margin-top: 2px; }
+  .ctx-body.empty { color: var(--muted); font-style: italic; }
+  .ctx-footer { display: flex; align-items: center; gap: 8px; margin-top: 3px; }
+  .thread-messages { display: grid; gap: 8px; }
+  .day { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 12px; margin: 16px 0 4px; }
+  .day::before, .day::after { content: ""; height: 1px; background: var(--border); flex: 1; }
+  .msg {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+    padding: 10px 14px; max-width: 780px; box-shadow: var(--shadow);
+  }
+  .msg.target {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent-soft) 62%, var(--panel));
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+  }
+  .msg-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 3px; }
+  .msg-sender { color: var(--accent); font-weight: 700; font-size: 13.5px; overflow-wrap: anywhere; }
+  .msg-time { color: var(--muted); font-size: 12px; margin-left: auto; white-space: nowrap; }
+  .msg-body { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; }
+  .msg-body.empty { color: var(--muted); font-style: italic; }
+  .msg-footer { display: flex; align-items: center; gap: 8px; margin-top: 5px; min-height: 18px; }
+  .media-badge {
+    display: inline-block; padding: 1px 7px; border-radius: 999px;
+    background: var(--accent-soft); color: var(--accent);
+    font-size: 11px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase;
+  }
+  .edited { color: var(--muted); font-size: 11.5px; }
+  .thread-bottom { height: 1px; }
+  footer { margin-top: 30px; color: var(--muted); font-size: 12.5px; text-align: center; }
+  @media (max-width: 640px) {
+    main { padding-top: 24px; }
+    form { grid-template-columns: 1fr 1fr; }
+    form input[type="search"] { grid-column: 1 / -1; }
+    .pager { flex-wrap: wrap; }
+    .chat-row { grid-template-columns: 38px minmax(0, 1fr); }
+    .chat-meta { grid-column: 2; text-align: left; display: flex; gap: 8px; }
+    .chat-meta strong { display: inline; }
+    .thread-head { flex-wrap: wrap; }
+    .chat-search { grid-template-columns: 1fr 1fr; }
+    .chat-search input[type="search"] { grid-column: 1 / -1; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="eyebrow">Nyan archive</div>
+    <h1>Поиск и чаты</h1>
+    <p class="sub">Локальный полнотекстовый индекс и чтение переписки. Данные не отправляются в сеть.</p>
+    <nav class="tabs">
+      <button id="tab-search" class="tab active" type="button">Поиск</button>
+      <button id="tab-chats" class="tab" type="button">Чаты</button>
+    </nav>
+  </header>
+
+  <section id="search-view">
+    <section class="search-panel">
+      <form id="search-form">
+        <input id="q" type="search" placeholder="Слово или начало слова…" autocomplete="off" autofocus>
+        <select id="source" aria-label="Источник">
+          <option value="all">Везде</option>
+          <option value="live">Сохранённые</option>
+          <option value="archive">Архив</option>
+        </select>
+        <button type="submit">Найти</button>
+      </form>
+      <div class="hint">Поиск по началу слова: <code>слов*</code> тоже работает. <kbd>/</kbd> — фокус в поле.</div>
+    </section>
+
+    <section id="status" class="status"></section>
+    <section id="results"></section>
+    <nav id="pager" class="pager" hidden>
+      <button id="prev" type="button">← Назад</button>
+      <span id="page-info"></span>
+      <button id="next" type="button">Вперёд →</button>
+    </nav>
+  </section>
+
+  <section id="chats-view" hidden>
+    <div id="chat-list-panel">
+      <div class="chats-toolbar">
+        <select id="chat-sort" aria-label="Сортировка чатов">
+          <option value="recent">По последнему сообщению</option>
+          <option value="name">По названию</option>
+          <option value="count">По количеству сообщений</option>
+        </select>
+        <div id="chats-status" class="status"></div>
+      </div>
+      <div id="chat-list"></div>
+    </div>
+
+    <div id="thread-view" hidden>
+      <div class="thread-head">
+        <button id="thread-back" class="back" type="button">← К чатам</button>
+        <div class="thread-title-wrap">
+          <h2 id="thread-title">Чат</h2>
+          <div id="thread-meta" class="thread-meta"></div>
+        </div>
+        <button id="thread-latest" class="back thread-latest" type="button" hidden>К последним</button>
+      </div>
+      <form id="chat-search-form" class="chat-search">
+        <input id="chat-q" type="search" placeholder="Найти в этом чате…" autocomplete="off">
+        <button type="submit">Найти</button>
+        <button id="chat-search-reset" class="ghost" type="button">Сбросить</button>
+      </form>
+      <div class="hint">В результатах видно по 2 сообщения вокруг. «Открыть в ленте» покажет около 100 и позволит листать дальше.</div>
+      <section id="chat-search-status" class="status"></section>
+      <section id="chat-search-results" hidden></section>
+      <div id="thread-more-wrap" class="thread-more-wrap" hidden>
+        <button id="thread-more" class="ghost" type="button">Показать более ранние</button>
+      </div>
+      <div id="thread-messages" class="thread-messages"></div>
+      <div id="thread-newer-wrap" class="thread-more-wrap" hidden>
+        <button id="thread-newer" class="ghost" type="button">Показать более поздние</button>
+      </div>
+      <div id="thread-bottom" class="thread-bottom"></div>
+    </div>
+  </section>
+
+  <footer id="index-stats"></footer>
+</main>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const fmt = (n) => Number(n).toLocaleString('ru-RU');
+  const state = {
+    view: 'search', q: '', source: 'all', offset: 0, limit: 50, total: 0, busy: false,
+    chatsLoaded: false, chatSort: 'recent',
+    chatId: null, chatName: '', chatMessages: [], chatLoaded: 0, chatTotal: 0,
+    chatLimit: 200, chatBusy: false, chatHasOlder: true, chatHasNewer: false,
+    chatSearchActive: false, chatMode: 'latest', chatTargetId: null, chatFocusTarget: false,
+  };
+
+  function setView(view) {
+    state.view = view;
+    $('search-view').hidden = view !== 'search';
+    $('chats-view').hidden = view !== 'chats';
+    $('tab-search').classList.toggle('active', view === 'search');
+    $('tab-chats').classList.toggle('active', view === 'chats');
+    if (view === 'chats' && !state.chatsLoaded) loadChats();
+  }
+
+  function setStatus(text) { $('status').textContent = text; }
+
+  async function api(url) {
+    const response = await fetch(url);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Ошибка запроса');
+    return data;
+  }
+
+  // ---------- Поиск ----------
+  async function search(reset) {
+    if (state.busy) return;
+    if (reset) state.offset = 0;
+    state.q = $('q').value.trim();
+    state.source = $('source').value;
+    const params = new URLSearchParams({
+      q: state.q, source: state.source,
+      offset: String(state.offset), limit: String(state.limit),
+    });
+    state.busy = true;
+    setStatus('Ищу…');
+    try {
+      const data = await api('/api/search?' + params.toString());
+      state.total = data.total;
+      renderSearch(data);
+    } catch (error) {
+      setStatus(error.message || 'Не удалось выполнить поиск');
+      $('results').innerHTML = '';
+      $('pager').hidden = true;
+    } finally {
+      state.busy = false;
+    }
+  }
+
+  function renderSearch(data) {
+    const results = $('results');
+    results.innerHTML = '';
+    if (!data.total) {
+      setStatus('Ничего не найдено');
+      const empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.textContent = data.query
+        ? 'Попробуйте другое слово или поиск по началу: удал*'
+        : 'В индексе пока нет сообщений.';
+      results.appendChild(empty);
+      $('pager').hidden = true;
+      return;
+    }
+    setStatus('Найдено ' + fmt(data.total) + ' · ' + data.elapsed_ms + ' мс');
+
+    for (const item of data.results) {
+      const card = document.createElement('article');
+      card.className = 'card';
+
+      const head = document.createElement('div');
+      head.className = 'card-head';
+      const chatWrap = document.createElement('div');
+      chatWrap.className = 'chat';
+      const chatName = item.chat_name || item.name || 'Без названия';
+      if (item.chat_id) {
+        const link = document.createElement('button');
+        link.type = 'button';
+        link.className = 'chat-link';
+        link.textContent = chatName;
+        link.title = 'Открыть чат';
+        link.addEventListener('click', () => openChat(item.chat_id, chatName));
+        chatWrap.appendChild(link);
+      } else {
+        chatWrap.textContent = chatName;
+      }
+      if (item.source === 'archive') {
+        const badge = document.createElement('span');
+        badge.className = 'badge';
+        badge.textContent = 'архив';
+        chatWrap.appendChild(badge);
+      }
+      const date = document.createElement('div');
+      date.className = 'date';
+      date.textContent = item.date || '';
+      head.append(chatWrap, date);
+
+      const snippet = document.createElement('div');
+      snippet.className = 'snippet';
+      snippet.innerHTML = item.snippet_html;
+
+      const ids = document.createElement('div');
+      ids.className = 'ids';
+      ids.textContent = [
+        'chat ' + (item.chat_id ?? '—'),
+        'msg ' + (item.message_id ?? '—'),
+        'sender ' + (item.sender_id ?? '—'),
+      ].join(' · ');
+
+      card.append(head, snippet, ids);
+      results.appendChild(card);
+    }
+
+    const page = Math.floor(data.offset / data.limit) + 1;
+    const pages = Math.max(1, Math.ceil(data.total / data.limit));
+    $('page-info').textContent = 'Страница ' + fmt(page) + ' из ' + fmt(pages);
+    $('pager').hidden = false;
+    $('prev').disabled = data.offset <= 0;
+    $('next').disabled = data.offset + data.limit >= data.total;
+  }
+
+  // ---------- Чаты ----------
+  function showChatList() {
+    $('chat-list-panel').hidden = false;
+    $('thread-view').hidden = true;
+    if (!state.chatsLoaded) loadChats();
+  }
+
+  function showThread() {
+    $('chat-list-panel').hidden = true;
+    $('thread-view').hidden = false;
+  }
+
+  function resetChatSearch(clearInput) {
+    state.chatSearchActive = false;
+    if (clearInput) $('chat-q').value = '';
+    $('chat-search-results').innerHTML = '';
+    $('chat-search-results').hidden = true;
+    $('chat-search-status').textContent = '';
+    $('thread-messages').hidden = false;
+    $('thread-more-wrap').hidden = !state.chatHasOlder;
+    $('thread-newer-wrap').hidden = !state.chatHasNewer;
+  }
+
+  async function searchChat() {
+    const query = $('chat-q').value.trim();
+    if (!query) {
+      $('chat-search-status').textContent = 'Введите слово для поиска.';
+      return;
+    }
+    if (state.chatBusy || state.chatId === null) return;
+    state.chatSearchActive = true;
+    $('thread-messages').hidden = true;
+    $('thread-more-wrap').hidden = true;
+    $('thread-newer-wrap').hidden = true;
+    $('chat-search-results').hidden = false;
+    $('chat-search-results').innerHTML = '';
+    $('chat-search-status').textContent = 'Ищу в чате…';
+    try {
+      const data = await api('/api/chat_search?chat_id=' +
+        encodeURIComponent(state.chatId) + '&q=' + encodeURIComponent(query) +
+        '&limit=20&before=2&after=2');
+      renderChatSearch(data);
+    } catch (error) {
+      $('chat-search-status').textContent = error.message || 'Не удалось выполнить поиск';
+    }
+  }
+
+  function renderChatSearch(data) {
+    const results = $('chat-search-results');
+    results.innerHTML = '';
+    if (!data.total) {
+      $('chat-search-status').textContent = 'В этом чате ничего не найдено.';
+      const empty = document.createElement('div');
+      empty.className = 'chat-list-empty';
+      empty.textContent = 'Попробуйте другое слово или поиск по началу: удал*';
+      results.appendChild(empty);
+      return;
+    }
+    const shown = data.hits.length;
+    $('chat-search-status').textContent = 'Найдено ' + fmt(data.total) +
+      (data.total > shown ? ' · показаны первые ' + fmt(shown) : '') +
+      ' · ' + data.elapsed_ms + ' мс';
+
+    for (const hit of data.hits) {
+      const card = document.createElement('article');
+      card.className = 'hit';
+
+      const head = document.createElement('div');
+      head.className = 'hit-head';
+      const who = document.createElement('span');
+      who.className = 'hit-who';
+      who.textContent = [hit.date, hit.time, hit.sender || 'Без имени']
+        .filter(Boolean).join(' · ');
+      head.appendChild(who);
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.className = 'open-hit';
+      open.textContent = 'Открыть в ленте';
+      open.title = 'Показать контекст вокруг сообщения';
+      open.addEventListener('click', () => openChatAt(hit.message_id));
+      head.appendChild(open);
+
+      const context = document.createElement('div');
+      context.className = 'context';
+      for (const item of hit.context) {
+        const row = document.createElement('div');
+        row.className = 'ctx' + (item.is_target ? ' target' : '');
+
+        const ctxHead = document.createElement('div');
+        ctxHead.className = 'ctx-head';
+        const sender = document.createElement('span');
+        sender.className = 'ctx-sender';
+        sender.textContent = item.sender || 'Без имени';
+        const time = document.createElement('span');
+        time.className = 'ctx-time';
+        time.textContent = item.date && item.date !== hit.date
+          ? (item.date + ' ' + (item.time || '')).trim()
+          : (item.time || '');
+        ctxHead.append(sender, time);
+
+        const body = document.createElement('div');
+        const text = item.body || (item.media ? '[' + item.media + ']' : 'Без текста');
+        const hasHighlight = item.is_target && item.body_html;
+        body.className = 'ctx-body' + ((item.body || hasHighlight) ? '' : ' empty');
+        if (hasHighlight) {
+          body.innerHTML = item.body_html;
+        } else {
+          body.textContent = text;
+        }
+        row.append(ctxHead, body);
+
+        if (item.media || item.edited) {
+          const footer = document.createElement('div');
+          footer.className = 'ctx-footer';
+          if (item.media) {
+            const media = document.createElement('span');
+            media.className = 'media-badge';
+            media.textContent = item.media;
+            footer.appendChild(media);
+          }
+          if (item.edited) {
+            const edited = document.createElement('span');
+            edited.className = 'edited';
+            edited.textContent = 'изменено';
+            footer.appendChild(edited);
+          }
+          row.appendChild(footer);
+        }
+
+        context.appendChild(row);
+      }
+
+      card.append(head, context);
+      results.appendChild(card);
+    }
+  }
+
+  async function loadChats() {
+    $('chats-status').textContent = 'Загружаю чаты…';
+    try {
+      const data = await api('/api/chats?sort=' + encodeURIComponent(state.chatSort) + '&limit=2000');
+      state.chatsLoaded = true;
+      renderChats(data);
+    } catch (error) {
+      $('chats-status').textContent = error.message || 'Не удалось загрузить чаты';
+      $('chat-list').innerHTML = '';
+    }
+  }
+
+  function renderChats(data) {
+    const list = $('chat-list');
+    list.innerHTML = '';
+    $('chats-status').textContent = 'Чатов: ' + fmt(data.total);
+    if (!data.chats.length) {
+      const empty = document.createElement('div');
+      empty.className = 'chat-list-empty';
+      empty.textContent = 'Чаты не найдены.';
+      list.appendChild(empty);
+      return;
+    }
+    for (const chat of data.chats) {
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'chat-row';
+
+      const avatar = document.createElement('div');
+      avatar.className = 'avatar';
+      const name = chat.name || ('Чат ' + chat.chat_id);
+      avatar.textContent = Array.from(name.trim())[0] || '?';
+
+      const main = document.createElement('div');
+      main.className = 'chat-main';
+      const title = document.createElement('div');
+      title.className = 'chat-name';
+      title.textContent = name;
+      const preview = document.createElement('div');
+      preview.className = 'chat-preview';
+      preview.textContent = (chat.last_body || '').replace(/\s+/g, ' ').trim() || 'Нет текста';
+      main.append(title, preview);
+
+      const meta = document.createElement('div');
+      meta.className = 'chat-meta';
+      const count = document.createElement('strong');
+      count.textContent = fmt(chat.message_count);
+      const date = document.createElement('span');
+      date.textContent = chat.last_date || '';
+      meta.append(count, date);
+
+      row.append(avatar, main, meta);
+      row.addEventListener('click', () => openChat(chat.chat_id, name));
+      list.appendChild(row);
+    }
+  }
+
+  async function openChat(chatId, name) {
+    setView('chats');
+    showThread();
+    state.chatId = chatId;
+    state.chatName = name || '';
+    state.chatMessages = [];
+    state.chatLoaded = 0;
+    state.chatTotal = 0;
+    state.chatHasOlder = true;
+    state.chatHasNewer = false;
+    state.chatMode = 'latest';
+    state.chatTargetId = null;
+    state.chatFocusTarget = false;
+    state.chatBusy = true;
+    resetChatSearch(true);
+    $('thread-title').textContent = name || ('Чат ' + chatId);
+    $('thread-meta').textContent = 'Загружаю…';
+    $('thread-messages').innerHTML = '';
+    $('thread-more-wrap').hidden = true;
+    $('thread-newer-wrap').hidden = true;
+    $('thread-latest').hidden = true;
+    try {
+      const data = await api('/api/chat?chat_id=' + encodeURIComponent(chatId) +
+        '&limit=' + state.chatLimit + '&offset=0');
+      state.chatMessages = data.messages;
+      state.chatLoaded = data.messages.length;
+      state.chatTotal = data.total;
+      state.chatHasOlder = Boolean(data.has_older);
+      state.chatHasNewer = false;
+      renderThread(data);
+      requestAnimationFrame(() => {
+        window.scrollTo(0, document.documentElement.scrollHeight);
+      });
+    } catch (error) {
+      $('thread-meta').textContent = error.message || 'Не удалось загрузить чат';
+    } finally {
+      state.chatBusy = false;
+    }
+  }
+
+  async function openChatAt(messageId) {
+    if (state.chatId === null) return;
+    setView('chats');
+    showThread();
+    resetChatSearch(true);
+    state.chatMode = 'around';
+    state.chatTargetId = messageId;
+    state.chatFocusTarget = true;
+    state.chatBusy = true;
+    $('thread-title').textContent = state.chatName || ('Чат ' + state.chatId);
+    $('thread-meta').textContent = 'Загружаю контекст…';
+    $('thread-messages').innerHTML = '';
+    $('thread-more-wrap').hidden = true;
+    $('thread-newer-wrap').hidden = true;
+    $('thread-latest').hidden = false;
+    try {
+      const data = await api('/api/chat?chat_id=' + encodeURIComponent(state.chatId) +
+        '&around=' + encodeURIComponent(messageId) + '&before=50&after=50');
+      state.chatMessages = data.messages;
+      state.chatLoaded = data.messages.length;
+      state.chatTotal = data.total;
+      state.chatHasOlder = Boolean(data.has_older);
+      state.chatHasNewer = Boolean(data.has_newer);
+      renderThread(data);
+      if (state.chatFocusTarget) {
+        requestAnimationFrame(() => {
+          const target = document.querySelector('#thread-messages .msg.target');
+          if (target) target.scrollIntoView({ block: 'center' });
+          state.chatFocusTarget = false;
+        });
+      }
+    } catch (error) {
+      $('thread-meta').textContent = error.message || 'Не удалось загрузить контекст';
+    } finally {
+      state.chatBusy = false;
+    }
+  }
+
+  async function loadOlder() {
+    if (state.chatBusy || state.chatId === null || state.chatSearchActive) return;
+    const first = state.chatMessages[0];
+    if (!first) return;
+    state.chatBusy = true;
+    const button = $('thread-more');
+    button.disabled = true;
+    button.textContent = 'Загружаю…';
+    const before = document.documentElement.scrollHeight - window.scrollY;
+    try {
+      const data = await api('/api/chat?chat_id=' + encodeURIComponent(state.chatId) +
+        '&anchor=' + encodeURIComponent(first.message_id) +
+        '&direction=older&limit=50');
+      state.chatMessages = data.messages.concat(state.chatMessages);
+      state.chatLoaded += data.messages.length;
+      state.chatTotal = data.total;
+      state.chatHasOlder = Boolean(data.has_older);
+      renderThread(data);
+      requestAnimationFrame(() => {
+        window.scrollTo(0, document.documentElement.scrollHeight - before);
+      });
+    } catch (error) {
+      $('thread-meta').textContent = error.message || 'Не удалось загрузить сообщения';
+    } finally {
+      state.chatBusy = false;
+      button.disabled = false;
+      button.textContent = 'Показать более ранние';
+    }
+  }
+
+  async function loadNewer() {
+    if (state.chatBusy || state.chatId === null || state.chatSearchActive) return;
+    const last = state.chatMessages[state.chatMessages.length - 1];
+    if (!last) return;
+    state.chatBusy = true;
+    const button = $('thread-newer');
+    button.disabled = true;
+    button.textContent = 'Загружаю…';
+    try {
+      const data = await api('/api/chat?chat_id=' + encodeURIComponent(state.chatId) +
+        '&anchor=' + encodeURIComponent(last.message_id) +
+        '&direction=newer&limit=50');
+      state.chatMessages = state.chatMessages.concat(data.messages);
+      state.chatLoaded += data.messages.length;
+      state.chatTotal = data.total;
+      state.chatHasNewer = Boolean(data.has_newer);
+      renderThread(data);
+      requestAnimationFrame(() => {
+        window.scrollTo(0, document.documentElement.scrollHeight);
+      });
+    } catch (error) {
+      $('thread-meta').textContent = error.message || 'Не удалось загрузить сообщения';
+    } finally {
+      state.chatBusy = false;
+      button.disabled = false;
+      button.textContent = 'Показать более поздние';
+    }
+  }
+
+  function renderThread(data) {
+    const chat = data.chat || {};
+    $('thread-title').textContent = chat.name || state.chatName || ('Чат ' + state.chatId);
+    $('thread-meta').textContent = fmt(data.total) + ' сообщений · chat ' + state.chatId +
+      (state.chatMode === 'around' ? ' · контекст' : '');
+
+    const container = $('thread-messages');
+    container.innerHTML = '';
+    let lastDay = '';
+    for (const message of state.chatMessages) {
+      if (message.date_key && message.date_key !== lastDay) {
+        lastDay = message.date_key;
+        const day = document.createElement('div');
+        day.className = 'day';
+        day.textContent = message.date;
+        container.appendChild(day);
+      }
+
+      const isTarget = state.chatMode === 'around' &&
+        message.message_id === state.chatTargetId;
+      const card = document.createElement('article');
+      card.className = 'msg' + (isTarget ? ' target' : '');
+
+      const head = document.createElement('div');
+      head.className = 'msg-head';
+      const sender = document.createElement('span');
+      sender.className = 'msg-sender';
+      const senderName = message.sender || 'Без имени';
+      sender.textContent = message.username && message.username !== senderName
+        ? senderName + ' · @' + message.username
+        : senderName;
+      const time = document.createElement('span');
+      time.className = 'msg-time';
+      time.textContent = message.time || '';
+      head.append(sender);
+      if (isTarget) {
+        const label = document.createElement('span');
+        label.className = 'target-label';
+        label.textContent = 'найдено';
+        head.appendChild(label);
+      }
+      head.appendChild(time);
+
+      const body = document.createElement('div');
+      body.className = 'msg-body' + (message.body ? '' : ' empty');
+      body.textContent = message.body || (message.media ? '[' + message.media + ']' : 'Без текста');
+
+      const footer = document.createElement('div');
+      footer.className = 'msg-footer';
+      if (message.media) {
+        const media = document.createElement('span');
+        media.className = 'media-badge';
+        media.textContent = message.media;
+        footer.appendChild(media);
+      }
+      if (message.edited) {
+        const edited = document.createElement('span');
+        edited.className = 'edited';
+        edited.textContent = 'изменено';
+        footer.appendChild(edited);
+      }
+
+      card.append(head, body);
+      if (footer.childElementCount) card.appendChild(footer);
+      container.appendChild(card);
+    }
+
+    if (!state.chatMessages.length) {
+      const empty = document.createElement('div');
+      empty.className = 'chat-list-empty';
+      empty.textContent = 'В этом чате нет сообщений.';
+      container.appendChild(empty);
+    }
+
+    $('thread-more-wrap').hidden = state.chatSearchActive || !state.chatHasOlder;
+    $('thread-newer-wrap').hidden = state.chatSearchActive || !state.chatHasNewer;
+    $('thread-latest').hidden = state.chatMode !== 'around';
+  }
+
+  // ---------- События ----------
+  $('tab-search').addEventListener('click', () => setView('search'));
+  $('tab-chats').addEventListener('click', () => {
+    setView('chats');
+    showChatList();
+  });
+  $('thread-back').addEventListener('click', showChatList);
+  $('thread-more').addEventListener('click', loadOlder);
+  $('thread-newer').addEventListener('click', loadNewer);
+  $('thread-latest').addEventListener('click', () => openChat(state.chatId, state.chatName));
+  $('chat-search-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    searchChat();
+  });
+  $('chat-search-reset').addEventListener('click', () => {
+    resetChatSearch(true);
+    requestAnimationFrame(() => {
+      window.scrollTo(0, document.documentElement.scrollHeight);
+    });
+  });
+  $('chat-sort').addEventListener('change', () => {
+    state.chatSort = $('chat-sort').value;
+    state.chatsLoaded = false;
+    loadChats();
+  });
+  $('search-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    search(true);
+  });
+  $('source').addEventListener('change', () => search(true));
+  $('prev').addEventListener('click', () => {
+    state.offset = Math.max(0, state.offset - state.limit);
+    search(false);
+  });
+  $('next').addEventListener('click', () => {
+    state.offset += state.limit;
+    search(false);
+  });
+  document.addEventListener('keydown', (event) => {
+    const tag = document.activeElement ? document.activeElement.tagName : '';
+    if (event.key === '/' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) {
+      event.preventDefault();
+      const inChat = state.view === 'chats' && state.chatId !== null &&
+        !$('thread-view').hidden;
+      (inChat ? $('chat-q') : $('q')).focus();
+    }
+  });
+
+  fetch('/api/stats').then((r) => r.json()).then((data) => {
+    const parts = ['В индексе: ' + fmt(data.total) + ' сообщений'];
+    if (typeof data.chats === 'number') parts.push('чатов: ' + fmt(data.chats));
+    if (data.archive) parts.push('архив: ' + fmt(data.archive));
+    parts.push('размер индекса: ' + data.size_human);
+    $('index-stats').textContent = parts.join(' · ');
+    if (data.chat_support === false) {
+      $('tab-chats').disabled = true;
+      $('tab-chats').title = 'Пересоберите индекс с таблицей чатов';
+    }
+  }).catch(() => {});
+
+  search(true);
+</script>
+</body>
+</html>

@@ -9,11 +9,12 @@ from urllib.parse import urlsplit
 from telebot import types
 from billing_icons import payment_button
 from profile_monitor.style import TEXT_EMOJI_IDS
+from mini_app_links import mini_app_url
 
 log=logging.getLogger(__name__)
 
 
-def statistics_keyboard():
+def statistics_keyboard(subscription=True):
     kb=types.InlineKeyboardMarkup()
     url=os.getenv('WEBAPP_URL','').strip().rstrip('/')
     try:
@@ -23,12 +24,12 @@ def statistics_keyboard():
     except ValueError:
         url=None
     if url:
-        kb.row(types.InlineKeyboardButton('Открыть статистику',web_app=types.WebAppInfo(url),
+        kb.row(types.InlineKeyboardButton('Открыть статистику',web_app=types.WebAppInfo(mini_app_url(url)),
             icon_custom_emoji_id=TEXT_EMOJI_IDS['chat_stats'][0]))
     else:
         kb.row(types.InlineKeyboardButton('Открыть статистику',callback_data='ny:stats',
             icon_custom_emoji_id=TEXT_EMOJI_IDS['chat_stats'][0]))
-    kb.row(payment_button('Моя подписка','bill:menu'))
+    if subscription:kb.row(payment_button('Подписка','bill:menu'))
     return kb
 
 
@@ -51,7 +52,7 @@ class SubscriptionLifecycle:
                 "SELECT 'paid:'||id,owner_id,'paid','historical',0 FROM purchase_orders WHERE credited_at IS NOT NULL")
             self.db.execute('INSERT INTO subscription_notice_meta VALUES(1)')
         self.db.commit()
-        self.retry_after=self.db.execute("SELECT COALESCE(MAX(retry_at),0) FROM subscription_notices WHERE state='retry'").fetchone()[0]
+        self.retry_after=self.db.execute("SELECT COALESCE(MAX(retry_at),0) FROM subscription_notices WHERE state='retry' AND kind NOT IN ('d1','quiet7')").fetchone()[0]
         self.checks={}
 
     def bonus_available(self, owner):
@@ -118,8 +119,9 @@ class SubscriptionLifecycle:
                 "SELECT 1 FROM subscription_notices n WHERE n.notice_key='paid:'||p.id AND (n.state<>'retry' OR n.retry_at>?)) ORDER BY credited_at LIMIT 20",(now,)).fetchall():
             owner=order['owner_id']
             if owner not in owners:continue
-            await self.send_once('paid:'+order['id'],owner,'paid','Оплата подтверждена. Pro продлён на 30 дней.\nЗаказ: '+order['id'],
-                                 statistics_keyboard(),lambda:owner in self.billing.routes.values())
+            from product_copy import PRO_ACTIVATED
+            await self.send_once('paid:'+order['id'],owner,'paid',PRO_ACTIVATED,
+                                 statistics_keyboard(False),lambda:owner in self.billing.routes.values())
             if self.retry_after>now:return
         # Only one soon + one expired notice per expiry timestamp, across restarts.
         rows=self.db.execute('SELECT owner_id FROM memberships WHERE complimentary=0 AND pro_until>? AND pro_until<=? '
@@ -137,15 +139,22 @@ class SubscriptionLifecycle:
                 continue
             if 0<until-now<=3*86400:
                 kind='soon3';stamp=datetime.fromtimestamp(until,timezone(timedelta(hours=3))).strftime('%d.%m в %H:%M МСК')
-                text='Pro заканчивается '+stamp+'. Продли его в подписке. Автосписание не включено.'
+                text='Pro заканчивается '+stamp+'. Уведомления останутся бесплатными — навсегда. Архив, подробная статистика, карточки и импорт будут доступны после продления.'
             elif now-86400<until<=now:
-                kind='expired';text='Срок Pro закончился. Бесплатные уведомления и базовая статистика продолжают работать. Продление — в разделе «Моя подписка».'
+                kind='expired';text='Pro закончился. Уведомления остаются бесплатными — навсегда. Архив, подробная статистика, карточки и импорт откроются после продления.'
+                from lifecycle_metrics import summary
+                from product_copy import counted
+                month=datetime.fromtimestamp(now,timezone(timedelta(hours=3))).replace(day=1,hour=0,minute=0,second=0,microsecond=0)
+                counts=summary(self.db,self.billing.routes,owner,int(month.timestamp()))
+                if counts['messages'] or counts['deleted']:
+                    text+='\nЗа этот месяц: '+counted(counts['messages'],'сообщение','сообщения','сообщений')+' в статистике и '+counted(counts['deleted'],'удаление','удаления','удалений')+'.'
             else:continue
             def valid():
                 current=self.billing.memberships.status(owner)
                 return (owner in self.billing.routes.values() and not current['complimentary'] and not current.get('test_mode')
                         and current['pro_until']==until and (current['plan']=='pro' if kind=='soon3' else current['plan']=='free'))
-            await self.send_once(kind+':'+str(owner)+':'+str(until),owner,kind,text,statistics_keyboard(),valid)
+            from lifecycle_engagement import action_keyboard
+            await self.send_once(kind+':'+str(owner)+':'+str(until),owner,kind,text,action_keyboard('Продлить','bill:menu'),valid)
             if self.retry_after>now:return
 
     async def cancellation_notices(self):
@@ -162,40 +171,46 @@ class SubscriptionLifecycle:
             def valid():
                 current = self.db.execute('SELECT state FROM star_subscriptions WHERE invoice_payload=?', (sub['invoice_payload'],)).fetchone()
                 return owner in self.billing.routes.values() and current is not None and current[0] == 'canceled'
-            text = ('Автосписание отключено. Pro останется до ' + stamp + '.\nНапомню, когда срок будет заканчиваться.'
-                    if until > time.time() else 'Автосписание отключено. Оплаченный срок уже завершился. Бесплатные уведомления продолжают работать.')
-            await self.send_once(key, owner, 'canceled', text, statistics_keyboard(), valid)
+            text = ('Автосписание отключено — Pro останется до ' + stamp + '.'
+                    if until > time.time() else 'Автосписание отключено, срок Pro закончился — уведомления остаются бесплатными.')
+            from lifecycle_engagement import action_keyboard
+            await self.send_once(key, owner, 'canceled', text, action_keyboard('Подписка','bill:menu'), valid)
 
     async def nurture(self):
         if not self.db.execute("SELECT 1 FROM sqlite_master WHERE name='growth_users'").fetchone():
             return
         now = int(time.time())
-        rows = self.db.execute('SELECT user_id,registered_at FROM growth_users WHERE erased_at IS NULL AND registered_at IS NOT NULL AND legacy=0 AND registered_at<=?', (now-5*86400,)).fetchall()
+        rows = self.db.execute('SELECT user_id,registered_at FROM growth_users WHERE erased_at IS NULL AND registered_at IS NOT NULL AND legacy=0 AND registered_at<=? AND registered_at>?', (now-5*86400,now-6*86400)).fetchall()
         for user in rows:
             owner, registered = user['user_id'], user['registered_at']
+            key='d5:' + str(owner) + ':' + str(registered)
             def valid():
-                return (owner in self.billing.routes.values() and any(
-                    destination == owner and self.db.execute('SELECT 1 FROM account_state a JOIN connections c ON c.account_id=a.account_id WHERE a.account_id=? AND a.collecting=1 AND a.last_event IS NOT NULL AND c.enabled=1', (account,)).fetchone()
-                    for account, destination in self.billing.routes.items()) and
-                    self.db.execute('SELECT 1 FROM growth_users WHERE user_id=? AND erased_at IS NULL', (owner,)).fetchone() is not None)
+                from lifecycle_engagement import EngagementLifecycle
+                return EngagementLifecycle(self).eligible(owner,key)
             if not valid():
                 continue
-            count = self.db.execute("SELECT COUNT(*) FROM growth_events WHERE user_id=? AND kind='notification_delivered' AND at>=?", (owner, registered)).fetchone()[0]
-            days = max(5, (now-registered)//86400)
-            first = statistics_keyboard().keyboard[0][0]
-            kb = types.InlineKeyboardMarkup()
-            kb.row(first)
-            web_app = getattr(kb.keyboard[0][0], 'web_app', None)
-            if web_app:
-                kb.row(types.InlineKeyboardButton('Собрать карточку', web_app=types.WebAppInfo(web_app.url.rstrip('/') + '/#cards')))
-            await self.send_once('d5:' + str(owner) + ':' + str(registered), owner, 'd5',
-                f'За {days} дней отправлено уведомлений: {count}.\nЗагляни в статистику или собери карточку с итогами.', kb, valid)
+            from lifecycle_metrics import communication_summary
+            from product_copy import counted
+            counts = communication_summary(self.db,self.billing.routes,owner)
+            if not counts['messages']:
+                continue
+            from lifecycle_engagement import card_keyboard
+            kb=card_keyboard(wrapped=True)
+            await self.send_once(key, owner, 'd5',
+                'Твой Nyan Wrapped\n\nЗа всё время в сохранённой истории — '+
+                counted(counts['messages'],'сообщение','сообщения','сообщений')+' в '+
+                counted(counts['chats'],'чате','чатах','чатах')+'.\n'+
+                'Твои — '+counted(counts['own'],'сообщение','сообщения','сообщений')+
+                ', собеседников — '+counted(counts['peer'],'сообщение','сообщения','сообщений')+'.\n\n'+
+                'Собрать Wrapped с итогами твоего общения?', kb, valid)
 
     async def run(self):
         while True:
             try:
                 await self.tick()
                 await self.cancellation_notices()
+                from lifecycle_engagement import EngagementLifecycle
+                await EngagementLifecycle(self).tick()
                 await self.nurture()
             except Exception:log.warning('Subscription lifecycle check deferred')
             await asyncio.sleep(60)

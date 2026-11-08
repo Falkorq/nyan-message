@@ -13,7 +13,7 @@ from unittest.mock import Mock, AsyncMock, patch
 from contextlib import closing
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from message_crypto import MessageCipher, EncryptionError, FIELDS, STATS_FIELD, protected, text_metrics
+from message_crypto import MessageCipher, EncryptionError, FIELDS, STATS_FIELD, protected, text_metrics, is_record_blob
 from generate_encryption_key import generate_key
 from migrate_message_texts import migrate
 from encrypted_backup import restore_backup
@@ -180,7 +180,8 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
     def application_functions(self,names,extra=None):
         tree=ast.parse((Path(__file__).resolve().parents[1]/'app.py').read_text(encoding='utf-8'))
         nodes=[n for n in tree.body if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef)) and n.name in names]
-        context={'db':self.db,'json':json,'time':time,'message_cipher':self.cipher,'product':SimpleNamespace(notifications=lambda *args:True)}
+        context={'db':self.db,'json':json,'time':time,'message_cipher':self.cipher,'is_record_blob':is_record_blob,
+                 'product':SimpleNamespace(notifications=lambda *args:True)}
         context.update(extra or {})
         exec(compile(ast.Module(body=nodes,type_ignores=[]),'app.py','exec'),context)
         return context
@@ -189,7 +190,9 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         bot=Mock();bot.send_message=AsyncMock()
         ctx=self.application_functions({'save_message','load_message','enqueue','send_notification'}, {'bot':bot,'limited_send':lambda method,*args,**kwargs:method(*args,**kwargs)})
         original=record();ctx['save_message'](('conn',200,1),original)
-        loaded=ctx['load_message'](('conn',200,1));self.assertTrue(protected(loaded['text']))
+        row=self.db.execute('SELECT typeof(data),data FROM messages').fetchone()
+        self.assertEqual(row[0],'blob');self.assertTrue(is_record_blob(row[1]))
+        loaded=ctx['load_message'](('conn',200,1));self.assertEqual(loaded['text'],original['text'])
         ctx['enqueue'](100,{'event':'text_notification','text':original['text']})
         data=self.db.execute('SELECT data FROM outbox').fetchone()[0]
         self.assertNotIn(original['text'],data)

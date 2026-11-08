@@ -32,7 +32,7 @@ class ReferralUI:
 
     def back(self, action='ref:menu'):
         kb = types.InlineKeyboardMarkup()
-        kb.row(self.button('Назад',action))
+        kb.row(self.button('К подписке' if action=='bill:menu' else 'К приглашениям',action))
         return kb
 
     def support(self, kb):
@@ -65,13 +65,18 @@ class ReferralUI:
             kb.row(types.InlineKeyboardButton('Правила приглашений',url=terms))
         self.support(kb)
         kb.row(self.button('К подписке','bill:menu'))
-        body = ('\nБаланс: '+rub(data['balance_kopecks'])+'\n'
-                '+3 дня Pro обоим за нового друга, до 30 реферальных дней за 30 дней.\n'
-                '40% фактической выручки с каждой покупки друга — после подтверждения владельцем.\n'
-                f"Получено реферальных дней за 30 дней: {30-data['available_days']}/30.\n"
-                f"Приглашено: {data['invited']}. Ждут подтверждения выручки: {data['pending_purchases']}.\n"
-                'Вывод — вручную от 900 ₽.\n\n'+url)
-        return await self.send(actor,'Приглашай',body,kb)
+        kb.row(self.button('Как это работает','ref:how'))
+        body = (f"\nОсталось {data['available_days']} дней Pro из 30.\n"
+                f"Приглашено друзей: {data['invited']}.\n"
+                'Баланс: '+rub(data['balance_kopecks'])+'\n\n'+url)
+        return await self.send(actor,'Позови друга — по 3 дня Pro обоим',body,kb)
+
+    async def how(self, actor):
+        data=self.referrals.summary(actor)
+        text=('\nЗа нового друга — по 3 дня Pro обоим, до 30 дней за каждые 30 дней.\n'
+              'С покупок друга тебе начисляется 40% после проверки платежа. Баланс можно потратить на Pro или запросить перевод от 900 ₽.\n'
+              f"Платежей на проверке: {data['pending_purchases']}.")
+        return await self.send(actor,'Как работают приглашения',text,self.back())
 
     async def history(self, actor):
         owner = self.wallet.owner(actor)
@@ -103,7 +108,7 @@ class ReferralUI:
             kb.row(self.button('Списать '+rub(amount)+' и продлить Pro','ref:pay_confirm:'+nonce))
             return await self.send(actor,'Оплата с баланса','\nСпишу '+rub(amount)+' и добавлю 30 дней Pro. Оставшиеся дни сохранятся. Автосписания с баланса нет.',kb)
         kb.row(self.button('Создать заявку на '+rub(amount),'ref:withdraw_confirm:'+nonce))
-        return await self.send(actor,'Заявка на вывод','\nЗарезервирую '+rub(amount)+' до ручной проверки владельцем. После создания отправь номер заявки в поддержку.',kb)
+        return await self.send(actor,'Заявка на вывод','\nЗарезервирую '+rub(amount)+' на время проверки заявки. После создания отправь номер заявки в поддержку.',kb)
 
     def execute(self, actor, nonce, kind):
         owner = self.wallet.owner(actor)
@@ -184,15 +189,20 @@ class ReferralUI:
                 if not self.referrals.available(actor):
                     raise WalletError('referral_unavailable')
                 if call.data=='ref:menu': return await self.screen(actor)
+                if call.data=='ref:how': return await self.how(actor)
                 if call.data=='ref:history': return await self.history(actor)
                 if call.data in ('ref:pay','ref:withdraw'): return await self.confirm(actor,'pro' if parts[1]=='pay' else 'withdraw')
                 if len(parts)==3 and parts[1] in ('pay_confirm','withdraw_confirm'):
                     kind = 'pro' if parts[1]=='pay_confirm' else 'withdraw'
                     result = self.execute(actor,parts[2],kind)
+                    if kind=='pro':
+                        from product_copy import PRO_ACTIVATED
+                        from subscription_lifecycle import statistics_keyboard
+                        return await self.send(actor,'Pro включён','\n'+PRO_ACTIVATED.split('\n\n',1)[1],statistics_keyboard(False))
                     kb = self.back()
                     self.support(kb)
                     return await self.send(actor,'Pro продлён' if kind=='pro' else 'Заявка создана',
-                        '\nДобавлены 30 дней Pro.' if kind=='pro' else '\nНомер: '+result['id']+'\nОтправь его в поддержку для ручного вывода.',kb)
+                        '\nДобавлены 30 дней Pro.' if kind=='pro' else '\nНомер: '+result['id']+'\nОтправь его в поддержку для перевода.',kb)
                 raise WalletError('expired_request')
             except PermissionError:
                 return await self.send(actor,'Нет доступа','\nЭтот раздел доступен владельцу.',self.back('bill:menu'))

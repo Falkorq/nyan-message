@@ -15,7 +15,7 @@ from telebot import types
 from telebot.asyncio_helper import ApiTelegramException
 from reliable import AtomicConnection, DurableInbox, DeliveryBudget
 from product_state import ProductState
-from message_crypto import MessageCipher
+from message_crypto import MessageCipher, is_record_blob
 from business_tools.repository import BusinessToolsRepository
 from business_tools.service import BusinessToolsService
 from profile_monitor.repository import ProfileRepository
@@ -43,7 +43,7 @@ class Harness:
         from access_control import AccessManager
         ctx = dict(db=self.db,db_path=Path(path),json=json,time=time,asyncio=asyncio,types=types,os=os,
                    access=AccessManager(self.db,self.routes,{},set(self.routes)),
-                   message_cipher=self.cipher,routes=self.routes,product=self.product,inbox=self.inbox,
+                   message_cipher=self.cipher,is_record_blob=is_record_blob,routes=self.routes,product=self.product,inbox=self.inbox,
                    business_tools=SimpleNamespace(repo=self.repo,service=BusinessToolsService(self.bot,self.repo,None,{}),
                           consume_self_deleted=self.repo.consume_self_deleted),
                    log=logging.getLogger('release-tests'),bot=self.bot,account_labels={},

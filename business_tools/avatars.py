@@ -7,7 +7,7 @@ from io import BytesIO
 from PIL import Image
 
 
-MAX_IMAGE_BYTES = 128 * 1024
+MAX_IMAGE_BYTES = 48 * 1024
 STALE_PHOTO_SECONDS = 7 * 86400
 
 
@@ -240,7 +240,10 @@ class AvatarCache:
         transient = self.clock() < self.bot_until
         forbidden = False
         try:
-            data = await asyncio.wait_for(self._bot_photo(chat), timeout=8)
+            # Native timeout preserves external cancellation even when a fast
+            # lookup completes in the same loop turn (also on Python 3.11).
+            async with asyncio.timeout(8):
+                data = await self._bot_photo(chat)
             if image_type(data):
                 self._save(key, data, 86400)
                 return
@@ -275,8 +278,9 @@ class AvatarCache:
             if known:
                 access_hash = known['access_hash'] or access_hash
             try:
-                data, access_hash = await asyncio.wait_for(module.telegram.avatar(
-                    chat, username=username, access_hash=access_hash), timeout=10)
+                async with asyncio.timeout(10):
+                    data, access_hash = await module.telegram.avatar(
+                        chat, username=username, access_hash=access_hash)
                 if image_type(data):
                     if not self._mt_allowed(owner):
                         self._save(key, None, 900)

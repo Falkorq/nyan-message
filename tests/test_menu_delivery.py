@@ -203,8 +203,8 @@ class QueueIndexTests(unittest.TestCase):
         tree=ast.parse((Path(__file__).resolve().parents[1]/'app.py').read_text(encoding='utf-8'))
         worker=next(n for n in tree.body if isinstance(n,ast.AsyncFunctionDef) and n.name=='outbox_worker')
         sql=next(n.args[0].value for n in ast.walk(worker) if isinstance(n,ast.Call) and isinstance(n.func,ast.Attribute) and n.func.attr=='execute' and n.args and isinstance(n.args[0],ast.Constant) and isinstance(n.args[0].value,str) and 'SELECT o.*' in n.args[0].value)
-        self.assertEqual([r['id'] for r in h.db.execute(sql,(now,now))],[3,5])
-        plan=' '.join(r[3] for r in h.db.execute('EXPLAIN QUERY PLAN '+sql,(now,now)))
+        self.assertEqual([r['id'] for r in h.db.execute(sql,(now,now,now))],[3,5])
+        plan=' '.join(r[3] for r in h.db.execute('EXPLAIN QUERY PLAN '+sql,(now,now,now)))
         self.assertIn('outbox_recipient_fifo',plan)
         self.assertEqual({r[1] for r in h.db.execute('PRAGMA index_list(outbox)')},
                          {'outbox_recipient_fifo','outbox_ready','outbox_created_at'})

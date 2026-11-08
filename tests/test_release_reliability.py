@@ -43,7 +43,7 @@ class BusinessPipelineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(h.cipher.open_payload(dict(old=stored))['old']['text'],'правка')
         self.assertEqual(h.repo.stat(1,100,200)[0]['total_messages'],1)
 
-    async def test_deletion_without_original_is_noop(self):
+    async def test_deletion_without_original_is_silent_and_preserves_statistics(self):
         h=self.h
         await h.feed(h.delete(1))
         self.assertEqual(h.db.execute('SELECT COUNT(*) FROM message_versions').fetchone()[0],0)
@@ -53,6 +53,7 @@ class BusinessPipelineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(h.repo.stat(1,100,200)[0]['total_messages'],1)
         self.assertEqual(h.repo.analytics(1,100,200)['metrics']['p_deleted'],0)
         self.assertEqual(h.db.execute('SELECT COUNT(*) FROM outbox').fetchone()[0],0)
+        self.assertEqual(h.db.execute('SELECT count FROM notification_unseen_stats').fetchone()[0],1)
 
     async def test_filtered_own_notifications_still_count_events(self):
         h=self.h
@@ -154,7 +155,7 @@ class BusinessPipelineTests(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(h.repo.stat(1,100,200));self.assertIsNotNone(h.repo.stat(3,300,200))
             self.assertFalse(h.product.allows(100));self.assertIsNone(h.inbox.next())
             h.repo.backfill();self.assertIsNone(h.repo.stat(1,100,200))
-            self.assertNotIn('100',guard.path.read_text())
+            self.assertNotIn('"100"',guard.path.read_text())
             await h.feed(h.message(4,mid=4));self.assertIsNone(h.repo.stat(1,100,200))
 
 

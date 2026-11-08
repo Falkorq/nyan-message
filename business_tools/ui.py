@@ -15,6 +15,7 @@ from telebot.asyncio_helper import ApiTelegramException
 from profile_monitor.style import icon, styled_button, truncate_html, TEXT_EMOJI_IDS
 from .service import duration_text, STAT_VIEWS
 from .analytics import PERIODS
+from mini_app_links import mini_app_url
 
 
 log = logging.getLogger(__name__)
@@ -166,7 +167,7 @@ class BusinessToolsUI:
             if screen=='period':
                 await self.edit(call.from_user.id,call.message.message_id,
                                 f"{icon('date')} <b>Период · МСК</b>",
-                                keyboard(self.period_buttons(state),[button('◀ Назад','bt:screen:return:0')]))
+                                keyboard(self.period_buttons(state),[button('К статистике','bt:screen:return:0')]))
                 return
             if screen=='return':
                 await self.render_current(call.from_user.id,call.message.message_id)
@@ -203,7 +204,7 @@ class BusinessToolsUI:
                 entries=list(SECTIONS.items())
                 for i in range(0,len(entries),2):
                     rows.append([button(label,f'bt:detail:tab:{key}') for key,label in entries[i:i+2]])
-                rows.append([button('◀ Назад','bt:screen:return:0')])
+                rows.append([button('К статистике','bt:screen:return:0')])
                 await self.edit(call.from_user.id,call.message.message_id,
                                 f"{icon('list')} <b>Раздел статистики</b>",keyboard(*rows))
                 return
@@ -275,7 +276,7 @@ class BusinessToolsUI:
         if page: nav.append(button('◀',f'bt:filter:accounts:{page-1}'))
         if (page+1)*6<len(accounts): nav.append(button('▶',f'bt:filter:accounts:{page+1}'))
         if nav: buttons.append(nav)
-        buttons.append([button('◀ Назад','bt:screen:back:0')])
+        buttons.append([button('К статистике','bt:screen:back:0')])
         await self.edit(actor_id,message_id,f"{icon('account')} <b>Выбор аккаунта</b>",keyboard(*buttons))
 
     async def handle_command(self, msg):
@@ -283,18 +284,17 @@ class BusinessToolsUI:
         if self.memberships is not None and not self.memberships.pro(owner_id):
             from basic_stats import basic_statistics
             data = basic_statistics(self.repo, owner_id)
-            return await self.bot.send_message(msg.chat.id,
-                f"Free · последние 7 дней\n\nСообщений: {data['messages']}\nПравок: {data['edits']}\nУдалений: {data['deleted']}\n\n"
-                'Рейтинги, подробная статистика, карточки и импорт доступны в Pro: /subscription.')
+            from product_copy import free_statistics, free_keyboard
+            return await self.bot.send_message(msg.chat.id,free_statistics(data),reply_markup=free_keyboard())
         command, *tail = (msg.text or "").split(maxsplit=1)
         command = command.split("@")[0]
         args = tail[0].split() if tail else []
         if command == '/wrapped':
             if not os.getenv('WEBAPP_URL'):
-                await self.bot.send_message(msg.chat.id, 'Карточки станут доступны после подключения веб-приложения статистики.')
+                await self.bot.send_message(msg.chat.id, 'Карточки пока недоступны. Попробуй открыть Приложение позже.')
                 return
             from .webapp import validate_url
-            url = validate_url(os.environ['WEBAPP_URL']).rstrip('/')+'/#cards'
+            url = mini_app_url(validate_url(os.environ['WEBAPP_URL']),'cards')
             markup = types.InlineKeyboardMarkup()
             markup.add(types.InlineKeyboardButton('Создать карточку',web_app=types.WebAppInfo(url)))
             await self.bot.send_message(msg.chat.id,
@@ -340,7 +340,7 @@ class BusinessToolsUI:
         if os.getenv('WEBAPP_URL'):
             from .webapp import validate_url
             buttons.insert(0, [types.InlineKeyboardButton('Открыть статистику',
-                           web_app=types.WebAppInfo(validate_url(os.environ['WEBAPP_URL'])))])
+                           web_app=types.WebAppInfo(mini_app_url(validate_url(os.environ['WEBAPP_URL']))))])
         buttons += [[button('Сводка','bt:screen:summary:0'),button('Чаты','bt:screen:chats:0')],
                     [button('Моя статистика','bt:screen:mine:0'),button('Рейтинги','bt:screen:rankings:0')]]
         if state['screen'] in ('chats','rankings'):
@@ -363,7 +363,7 @@ class BusinessToolsUI:
             if view['page']: nav.append(button('◀',f"bt:screen:page:{view['page']-1}"))
             if (view['page']+1)*6<view['total']: nav.append(button('▶',f"bt:screen:page:{view['page']+1}"))
             if nav: buttons.append(nav)
-        buttons.append([button('◀ Назад','pm:nav:tools')])
+        buttons.append([button('В меню','ny:menu')])
         await self.edit_stats(chat_id,message_id,view['text'],buttons,state)
 
     async def render_stat(self, chat_id, message_id, account_id, target_chat_id, page,
@@ -404,7 +404,7 @@ class BusinessToolsUI:
         if state['detail_page']: nav.append(button('◀',f"bt:detail:page:{state['detail_page']-1}"))
         if state['detail_page']+1<total_pages: nav.append(button(f"{state['detail_page']+1}/{total_pages} ▶",f"bt:detail:page:{state['detail_page']+1}"))
         if nav: buttons.append(nav)
-        buttons.append([button('Об учёте','bt:detail:tab:info'),button('◀ Назад','bt:screen:back:0')])
+        buttons.append([button('О данных','bt:detail:tab:info'),button('К статистике','bt:screen:back:0')])
         await self.edit_stats(chat_id,message_id,text,buttons,state)
 
     async def edit_stats(self, chat_id, message_id, text, buttons, state):
@@ -439,11 +439,14 @@ class BusinessToolsUI:
             if self.memberships is not None and not self.memberships.pro(self.owner(call.from_user.id)):
                 call._answered = True
                 await self.bot.answer_callback_query(call.id)
+                from product_copy import pro_features_text,trial_available
                 kb = types.InlineKeyboardMarkup()
-                kb.row(types.InlineKeyboardButton('Открыть подписку', callback_data='bill:menu'))
-                await self.bot.send_message(call.from_user.id, '<b>Что откроет Pro</b>\n\n'
-                    'Архив удалёнок, подробная статистика и карточки с итогами.\n'
-                    'Начни с пробника на 7 дней.', parse_mode='HTML', reply_markup=kb)
+                kb.row(types.InlineKeyboardButton('Подписка', callback_data='bill:menu'))
+                text=pro_features_text(trial_available(self.repo.db,self.owner(call.from_user.id),call.from_user.id))
+                if getattr(call.message,'message_id',None) is not None:
+                    await self.edit(call.from_user.id,call.message.message_id,text,kb)
+                else:
+                    await self.bot.send_message(call.from_user.id,text,parse_mode='HTML',reply_markup=kb)
                 return False
             return True
         call._answered = True

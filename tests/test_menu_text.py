@@ -75,6 +75,13 @@ class MenuTextTests(unittest.IsolatedAsyncioTestCase):
         await ui.send(100, text, parse_mode='HTML')
         self.assertEqual(ui.bot.send_message.await_args.args[1], retry)
         self.assertIn(100, ui.plain_icon_chats)
+        import time
+        self.assertGreater(ui.icon_retry_at[100],time.monotonic()+3590)
+        ui.icon_retry_at[100]=0
+        ui.bot.send_message.side_effect=None
+        await ui.send(100,text,parse_mode='HTML')
+        self.assertIn('tg-emoji',ui.bot.send_message.await_args.args[1])
+        self.assertNotIn(100,ui.plain_icon_chats)
 
     async def test_media_retry_preserves_source_caption_and_rewinds_upload(self):
         ui = self.ui(); stream = io.BytesIO(b'photo')

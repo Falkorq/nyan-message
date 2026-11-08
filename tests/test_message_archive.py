@@ -29,15 +29,35 @@ class MessageArchiveTests(unittest.IsolatedAsyncioTestCase):
         entry=page['items'][0]
         self.assertTrue(entry['deleted_at'])
         self.assertEqual(entry['record']['text'],'новая редакция')
-        self.assertEqual(entry['revisions'],3)
-        self.assertEqual([v['kind'] for v in store.history(1,entry['id'])['items']],['delete','edit','message'])
+        self.assertEqual(entry['revisions'],2)
+        self.assertEqual([v['kind'] for v in store.history(1,entry['id'])['items']],['delete','edit'])
         self.assertEqual(store.query(1,query='СТАРЫЙ СЕКРЕТ')['items'][0]['record']['text'],'старый секрет <script>')
-        raw=''.join(row[0] for row in self.h.db.execute('SELECT data FROM archive_versions WHERE data IS NOT NULL'))
-        self.assertNotIn('старый секрет',raw);self.assertNotIn('новая редакция',raw)
+        raw=b''.join(bytes(row[0]) for row in self.h.db.execute('SELECT data FROM archive_versions WHERE data IS NOT NULL'))
+        self.assertNotIn('старый секрет'.encode(),raw);self.assertNotIn('новая редакция'.encode(),raw)
         with self.assertRaises(LookupError):store.history(3,entry['id'])
         with self.assertRaises(LookupError):store.query(3,account=100)
         self.assertEqual(store.query(3)['items'],[])
-        self.assertEqual(len(store.query(1,events=True)['items']),3)
+        self.assertEqual(len(store.query(1,events=True)['items']),2)
+
+    async def test_archive_chat_list_groups_archived_events(self):
+        await self.conversation()
+        chats=self.h.repo.archive.chats(1)
+        self.assertEqual(len(chats),1)
+        self.assertEqual(chats[0]['chat_id'],200)
+        self.assertEqual(chats[0]['deleted'],1)
+        self.assertEqual(chats[0]['edited'],1)
+        self.assertGreater(chats[0]['last_at'],0)
+
+    async def test_prune_keeps_recent_versions_of_older_entries(self):
+        store=self.h.repo.archive
+        now=int(time.time())
+        store.record(1,100,('c',200,1),'old','edit',{'type':'text','text':'старое'},now=now-40*86400)
+        store.record(1,100,('c',200,1),'new','delete',{'type':'text','text':'новое'},now=now)
+        self.h.db.commit()
+        store.prune(now-20*86400)
+        item=store.query(1)['items'][0]
+        self.assertEqual(item['record']['text'],'новое')
+        self.assertEqual([v['kind'] for v in store.history(1,item['id'])['items']],['delete'])
 
     async def test_duplicate_pause_erasure_and_retention_do_not_recreate_bodies(self):
         await self.conversation()
@@ -53,19 +73,16 @@ class MessageArchiveTests(unittest.IsolatedAsyncioTestCase):
         self.h.repo.archive.seed_existing()
         self.assertEqual(self.h.repo.archive.query(1)['items'],[])
 
-    async def test_seed_existing_is_idempotent_and_old_bodies_are_pruned(self):
+    async def test_seed_existing_no_longer_copies_current_bodies(self):
         await self.h.feed(self.h.message())
-        self.h.db.execute('DELETE FROM archive_versions');self.h.db.execute('DELETE FROM archive_messages');self.h.db.commit()
         self.h.repo.archive.seed_existing();self.h.repo.archive.seed_existing()
-        self.assertEqual(len(self.h.repo.archive.query(1)['items']),1)
-        self.h.repo.archive.prune(int(time.time())+1)
         self.assertEqual(self.h.repo.archive.query(1)['items'],[])
         self.assertEqual(self.h.db.execute('SELECT COUNT(*) FROM archive_versions').fetchone()[0],0)
 
     async def test_search_continuation_can_cross_an_empty_matching_page(self):
         store=self.h.repo.archive
         for i in range(305):
-            store.record(1,100,('c',200,i),'synthetic:'+str(i),'message',{'text':'needle' if i==0 else 'other','type':'text'})
+            store.record(1,100,('c',200,i),'synthetic:'+str(i),'edit',{'text':'needle' if i==0 else 'other','type':'text'})
         self.h.db.commit()
         first=store.query(1,query='needle')
         self.assertEqual(first['items'],[]);self.assertTrue(first['has_more'])
@@ -84,26 +101,29 @@ class MessageArchiveTests(unittest.IsolatedAsyncioTestCase):
             members.complimentary(1,True)
             response=await get('/api/archive');self.assertEqual(response.status,200)
             self.assertEqual(response.headers['Cache-Control'],'no-store')
-            item=(await response.json())['items'][0]
+            chats=(await response.json())['chats'];self.assertEqual(chats[0]['chat_id'],200)
+            chat_page=await (await get('/api/archive?chat=200')).json()
+            item=chat_page['items'][0]
             self.assertEqual((await get('/api/archive/'+str(item['id'])+'/history',300)).status,403)
             members.complimentary(3,True)
             self.assertEqual((await get('/api/archive/'+str(item['id'])+'/history',300)).status,404)
             self.assertEqual((await get('/api/archive?account=300')).status,400)
             history=await (await get('/api/archive/'+str(item['id'])+'/history')).json()
-            self.assertEqual(len(history['items']),3)
+            self.assertEqual(len(history['items']),2)
             self.h.product.erase(1,self.h.inbox)
-            self.assertEqual((await (await get('/api/archive')).json())['items'],[])
+            self.assertEqual((await (await get('/api/archive')).json())['chats'],[])
 
     async def test_disk_backed_worker_uses_owner_scoped_decryption(self):
         with tempfile.TemporaryDirectory() as folder:
             h=Harness(str(Path(folder)/'synthetic.sqlite3'))
             try:
                 await h.feed(h.message(text='disk-secret-archive'))
+                await h.feed(h.delete(2))
                 members=Memberships(h.db,[1])
                 app=create_app(TOKEN,h.repo,BusinessToolsService(h.bot,h.repo,None,{}),h.routes,
                                product=h.product,memberships=members)
                 async with TestClient(TestServer(app)) as client:
-                    response=await client.get('/api/archive',headers={'Authorization':'tma '+signed(100)})
+                    response=await client.get('/api/archive?chat=200',headers={'Authorization':'tma '+signed(100)})
                     self.assertEqual(response.status,200)
                     self.assertEqual((await response.json())['items'][0]['record']['text'],'disk-secret-archive')
                 h.cipher.validate_database_key(h.db)

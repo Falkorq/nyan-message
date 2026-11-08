@@ -19,11 +19,15 @@ class MessageArchive:
             id INTEGER PRIMARY KEY, entry_id INTEGER NOT NULL, event_key TEXT NOT NULL UNIQUE,
             kind TEXT NOT NULL, observed_at INTEGER NOT NULL, data TEXT);
           CREATE INDEX IF NOT EXISTS archive_history ON archive_versions(entry_id,id);
+          CREATE INDEX IF NOT EXISTS archive_observed_at ON archive_versions(observed_at);
+          CREATE INDEX IF NOT EXISTS archive_created_at ON archive_messages(created_at);
         ''')
         self.db.commit()
 
     def record(self, owner, account, key, event_key, kind, record=None, now=None):
-        if self.cipher is None or self.routes.get(account) != owner:
+        # Current bodies live in messages. The archive only needs old bodies
+        # for edits and the final body for deletions.
+        if kind == 'message' or self.cipher is None or self.routes.get(account) != owner:
             return
         now = int(time.time()) if now is None else now
         self.db.execute('INSERT OR IGNORE INTO archive_messages(owner_id,account_id,chat_id,message_id,created_at) VALUES(?,?,?,?,?)',
@@ -32,34 +36,78 @@ class MessageArchive:
                               (account,key[1],key[2])).fetchone()
         if entry['owner_id'] != owner:
             raise ValueError('Archive ownership mismatch')
-        data=json.dumps(self.cipher.protect_record(record),ensure_ascii=False) if record is not None else None
+        data=self.cipher.seal_record_blob(record) if record is not None else None
         changed=self.db.execute('INSERT OR IGNORE INTO archive_versions(entry_id,event_key,kind,observed_at,data) VALUES(?,?,?,?,?)',
                                (entry['id'],str(event_key)+':'+str(key[2]),kind,now,data)).rowcount
         if changed and kind=='delete':
             self.db.execute('UPDATE archive_messages SET deleted_at=? WHERE id=?',(now,entry['id']))
 
     def seed_existing(self):
-        """Copy existing ciphertext once; never import an unseen old conversation."""
-        if self.cipher is None:
-            return
-        for account,owner in tuple(self.routes.items()):
-            # The insert is entirely in SQLite: no plaintext or full-history Python list.
-            self.db.execute('INSERT OR IGNORE INTO archive_messages(owner_id,account_id,chat_id,message_id,created_at) '
-                'SELECT ?,?,m.chat_id,m.message_id,m.created_at FROM messages m JOIN connections c USING(connection_id) '
-                'WHERE c.account_id=?',(owner,account,account))
-            self.db.execute("INSERT OR IGNORE INTO archive_versions(entry_id,event_key,kind,observed_at,data) "
-                "SELECT a.id,'seed:'||a.id,'message',m.created_at,m.data FROM messages m JOIN connections c USING(connection_id) "
-                'JOIN archive_messages a ON a.account_id=c.account_id AND a.chat_id=m.chat_id AND a.message_id=m.message_id '
-                'WHERE a.owner_id=? AND a.account_id=? AND NOT EXISTS(SELECT 1 FROM archive_versions v WHERE v.entry_id=a.id)',(owner,account))
-        self.db.commit()
+        """Legacy migration is handled by scripts/migrate_storage_v2.py."""
+        return
+
+    def _open(self, data):
+        if data is None:
+            return None
+        from message_crypto import is_record_blob
+        if is_record_blob(data):
+            record = self.cipher.open_record_blob(data)
+        else:
+            record = self.cipher.open_payload({'old': json.loads(data)})['old']
+        from notification_content import open_metadata
+        return open_metadata(record, self.cipher)
 
     def prune(self, cutoff):
-        self.db.execute('DELETE FROM archive_versions WHERE observed_at<? OR entry_id IN (SELECT id FROM archive_messages WHERE created_at<?)',(cutoff,cutoff))
-        self.db.execute('DELETE FROM archive_messages WHERE created_at<?',(cutoff,))
+        # Versions age independently: an old entry can receive a recent edit
+        # or deletion and must not lose that body just because it was created
+        # earlier.
+        self.db.execute('DELETE FROM archive_versions WHERE observed_at<?',(cutoff,))
+        self.db.execute('DELETE FROM archive_messages WHERE created_at<? AND NOT EXISTS('
+                        'SELECT 1 FROM archive_versions v WHERE v.entry_id=archive_messages.id)',(cutoff,))
 
     @staticmethod
     def normalized(text):
         return unicodedata.normalize('NFC',text).casefold()
+
+    def chats(self, owner, account=None, limit=200, cursor=None):
+        accounts = tuple(a for a, o in self.routes.items() if o == owner and (account is None or a == account))
+        if not accounts:
+            raise LookupError('Unknown account')
+        after = (0, -9223372036854775808)
+        if cursor:
+            try:
+                after = tuple(map(int, cursor.split(':')))
+                if len(after) != 2: raise ValueError()
+            except (ValueError, AttributeError):
+                raise ValueError('Invalid archive cursor') from None
+        rows = self.db.execute(
+            'SELECT a.account_id,a.chat_id,COUNT(v.id) AS revisions,'
+            "SUM(CASE WHEN v.kind='delete' THEN 1 ELSE 0 END) AS deleted,"
+            "SUM(CASE WHEN v.kind='edit' THEN 1 ELSE 0 END) AS edited,"
+            'MAX(v.observed_at) AS last_at '
+            'FROM archive_messages a JOIN archive_versions v ON v.entry_id=a.id '
+            'WHERE a.owner_id=? AND a.account_id IN (' + ','.join('?' for _ in accounts) + ') '
+            'AND (a.account_id,a.chat_id)>(?,?) '
+            'GROUP BY a.account_id,a.chat_id ORDER BY a.account_id,a.chat_id LIMIT ?',
+            (owner, *accounts, *after, limit)).fetchall()
+        result = []
+        for row in rows:
+            name = self.db.execute(
+                'SELECT display_name,username FROM business_chat_stats WHERE account_id=? AND chat_id=?',
+                (row['account_id'], row['chat_id'])).fetchone()
+            result.append(dict(account_id=row['account_id'], chat_id=row['chat_id'],
+                               name=(name['display_name'] if name else None) or str(row['chat_id']),
+                               username=name['username'] if name else None,
+                               revisions=row['revisions'], deleted=row['deleted'],
+                               edited=row['edited'], last_at=row['last_at']))
+        return result
+
+    def chat_page(self, owner, account=None, cursor=None, limit=200):
+        rows = self.chats(owner, account, limit+1, cursor)
+        more = len(rows)>limit
+        rows = rows[:limit]
+        return dict(chats=rows, has_more=more,
+                    cursor=f"{rows[-1]['account_id']}:{rows[-1]['chat_id']}" if more else None)
 
     def query(self, owner, account=None, chat=None, cursor=0, query='', mode='all', events=False, limit=40):
         accounts=tuple(a for a,o in self.routes.items() if o==owner and (account is None or a==account))
@@ -88,7 +136,7 @@ class MessageArchive:
         items=[];last=0;scanned=0
         for row in rows[:300]:
             scanned+=1;last=row['version_id']
-            record=self.cipher.open_payload({'old':json.loads(row['data'])})['old'] if row['data'] else None
+            record=self._open(row['data'])
             text=(record or {}).get('text') or (record or {}).get('caption') or ''
             if query and self.normalized(query) not in self.normalized(text):
                 continue
@@ -106,6 +154,5 @@ class MessageArchive:
             raise LookupError('Unknown archived message')
         rows=self.db.execute('SELECT * FROM archive_versions WHERE entry_id=? AND (?=0 OR id<?) ORDER BY id DESC LIMIT 51',
                              (entry,cursor,cursor)).fetchall()
-        return dict(items=[dict(id=r['id'],kind=r['kind'],observed_at=r['observed_at'],record=(
-            self.cipher.open_payload({'old':json.loads(r['data'])})['old'] if r['data'] else None)) for r in rows[:50]],
+        return dict(items=[dict(id=r['id'],kind=r['kind'],observed_at=r['observed_at'],record=self._open(r['data'])) for r in rows[:50]],
             cursor=rows[49]['id'] if len(rows)>50 else None,has_more=len(rows)>50)

@@ -164,6 +164,7 @@ class GrowthReport:
         return dict(incoming=dict(
             pending=scalar('incoming_updates','SELECT COUNT(*) FROM incoming_updates WHERE done_at IS NULL AND quarantined_at IS NULL'),
             quarantined=scalar('incoming_updates','SELECT COUNT(*) FROM incoming_updates WHERE quarantined_at IS NOT NULL')),
+            emoji_state=scalar('notification_capabilities','SELECT emoji_state FROM notification_capabilities WHERE id=1','unknown'),
             outbox=dict(pending=scalar('outbox','SELECT COUNT(*) FROM outbox WHERE failed=0'),
                         failed=scalar('outbox','SELECT COUNT(*) FROM outbox WHERE failed<>0')),
             last_poll=scalar('receiver_runtime','SELECT last_poll FROM receiver_runtime WHERE id=1',None),

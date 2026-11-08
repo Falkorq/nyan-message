@@ -112,9 +112,19 @@ class ProductState:
                               'business_stats_imported','business_stats_seen'):
                     if self.db.execute('SELECT 1 FROM sqlite_master WHERE name=?', (table,)).fetchone():
                         self.db.execute(f'DELETE FROM {table} WHERE account_id=?', (account,))
+                if self.db.execute("SELECT 1 FROM sqlite_master WHERE name='business_history_seeds'").fetchone():
+                    self.db.execute('DELETE FROM business_history_seeds WHERE account_id=? OR source_account_id=?',
+                                    (account, account))
+                if self.db.execute("SELECT 1 FROM sqlite_master WHERE name='business_seed_origins'").fetchone():
+                    self.db.execute('DELETE FROM business_seed_origins WHERE account_id=? OR source_account_id=?',(account,account))
+                if self.db.execute("SELECT 1 FROM sqlite_master WHERE name='business_import_sources'").fetchone():
+                    self.db.execute('DELETE FROM business_import_sources WHERE account_id=?', (account,))
                 self.db.execute('DELETE FROM business_stats_events WHERE connection_id=?', (f'nyan-export:{account}',))
                 self.db.execute('UPDATE account_state SET last_event=NULL,since=? WHERE account_id=?', (int(time.time()),account))
             self.db.execute('DELETE FROM outbox WHERE recipient_id=?', (owner,))
+            for table in ('notification_storm', 'unseen_deletions', 'notification_unseen_stats', 'pro_onboarding_state'):
+                if self.db.execute('SELECT 1 FROM sqlite_master WHERE name=?',(table,)).fetchone():
+                    self.db.execute(f'DELETE FROM {table} WHERE owner_id=?',(owner,))
             if self.db.execute("SELECT 1 FROM sqlite_master WHERE name='archive_messages'").fetchone():
                 self.db.execute('DELETE FROM archive_versions WHERE entry_id IN (SELECT id FROM archive_messages WHERE owner_id=?)',(owner,))
                 self.db.execute('DELETE FROM archive_messages WHERE owner_id=?',(owner,))
@@ -131,13 +141,12 @@ class ProductState:
             if self.db.execute("SELECT 1 FROM sqlite_master WHERE name='avatar_refresh_limits'").fetchone():
                 self.db.execute('DELETE FROM avatar_refresh_limits WHERE owner_id=?',(owner,))
             self.db.execute('UPDATE account_state SET erased_through=MAX(erased_through,?) WHERE owner_id=?',(stamp,owner))
-            account_set = set(accounts)
             connection_set = {row[0] for account in accounts for row in self.db.execute(
                 'SELECT connection_id FROM connections WHERE account_id=?', (account,))}
-            for row in self.db.execute('SELECT * FROM incoming_updates WHERE payload IS NOT NULL').fetchall():
-                payload = inbox.payload(row)
-                if payload.get('account_id') in account_set or payload.get('connection_id') in connection_set:
-                    self.db.execute('DELETE FROM incoming_updates WHERE update_id=?', (row['update_id'],))
+            for account in accounts:
+                self.db.execute('DELETE FROM incoming_updates WHERE scope_account=?',(account,))
+            for connection in connection_set:
+                self.db.execute('DELETE FROM incoming_updates WHERE scope_connection=?',(connection,))
 
 
         photo_root = Path(os.getenv('PROFILE_DATA_DIR','profile_data')).resolve()

@@ -12,6 +12,8 @@ profile_data/
 backups/
 ssl/
 outputs/
+migration/
+.superpowers/
 
 *.aes
 *.session

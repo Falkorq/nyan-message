@@ -52,11 +52,11 @@ class InvoicePollingTests(unittest.IsolatedAsyncioTestCase):
     async def test_polling_stops_on_paid_receipt_and_updates_current_screen(self):
         paid = dict(self.order,credited_at=self.now,status='paid')
         self.billing.check = AsyncMock(side_effect=[self.order,paid])
-        self.ui.screen = AsyncMock()
+        self.ui.activated = AsyncMock()
         with patch('billing_ui.asyncio.sleep',new=AsyncMock()):
             await self.ui.poll_invoice(100,1,'sbp',self.message,1)
         self.assertEqual(self.billing.check.await_count,2)
-        self.ui.screen.assert_awaited_once_with(100)
+        self.ui.activated.assert_awaited_once_with(100)
 
     async def test_navigating_away_never_overwrites_the_new_screen(self):
         self.renderer.send_revisions[100] = 2

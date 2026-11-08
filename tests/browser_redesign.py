@@ -41,7 +41,7 @@ with sync_playwright() as p:
             assert not page.locator('#data-body details').count()
             page.keyboard.press('Escape')
         group=page.get_by_role('group',name='Раздел аналитики')
-        group.get_by_role('button',name='Мой вклад',exact=True).click()
+        group.get_by_role('button',name='Твои цифры',exact=True).click()
         expect(page.locator('#content')).to_contain_text('Средняя длина')
         assert page.url.endswith('#analytics')
         group.get_by_role('button',name='Рейтинги',exact=True).click()
@@ -134,12 +134,12 @@ with sync_playwright() as p:
         page.locator('#settings-segments').get_by_role('button',name='Оформление',exact=True).click()
         expect(page.get_by_role('button',name='Тема',exact=True)).to_be_visible()
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
-        assert page.evaluate('window.botExits')==0
+        assert page.evaluate('window.botExits')==2  # Sent card opens the bot and closes the app.
         assert not page.evaluate('document.documentElement.scrollWidth>innerWidth')
         assert not errors,errors
         if width==375:
             page.evaluate("() => navigate('mine')")
-            expect(page.get_by_role('button',name='Мой вклад',exact=True)).to_have_attribute('aria-pressed','true')
+            expect(page.get_by_role('button',name='Твои цифры',exact=True)).to_have_attribute('aria-pressed','true')
             assert page.url.endswith('#analytics')
             page.evaluate("() => navigate('cards')")
             expect(page.locator('#cards-sheet')).to_be_visible()

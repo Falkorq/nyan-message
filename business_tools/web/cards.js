@@ -43,20 +43,22 @@
     form.setAttribute('aria-busy',String(value));exportsEnabled(Boolean(file));
   }
   function schedule(){
-    clearTimeout(timer);invalidatePreview();privacyNote();feedback('Обновляем карточку… Предыдущий вариант пока нельзя отправить.');feedback('',true);
+    clearTimeout(timer);invalidatePreview();privacyNote();feedback('Обновляем карточку…');feedback('',true);
     timer=setTimeout(()=>{if(dialog.open && !busy)form.requestSubmit();},Math.max(240,1100-(Date.now()-lastCreated)));
   }
   async function initialize(){
     initialized=true;feedback('');feedback('',true);
+    const allAccounts=Boolean(state.cardAllAccounts);state.cardAllAccounts=false;
     if(state.cardChat)$('card-title').value='Итоги диалога';else if($('card-title').value==='Итоги диалога')$('card-title').value='Мои переписки';
+    if(allAccounts)$('card-title').value='Мой Nyan Wrapped';
     $('card-template').value=state.cardTemplate || 'summary';$('card-metric-field').hidden=$('card-template').value==='summary';
     $('card-metric').value=state.rank==='total_messages'?'messages':state.rank;
-    $('card-period').value=state.period;$('card-palette').value=preferences.palette;
+    $('card-period').value=state.cardPeriod || state.period;state.cardPeriod=null;$('card-palette').value=preferences.palette;
     $('card-style').value=document.documentElement.dataset.theme==='dark'?'dark':'light';
     $('card-hide-avatars').checked=!preferences.avatars;$('card-hide-avatars').disabled=$('card-hide-names').checked;
     const account=$('card-account');account.replaceChildren(new Option('Все аккаунты',''));
     for(const a of state.overview?.accounts || [])account.append(new Option(a.name,a.id));
-    account.value=state.cardChat?(state.cardChat.account_id===0?'':String(state.cardChat.account_id)):$('account').value;if(account.selectedIndex<0)account.value='';account.disabled=Boolean(state.cardChat);
+    account.value=allAccounts?'':state.cardChat?(state.cardChat.account_id===0?'':String(state.cardChat.account_id)):$('account').value;if(account.selectedIndex<0)account.value='';account.disabled=Boolean(state.cardChat);
     window.NyanChoices?.refresh();schedule();
   }
   function openCards(template='summary'){
@@ -91,6 +93,7 @@
         response=await fetch(`/api/cards/preview?${query}`,{method:'POST',cache:'no-store',
           headers:{Authorization:`tma ${tg?.initData || ''}`,'Content-Type':'application/json'},
           body:JSON.stringify(config),signal:deadline.signal});
+        if(response.status===429){feedback('Обновляем карточку…');await pause(Math.max(1200,Number(response.headers.get('Retry-After') || 1)*1000),deadline.signal);continue;}
         if(!response.ok){const data=await response.json();if(data.code==='pro_required')window.nyanProGate?.();throw Error(data.error || 'Не удалось создать карточку.');}
         if(response.status!==202)break;
         const progress=await response.json();
@@ -120,12 +123,17 @@
   $('card-share').onclick=async()=>{
     if(!file || busy)return;
     try{await navigator.share({files:[file],title:'Мои итоги Nyan message'});}
-    catch(error){if(error.name!=='AbortError')feedback('Поделиться здесь не удалось. Нажми «Отправить в бота» — карточка придёт в ваш чат.',true);}
+    catch(error){if(error.name!=='AbortError')feedback('Поделиться здесь не удалось. Нажми «Отправить в бота» — карточка придёт в твой чат.',true);}
   };
+  function openBotChat(){
+    const name=state.overview?.bot_username;
+    if(!name || !/^[A-Za-z0-9_]{5,32}$/.test(name) || typeof tg?.openTelegramLink!=='function'){feedback('Открой чат с Nyan в Telegram — карточка уже там.');return;}
+    try{tg.openTelegramLink(`https://t.me/${name}`);tg.close?.();}catch{feedback('Открой чат с Nyan в Telegram — карточка уже там.');}
+  }
   $('card-send').onclick=async()=>{
     if(!token || busy)return;document.querySelector('.card-more').open=false;
     lock(true);$('card-send').textContent='Отправляем…';
-    feedback('Отправляем эту карточку в ваш чат с ботом…');feedback('',true);
+    feedback('Отправляем эту карточку в твой чат с ботом…');feedback('',true);
     const deadline=requestDeadline(null,40000);
     try{
       const response=await fetch('/api/cards/send',{method:'POST',cache:'no-store',
@@ -134,7 +142,9 @@
       const result=await response.json();
       if(!response.ok && result.code==='pro_required')window.nyanProGate?.();
       if(!response.ok)throw Error(result.error || 'Не удалось отправить карточку.');
-      feedback('Карточка в твоём чате с ботом. Открой чат и перешли фото друзьям.');
+      feedback('Карточка в твоём чате с ботом.');
+      const open=button('Открыть чат с ботом',openBotChat);$('card-status').append(open);
+      if(typeof tg?.openTelegramLink==='function' && typeof tg?.close==='function')openBotChat();
     }catch(error){feedback('');feedback(error.name==='AbortError'?'Не удалось подтвердить отправку. Проверь чат с ботом перед повторной попыткой.':error.message,true);}
     finally{deadline.clear();lock(false);$('card-send').textContent='Отправить в бота';}
   };

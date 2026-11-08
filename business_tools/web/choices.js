@@ -42,8 +42,27 @@
       const item=widgets.get(select),signature=Array.from(select.options).map(o=>o.value+'|'+o.textContent+'|'+o.selected).join(';')+'|'+select.disabled;
       if(item.signature===signature)return;item.signature=signature;
       if(item.segmented){
-        item.widget.setAttribute('role','group');item.widget.setAttribute('aria-label',label(select));item.widget.replaceChildren();
-        for(const o of select.options){const b=button(o.textContent,()=>choose(select,o.value));b.disabled=select.disabled || o.disabled;b.setAttribute('aria-pressed',String(o.selected));item.widget.append(b);}
+        const options=Array.from(select.options),structure=options.map(o=>o.value+'|'+o.textContent).join(';');
+        item.widget.setAttribute('role','group');item.widget.setAttribute('aria-label',label(select));
+        if(item.structure!==structure){
+          item.widget.replaceChildren();
+          item.widget.style.setProperty('--segment-count',options.length);
+          item.widget.append(node('span',undefined,'segment-indicator'));
+          for(const o of options)item.widget.append(button(o.textContent,()=>choose(select,o.value)));
+          item.structure=structure;
+        }
+        const buttons=Array.from(item.widget.querySelectorAll('button'));
+        buttons.forEach((b,i)=>{b.disabled=select.disabled || options[i].disabled;b.setAttribute('aria-pressed',String(options[i].selected));});
+        const index=Math.max(0,options.findIndex(o=>o.selected)),indicator=item.widget.querySelector('.segment-indicator'),active=buttons[index];
+        if(indicator && active){
+          item.place=()=>{
+            if(!indicator.isConnected || !active.isConnected)return;
+            indicator.style.width=active.offsetWidth+'px';indicator.style.height=active.offsetHeight+'px';
+            indicator.style.transform=`translate(${active.offsetLeft}px,${active.offsetTop}px)`;
+          };
+          requestAnimationFrame(item.place);
+          if(!item.observer){item.observer=new ResizeObserver(()=>item.place?.());item.observer.observe(item.widget);}
+        }
       }else{
         item.widget.disabled=select.disabled;item.widget.setAttribute('aria-label',label(select));
         const option=select.selectedOptions[0];

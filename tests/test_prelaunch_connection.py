@@ -108,7 +108,10 @@ class ConnectionOnboardingTests(unittest.IsolatedAsyncioTestCase):
         rows=self.h.db.execute('SELECT data FROM outbox WHERE recipient_id=1').fetchall()
         self.assertEqual(len(rows),1)
         payload=self.h.cipher.open_payload(json.loads(rows[0][0]))
-        self.assertIn('Не ты подключил Nyan?',payload['text'])
+        self.assertIn('Аккаунт подключён',payload['text'])
+        self.assertNotIn('/check',payload['text'])
+        self.assertIn('ny:check',str(payload['keyboard']))
+        self.assertIn('Открыть статистику',str(payload['keyboard']))
 
     async def test_first_test_button_allows_real_pipeline_own_edits_and_deletions(self):
         await self.handlers['callback'](SimpleNamespace(id='test',data='ny:set:own:1',

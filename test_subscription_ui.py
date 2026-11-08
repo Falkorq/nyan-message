@@ -55,7 +55,7 @@ class TestSubscriptionUI:
             label += '\nСрок: '+datetime.fromtimestamp(status['pro_until'], timezone(timedelta(hours=3))).strftime('%d.%m.%Y %H:%M:%S МСК')
         text = (f'<b>Тест подписки</b>\n\n{self.test_account}\n<b>{label}</b>\n\n'
                 'Бесплатное переключение тарифа. История и покупки сохраняются. '
-                'После переключения обновите Mini App.')
+                'После переключения обнови Приложение.')
         kb = types.InlineKeyboardMarkup()
         for row in [[('Pro · 30 дней', 'pro30'), ('Pro · 5 минут', 'pro5m')],
                     [('Free', 'free'), ('Завершить срок', 'expire')], [('Обычный тариф', 'normal')]]:

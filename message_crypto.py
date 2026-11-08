@@ -6,6 +6,7 @@ import json
 import os
 import re
 import unicodedata
+import zlib
 import regex as unicode_regex
 from collections import Counter
 from pathlib import Path
@@ -15,9 +16,18 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from dotenv import dotenv_values
 
 VERSION = 'aes256gcm-v1'
+BLOB_MAGIC = b'NYANDB2'
+BLOB_VERSION = 1
+BLOB_CODEC_RAW = 0
+BLOB_CODEC_ZLIB = 1
+BLOB_HEADER_SIZE = len(BLOB_MAGIC) + 3
 FIELDS = ('text', 'caption', 'details')
 STATS_FIELD = '_encrypted_stats'
 ENV_KEY = 'MESSAGE_ENCRYPTION_KEY'
+
+
+def is_record_blob(value):
+    return isinstance(value, (bytes, bytearray, memoryview)) and bytes(value).startswith(BLOB_MAGIC)
 
 
 class EncryptionError(ValueError):
@@ -31,6 +41,13 @@ def protected(value):
 def content_fingerprint(record):
     fields = {k: record.get(k) for k in ('text','caption','type','file_unique_id','details','metadata')}
     return hashlib.sha256(json.dumps(fields,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
+
+
+def content_identity(record):
+    """Common export/Business representation; excludes account-specific media IDs."""
+    text=record.get('text') or record.get('caption') or ''
+    if not isinstance(text,str):return None
+    return hashlib.sha256(json.dumps([record.get('type') or 'unknown',text],ensure_ascii=False).encode()).hexdigest()
 
 
 def text_metrics(record):
@@ -110,6 +127,43 @@ class MessageCipher:
         except (InvalidTag,UnicodeError,ValueError):
             raise EncryptionError('Не удалось проверить целостность зашифрованной записи.') from None
 
+    def seal_record_blob(self, record):
+        """Compress and encrypt one complete message record for storage."""
+        if not isinstance(record, dict):
+            raise EncryptionError('Запись сообщения должна быть JSON-объектом.')
+        payload = json.dumps(record, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+        compressed = zlib.compress(payload, 9)
+        if len(compressed) < len(payload):
+            codec, data = BLOB_CODEC_ZLIB, compressed
+        else:
+            codec, data = BLOB_CODEC_RAW, payload
+        header = BLOB_MAGIC + bytes((BLOB_VERSION, codec, 0))
+        nonce = os.urandom(12)
+        return header + nonce + self.aes.encrypt(nonce, data, header)
+
+    def open_record_blob(self, blob):
+        """Open a storage v2 BLOB; never accepts arbitrary bytes as a record."""
+        try:
+            raw = bytes(blob)
+        except (TypeError, ValueError):
+            raise EncryptionError('Повреждённый формат записи.') from None
+        if len(raw) < BLOB_HEADER_SIZE + 12 + 16 or not raw.startswith(BLOB_MAGIC):
+            raise EncryptionError('Повреждённый формат записи.')
+        header = raw[:BLOB_HEADER_SIZE]
+        version, codec, flags = header[len(BLOB_MAGIC):]
+        if version != BLOB_VERSION or flags != 0 or codec not in (BLOB_CODEC_RAW, BLOB_CODEC_ZLIB):
+            raise EncryptionError('Неподдерживаемый формат записи.')
+        nonce, ciphertext = raw[BLOB_HEADER_SIZE:BLOB_HEADER_SIZE + 12], raw[BLOB_HEADER_SIZE + 12:]
+        try:
+            payload = self.aes.decrypt(nonce, ciphertext, header)
+            data = zlib.decompress(payload) if codec == BLOB_CODEC_ZLIB else payload
+            record = json.loads(data.decode('utf-8'))
+            if not isinstance(record, dict):
+                raise ValueError()
+            return record
+        except (InvalidTag, UnicodeError, ValueError, zlib.error):
+            raise EncryptionError('Не удалось проверить целостность записи.') from None
+
     def validate_record(self, record, authenticate=False):
         if not isinstance(record,dict):
             raise EncryptionError('Запись сообщения должна быть JSON-объектом.')
@@ -131,7 +185,7 @@ class MessageCipher:
                 raise EncryptionError('У зашифрованной записи отсутствует расчётный снимок.')
         else:
             chars,words=text_metrics(record)
-            summary={'chars':chars,'words':dict(words),'fingerprint':content_fingerprint(record)}
+            summary={'chars':chars,'words':dict(words),'fingerprint':content_fingerprint(record),'identity':content_identity(record)}
             result[STATS_FIELD]=self.seal(json.dumps(summary,ensure_ascii=False),STATS_FIELD)
         for field in FIELDS:
             if field in record:
@@ -211,6 +265,9 @@ class MessageCipher:
                 continue
             for row in db.execute(f'SELECT data FROM {table} WHERE data IS NOT NULL'):
                 try:
+                    if is_record_blob(row[0]):
+                        self.open_record_blob(row[0])
+                        continue
                     value=json.loads(row[0])
                     if table in ('messages','archive_versions'):
                         self.validate_record(value)

@@ -102,7 +102,17 @@ def enrich_overview(repository, owner, account, period, rows, now=None):
         # Charts consistently use dated detailed history, never retained totals.
         values = [row['metrics'][f'h_{i}'] for i in range(24)]
         hours = [a + b for a, b in zip(hours, values)]
+    start, end = period_bounds(period, now)
+    scope = repository.check_account(owner, account)
+    history = repository.db.execute('SELECT MIN(first_at) FROM business_chat_stats WHERE owner_id=? AND account_id IN ('+
+        ','.join('?' for _ in scope)+')', (owner,*scope)).fetchone()[0] if scope else None
+    context = dict(start=start,end=end,progress=progress,unknown=sum(r['undetailed'] for r in rows))
+    comparisons = {} if start is None else {
+        'comparison': comparison(repository,owner,account,None,context,now),
+        'mine_comparison': comparison(repository,owner,account,None,context,now,side='o')}
     return {'days': chart, 'hours': hours, 'mine': mine_data(metrics),
+            **comparisons, 'history_since':history,
+            'recommended_period':'all' if history and now-history<7*86400 else '7' if not history or now-history<14*86400 else '30',
             'media_summary': {'voice':metrics['o_media_voice']+metrics['p_media_voice'],
                              'voice_seconds':metrics['o_voice_seconds']+metrics['p_voice_seconds'],
                              'video_note':metrics['o_media_video_note']+metrics['p_media_video_note'],
@@ -178,15 +188,19 @@ def enrich_detail(repository, owner, account, chat, period, data, now=None, side
             'comparison': None if period == 'all' else comparison(repository, owner, account, chat, data, now)}
 
 
-def comparison(repository, owner, account, chat, data, now):
+def comparison(repository, owner, account, chat, data, now, side=None):
     span = data['end'] - data['start']
-    continuous = max(data['progress']['coverage_start'], data['progress'].get(f'continuous_{account}', 0))
+    accounts = repository.check_account(owner,account)
+    continuous = max([data['progress']['coverage_start'], *[data['progress'].get(f'continuous_{a}',0) for a in accounts]])
     if data['start'] - span < continuous or not data['progress'].get('backfill_complete') or data['unknown']:
         return {'available': False}
     def count(start, end):
-        return repository.db.execute('SELECT COUNT(*) FROM business_stats_seen WHERE account_id=? AND chat_id=? '
-                                     'AND detailed=1 AND sent_at>=? AND sent_at<?', (account, chat, start, end)).fetchone()[0]
-    current = count(data['start'], now + 1)
-    previous = count(data['start'] - span, now + 1 - span)
+        if not accounts:return 0
+        return repository.db.execute('SELECT COUNT(*) FROM business_stats_seen WHERE account_id IN ('+','.join('?' for _ in accounts)+') '
+            'AND detailed=1 AND sent_at>=? AND sent_at<?'+(' AND chat_id=?' if chat is not None else '')+
+            (' AND side=?' if side else ''),(*accounts,start,end,*((chat,) if chat is not None else ()),*((side,) if side else ()))).fetchone()[0]
+    cutoff=min(now+1,data['end'])
+    current = count(data['start'], cutoff)
+    previous = count(data['start'] - span, cutoff - span)
     return {'available': True, 'current': current, 'previous': previous,
             'percent': round((current - previous) * 100 / previous, 1) if previous else None}

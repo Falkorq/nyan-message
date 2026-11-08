@@ -173,9 +173,8 @@ class StarsPayments:
             # Old one-off invoices remain payable and idempotent after migration.
             self.billing.memberships.credit('stars', payment.telegram_payment_charge_id,
                 order['id'], payment.total_amount, payment.currency)
-        await self.bot.send_message(message.chat.id,
-            'Оплата ' + order['amount'] + ' ⭐ подтверждена. Pro доступен.\n'
-            'Заказ: ' + order['id'] + '\nСрок и автосписание: /subscription', reply_markup=statistics_keyboard())
+        from product_copy import PRO_ACTIVATED
+        await self.bot.send_message(message.chat.id, PRO_ACTIVATED, reply_markup=statistics_keyboard(False))
 
     def subscription_changed(self, update, update_id):
         sub = self.db.execute('SELECT * FROM star_subscriptions WHERE invoice_payload=?', (update.invoice_payload,)).fetchone()

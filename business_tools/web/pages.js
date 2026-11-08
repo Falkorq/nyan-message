@@ -5,12 +5,17 @@
   function selectSettings(key){
     state.settingsPanel=key;
     document.querySelectorAll('[data-settings-panel]').forEach(el=>el.hidden=el.dataset.settingsPanel!==key);
+    const tabs=$('settings-segments').querySelector('.hub-segments');
+    const index=Math.max(0,['notifications','data','appearance'].indexOf(key));
+    if(tabs)tabs.style.setProperty('--segment-index',index);
     document.querySelectorAll('#settings-segments button').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.settingsTab===key)));
   }
   const tabs=segments([['notifications','Уведомления'],['data','Данные'],['appearance','Оформление']],'notifications',selectSettings,'Раздел настроек');
   tabs.querySelectorAll('button').forEach((el,i)=>el.dataset.settingsTab=['notifications','data','appearance'][i]);
   $('settings-segments').append(tabs);selectSettings('notifications');
   $('manage-data').onclick=()=>botAction('data');
+  $('app-reload').onclick=reloadApplication;
+  $('app-version').textContent='Версия приложения: '+document.querySelector('meta[name=nyan-build]').content;
   $('settings-archive').onclick=()=>openArchive();
   $('membership-action').onclick=()=>botAction('subscription');
   $('notification-retry').onclick=()=>document.dispatchEvent(new CustomEvent('nyan-settings-page'));
@@ -19,7 +24,7 @@
     const until=Number(data.pro_until),pro=data.plan==='pro',expired=!pro && until>0;
     $('membership-status').textContent=pro?(data.complimentary?'Pro · по приглашению':until>0?'Pro до '+new Date(until*1000).toLocaleDateString('ru-RU',{timeZone:'Europe/Moscow',day:'numeric',month:'long',year:'numeric'}):'Pro'):expired?'Free · Pro завершён':'Бесплатный тариф Free';
     $('membership-note').textContent=pro?(data.complimentary?'Все возможности доступны.':until>Date.now()/1000 && until-Date.now()/1000<=7*86400?'Продли заранее — оставшиеся дни сохранятся.':'Подробная статистика, архив и карточки.'):expired?'Уведомления работают бесплатно. Верни доступ к архиву и статистике.':'Уведомления и общие счётчики доступны бесплатно.';
-    $('membership-action').textContent=pro?(data.complimentary || data.test_mode || !until?'Моя подписка':'Продлить Pro'):expired?'Вернуть Pro':'Возможности Pro';
+    $('membership-action').textContent=pro?(data.complimentary || data.test_mode || !until?'Подписка':'Продлить Pro'):expired?'Вернуть Pro':'Что откроет Pro';
     if(data.test_mode){$('membership-status').textContent+=' · тест';$('membership-note').textContent='Тестовый тариф. Покупки открываются отдельно в боте.';}
     $('settings-archive').textContent=pro?'Архив переписки':'Архив переписки · Pro';
   }
@@ -67,7 +72,7 @@
       const item=node('div',undefined,'connection-account'),copy=node('div');
       copy.append(node('strong',accounts.get(Number(row.account_id)) || 'Аккаунт · '+String(row.account_id).slice(-4)),node('p',labels[row.state] || 'Состояние неизвестно','note'));
       if(['not_connected','disconnected'].includes(row.state))copy.append(node('p','Подключай Nyan из этого аккаунта Telegram.','note'));
-      const action=row.state==='paused'?button('Управлять сохранением',()=>botAction('data')):['not_connected','disconnected'].includes(row.state)?button('Подключить в боте',()=>botAction('connect')):row.state==='waiting'?button('Проверить сообщение',()=>botAction('check')):null;
+      const action=row.state==='paused'?button('Управлять сохранением',()=>botAction('data')):['not_connected','disconnected'].includes(row.state)?button('Подключить в боте',()=>botAction('connect')):row.state==='waiting'?button('Проверить сообщения',()=>botAction('check')):null;
       item.append(copy);if(action)item.append(action);box.append(item);
     }
     const ready=states.filter(row=>['connected','waiting'].includes(row.state)).length,paused=states.filter(row=>row.state==='paused').length;

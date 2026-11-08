@@ -4,13 +4,16 @@ Periods select the sending date (also for edits/deletions); responses and starts
 select the date of the responding/starting message. All intervals are half-open.
 """
 import json
+import logging
 import time
 from collections import Counter
 from datetime import datetime, timedelta, timezone
-from message_crypto import text_metrics, content_fingerprint
+from message_crypto import text_metrics, content_fingerprint, content_identity
+
+log = logging.getLogger(__name__)
 
 MOSCOW = timezone(timedelta(hours=3), "Europe/Moscow")
-PERIODS = {"today": "Сегодня", "7": "7 дней", "30": "30 дней", "all": "Всё время"}
+PERIODS = {"today": "Сегодня", "7": "7 дней", "30": "30 дней", "all": "Всё время", "month":"Прошлый месяц"}
 PAUSE = 4 * 3600
 
 
@@ -19,6 +22,9 @@ def period_bounds(period="all", now=None):
         raise ValueError("Неизвестный период")
     now = int(time.time()) if now is None else int(now)
     midnight = datetime.fromtimestamp(now, MOSCOW).replace(hour=0, minute=0, second=0, microsecond=0)
+    if period == 'month':
+        end=midnight.replace(day=1)
+        return int((end-timedelta(days=1)).replace(day=1).timestamp()),int(end.timestamp())
     start = None if period == "all" else int((midnight - timedelta(days=(1 if period == "today" else int(period)) - 1)).timestamp())
     return start, int((midnight + timedelta(days=1)).timestamp())
 
@@ -82,6 +88,7 @@ class AnalyticsRepository:
             "chars": "INTEGER", "kind": "TEXT", "duration": "INTEGER",
             "deleted_at": "INTEGER", "edits": "INTEGER NOT NULL DEFAULT 0",
             "fingerprint": "TEXT", "detailed": "INTEGER NOT NULL DEFAULT 0",
+            "identity_fingerprint": "TEXT",
             "counted": "INTEGER NOT NULL DEFAULT 1",
         }.items():
             if name not in columns:
@@ -98,6 +105,7 @@ class AnalyticsRepository:
         CREATE TABLE IF NOT EXISTS business_stats_daily(
           account_id INTEGER NOT NULL,chat_id INTEGER NOT NULL,day TEXT NOT NULL,
           metrics TEXT NOT NULL DEFAULT '{}', PRIMARY KEY(account_id,chat_id,day));
+        CREATE INDEX IF NOT EXISTS business_seen_period ON business_stats_seen(account_id,sent_at,side) WHERE detailed=1;
         CREATE TABLE IF NOT EXISTS business_stats_chat_metrics(
           account_id INTEGER NOT NULL,chat_id INTEGER NOT NULL,metrics TEXT NOT NULL DEFAULT '{}',
           PRIMARY KEY(account_id,chat_id));
@@ -110,6 +118,7 @@ class AnalyticsRepository:
           connection_id TEXT NOT NULL,chat_id INTEGER NOT NULL,message_id INTEGER NOT NULL,
           event TEXT NOT NULL,version TEXT NOT NULL,detected_at INTEGER NOT NULL,
           PRIMARY KEY(connection_id,chat_id,message_id,event,version));
+        CREATE INDEX IF NOT EXISTS business_event_time ON business_stats_events(detected_at,connection_id,chat_id,message_id);
         CREATE TABLE IF NOT EXISTS business_stats_progress(
           name TEXT PRIMARY KEY,value INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS business_stats_ui(
@@ -119,6 +128,23 @@ class AnalyticsRepository:
         self.db.execute("INSERT OR IGNORE INTO business_stats_progress VALUES('coverage_start',?)", (int(time.time()),))
         self.db.execute("INSERT OR IGNORE INTO business_stats_progress VALUES('schema',2)")
         self.db.commit()
+
+    def _ensure_seed(self, owner_id, account_id=None, chat_id=None):
+        """Pull a peer's imported conversation once, before ordinary reads.
+
+        Any failure leaves normal statistics untouched and is retried on the
+        next visit because no seed marker was written.
+        """
+        if not self.seed_history_enabled:
+            return
+        try:
+            from .seed_history import ensure_peer_seed, ensure_peer_seeds
+            if account_id is not None and chat_id is not None:
+                ensure_peer_seed(self, owner_id, account_id, chat_id)
+            else:
+                ensure_peer_seeds(self, owner_id)
+        except Exception:
+            log.warning('Сид истории собеседника отложен')
 
     def check_account(self, owner_id, account_id=None):
         accounts = [a for a, o in self.routes.items() if o == owner_id]
@@ -210,6 +236,10 @@ class AnalyticsRepository:
         # A digest suffices for event deduplication; never store or log message text here.
         return record['_stats_metrics']['fingerprint'] if '_stats_metrics' in record else content_fingerprint(record)
 
+    @staticmethod
+    def identity(record):
+        return record['_stats_metrics'].get('identity') if '_stats_metrics' in record else content_identity(record)
+
     def stats_source(self, record):
         cipher = getattr(self, 'message_cipher', None)
         return cipher.stats_record(record) if cipher else record
@@ -217,7 +247,36 @@ class AnalyticsRepository:
     def statistics_connection(self, connection_id, account_id, chat_id, message_id):
         imported = self.db.execute('SELECT connection_id FROM business_stats_imported '
             'WHERE account_id=? AND chat_id=? AND message_id=?', (account_id,chat_id,message_id)).fetchone()
-        return imported[0] if imported else connection_id
+        if imported:
+            return imported[0]
+        return connection_id
+
+    def adopt_seed(self, connection_id, account_id, message_id, record):
+        """Bind a real account identity to one unclaimed metadata occurrence."""
+        if connection_id.startswith('seed:'):return
+        chat=record['chat_id']
+        if self.db.execute('SELECT 1 FROM business_stats_seen WHERE account_id=? AND chat_id=? AND message_id=? '
+                           "AND connection_id NOT LIKE 'seed:%'",(account_id,chat,message_id)).fetchone():return
+        side='o' if record.get('sender_id')==account_id else 'p'
+        row=self.db.execute("SELECT connection_id,message_id FROM business_stats_seen WHERE account_id=? AND chat_id=? "
+                            "AND sent_at=? AND side=? AND (identity_fingerprint=? OR fingerprint=?) AND connection_id LIKE 'seed:%' AND detailed=1 AND counted=1 "
+                            'ORDER BY message_id LIMIT 1',
+                            (account_id,chat,record.get('sent_at'),side,self.identity(record),self.fingerprint(record))).fetchone()
+        if not row:
+            # Old seeds have no common identity and cannot be reconstructed
+            # from aggregate counters. Prefer an explicit conservative overlap.
+            chars,_=text_metrics(record)
+            row=self.db.execute("SELECT connection_id,message_id FROM business_stats_seen WHERE account_id=? AND chat_id=? "
+                                "AND sent_at=? AND side=? AND chars=? AND kind=? AND identity_fingerprint IS NULL "
+                                "AND connection_id LIKE 'seed:%' AND detailed=1 AND counted=1 ORDER BY message_id LIMIT 1",
+                                (account_id,chat,record.get('sent_at'),side,chars,record.get('type') or 'unknown')).fetchone()
+            if row:self.db.execute("UPDATE business_history_seeds SET state='partial',reason='ambiguous_live_identity' WHERE account_id=? AND chat_id=?",(account_id,chat))
+        if row:
+            self.db.execute('UPDATE business_stats_seen SET connection_id=?,message_id=? WHERE connection_id=? AND chat_id=? AND message_id=?',
+                            (connection_id,message_id,row[0],chat,row[1]))
+            self.db.execute('UPDATE business_seed_origins SET target_connection=?,target_message=? '
+                            'WHERE account_id=? AND chat_id=? AND target_connection=? AND target_message=?',
+                            (connection_id,message_id,account_id,chat,row[0],row[1]))
 
     def record_details(self, connection_id, account_id, message_id, record):
         from .repository import STOP_WORDS
@@ -239,8 +298,8 @@ class AnalyticsRepository:
         before, after = self._neighbors(account_id, record["chat_id"], stamp, connection_id, message_id)
         self._link(before, after, -1)
         self.db.execute("UPDATE business_stats_seen SET account_id=?,sent_at=?,side=?,chars=?,kind=?,duration=?,"
-                        "fingerprint=?,detailed=1 WHERE connection_id=? AND chat_id=? AND message_id=?",
-                        (account_id, stamp, side, chars, kind, duration, self.fingerprint(record), *key))
+                        "fingerprint=?,identity_fingerprint=?,detailed=1 WHERE connection_id=? AND chat_id=? AND message_id=?",
+                        (account_id, stamp, side, chars, kind, duration, self.fingerprint(record), self.identity(record), *key))
         current = dict(account_id=account_id, chat_id=record["chat_id"], sent_at=stamp, side=side)
         self._link(before, current)
         self._link(current, after)
@@ -308,8 +367,8 @@ class AnalyticsRepository:
                     self._daily_add(account_id, chat_id, day_of(row["sent_at"]),
                                     {f"{row['side']}_deleted": 1, f"delete_{row['side']}_{max(0, now-row['sent_at'])}": 1})
             else:
-                self.db.execute("UPDATE business_stats_seen SET edits=edits+1,fingerprint=? "
-                                "WHERE connection_id=? AND chat_id=? AND message_id=?", (digest, *key))
+                self.db.execute("UPDATE business_stats_seen SET edits=edits+1,fingerprint=?,identity_fingerprint=? "
+                                "WHERE connection_id=? AND chat_id=? AND message_id=?", (digest, self.identity(record), *key))
                 if row and row["detailed"]:
                     self._daily_add(account_id, chat_id, day_of(row["sent_at"]),
                                     {f"{row['side']}_edited": int(not row["edits"]), f"{row['side']}_edits": 1})
@@ -331,6 +390,7 @@ class AnalyticsRepository:
                                " ORDER BY d.day", args).fetchall()
 
     def analytics(self, owner_id, account_id, chat_id, period="all", now=None, side="both", page=0, word_limit=5):
+        self._ensure_seed(owner_id, account_id, chat_id)
         self.check_account(owner_id, account_id)
         legacy = self.stat(owner_id, account_id, chat_id)
         if not legacy:
@@ -382,6 +442,7 @@ class AnalyticsRepository:
                     period=period, start=start, end=end, activity_days=activity_days)
 
     def filtered_chats(self, owner_id, account_id=None, period="all", now=None):
+        self._ensure_seed(owner_id, account_id)
         accounts = self.check_account(owner_id, account_id)
         if not accounts:
             return []

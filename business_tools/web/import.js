@@ -31,7 +31,6 @@
     const p=job.preview;
     if(p){
       preview.append(node('h3',p.name),rows([['Сообщений',fmt(p.messages)],['От тебя',fmt(p.own)],['От собеседника',fmt(p.peer)],['Период',`${importDate(p.first_at)} — ${importDate(p.last_at)}`]]));
-      if(p.service)preview.append(node('p',`${fmt(p.service)} служебных записей не входят в число сообщений.`,'note'));
     }
     if(job.state==='reading')progress.textContent='Проверяем экспорт…';
     if(job.state==='preview')progress.textContent='Файл проверен. Подтверди добавление в статистику.';
@@ -50,14 +49,14 @@
     const accounts=state.overview?.accounts || [];
     account.replaceChildren(...accounts.map(a=>{const o=node('option',a.name);o.value=a.id;return o;}));
     const selected=$('account').value;if(selected)account.value=selected;
-    if(!accounts.length){message('Сначала дождитесь загрузки данных подключения.');$('import-upload').disabled=true;return;}
+    if(!accounts.length){message('Дождись загрузки подключения.');$('import-upload').disabled=true;return;}
     if(!busy)await poll();
   };
   file.onchange=()=>{message('');$('import-upload').disabled=busy || !file.files.length;};
   $('import-upload').onclick=()=>{
     const selected=file.files[0];
     if(!selected || busy)return;
-    if(!/\.json$/i.test(selected.name)){message('Выбери result.json из экспорта одного чата.');return;}
+    if(!/\.json$/i.test(selected.name)){message('Выбери JSON-файл экспорта одного чата.');return;}
     if(selected.size>128*1024*1024){message('Максимальный размер файла — 128 МБ. Экспортируй один чат без медиа.');return;}
     if(!account.value){message('Для импорта нужно подключение к боту.');return;}
     busy=true;message('');$('import-upload').disabled=true;progress.textContent='Загружаем файл…';
@@ -92,7 +91,7 @@
   $('import-cancel').onclick=cancel;$('import-another').onclick=cancel;
   $('import-result').onclick=()=>{
     if(!job?.preview)return;
-    state.period='all';state.overview=null;state.overviewAt=0;$('account').value='';
+    state.periodTouched=true;state.periodInitialized=true;state.period='all';state.overview=null;state.overviewAt=0;$('account').value='';
     closeSheets();navigate('chats',{account_id:0,chat_id:job.preview.chat_id});
   };
   dialog.addEventListener('close',()=>clearTimeout(timer));

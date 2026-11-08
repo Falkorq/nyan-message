@@ -1,4 +1,6 @@
 import time
+import asyncio
+import weakref
 from collections import defaultdict, deque
 import uuid
 from html import escape
@@ -20,6 +22,7 @@ class ProfileMonitorService:
         self.notifier = notifier
         self.access_check = access_check
         self.manual_requests=defaultdict(deque)
+        self.check_locks=weakref.WeakValueDictionary()
 
     def manual_budget(self, owner):
         now=time.monotonic()
@@ -80,20 +83,45 @@ class ProfileMonitorService:
         return True
 
     async def check_row(self, row, notify=True):
+        key=(row['owner_id'],row['user_id'])
+        lock=self.check_locks.setdefault(key,asyncio.Lock())
+        async with lock:
+            fresh=self.repo.get(*key)
+            if not fresh or not fresh['enabled'] or fresh['generation']!=row['generation']:
+                return []
+            return await self._check_current(fresh,notify)
+
+    async def _check_current(self, row, notify):
+        def active():
+            self.require_access(row['owner_id'])
+            fresh=self.repo.get(row['owner_id'],row['user_id'])
+            return fresh and fresh['enabled'] and fresh['generation']==row['generation']
         self.require_access(row["owner_id"])
         old = self.repo.snapshot(row)
         snapshot, entity = await self.telegram.fetch(
             row["user_id"], access_hash=row["access_hash"], username=row["username"],
             allow_id_search=False,
         )
-        self.require_access(row["owner_id"])
+        if not active():return []
         changes = compare_snapshots(old, snapshot)
         photo_path = None
         if old.photo_id != snapshot.photo_id and snapshot.photo_id:
             settings = self.repo.settings(row["owner_id"])
             if settings["keep_photos"]:
                 photo_path = await self.telegram.download_photo(entity, snapshot.user_id, snapshot.photo_id)
-        self.require_access(row["owner_id"])
+        def discard_photo():
+            # Shared paths are unlinked by the sweeper only when unreferenced.
+            if photo_path:
+                self.repo.db.execute('INSERT OR IGNORE INTO profile_photo_cleanup VALUES(?)',(photo_path,))
+                self.repo.db.commit()
+        try:
+            valid=active()
+        except PermissionError:
+            discard_photo()
+            raise
+        if not valid:
+            discard_photo()
+            return []
         batch_id = uuid.uuid4().hex
         self.repo.save_check(
             row["owner_id"], old, snapshot, changes, batch_id, photo_path,

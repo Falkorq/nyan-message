@@ -1,4 +1,5 @@
 import time
+import uuid
 
 from .models import ProfileSnapshot
 
@@ -52,12 +53,15 @@ class ProfileRepository:
             keep_photos INTEGER NOT NULL DEFAULT 1,
             notification_format TEXT NOT NULL DEFAULT 'compact'
         );
+        CREATE TABLE IF NOT EXISTS profile_photo_cleanup(path TEXT PRIMARY KEY);
         """)
         columns = {row[1] for row in self.db.execute("PRAGMA table_info(profile_watchers)")}
         if "access_hash" not in columns:
             self.db.execute("ALTER TABLE profile_watchers ADD COLUMN access_hash INTEGER")
         if 'last_attempt_at' not in columns:
             self.db.execute('ALTER TABLE profile_watchers ADD COLUMN last_attempt_at INTEGER NOT NULL DEFAULT 0')
+        if 'generation' not in columns:
+            self.db.execute("ALTER TABLE profile_watchers ADD COLUMN generation TEXT NOT NULL DEFAULT ''")
         # БД старых версий могла создать watchers без строки настроек; без неё INNER JOIN
         # в due() навсегда исключает владельца из проверки.
         self.db.execute(
@@ -86,6 +90,8 @@ class ProfileRepository:
         )
         if snapshot.photo_id:
             self.add_photo(owner_id, snapshot.user_id, snapshot.photo_id, photo_path, now)
+        self.db.execute('UPDATE profile_watchers SET generation=? WHERE owner_id=? AND user_id=?',
+                        (uuid.uuid4().hex, owner_id, snapshot.user_id))
         self.ensure_settings(owner_id)
         self.db.commit()
 
@@ -115,7 +121,7 @@ class ProfileRepository:
 
     def disable(self, owner_id, user_id):
         self.db.execute(
-            "UPDATE profile_watchers SET enabled=0 WHERE owner_id=? AND user_id=?", (owner_id, user_id)
+            "UPDATE profile_watchers SET enabled=0,generation=? WHERE owner_id=? AND user_id=?", (uuid.uuid4().hex, owner_id, user_id)
         )
         self.db.commit()
 

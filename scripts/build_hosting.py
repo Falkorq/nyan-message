@@ -8,7 +8,7 @@ import json
 from pathlib import Path, PurePosixPath
 import re
 import stat
-from urllib.parse import urlsplit, unquote
+from urllib.parse import urlsplit, unquote, parse_qs
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -27,66 +27,99 @@ class References(HTMLParser):
 def digest(data):return hashlib.sha256(data).hexdigest()
 
 
-def instruction(archive,release_date):
+def instruction(archive,release_date,static_version):
     return f'''# Обновление Nyan message · {release_date}
 
-Архив: `{archive}`. Это полный текущий код для обновления существующего
-хостинга: `app.py` находится в корне, папки модулей и ресурсов сохранены.
-Включены preflight и корректное завершение, онбординг, Free/Pro, пробник,
-нативная Stars-подписка, СБП, реферальный баланс, ручные заявки на вывод,
-аналитика, свайп панелей и контроль размера SQLite. Это локально проверенная
-сборка; живые платежи и устройства остаются гейтом закупки.
+Архив: `{archive}`. Полный текущий код для обновления существующего
+приложения: `app.py` лежит в корне, папки модулей и ресурсов сохранены.
+Версия статических CSS/JS: `{static_version}`.
 
-В архиве нет `.env`, баз SQLite и WAL/SHM, ключей, Telegram-сессий,
-пользовательских фото, резервных копий, тестов и локальных отчётов.
-`test_subscription_ui.py` включён намеренно: это используемая приложением
-панель тестового тарифа, доступ к которой проверяется сервером.
+Минимум: Python 3.11. Проверены Python 3.11.16 и 3.14.4.
+Исправлены область аккаунта, поиск, фильтры, страницы и экспорт архива,
+гонки профилей, копирование частичных дней, восстановление worker оплаты,
+порционная очистка/backfill и адресное удаление входящей очереди.
+D5 Wrapped сохраняет все аккаунты и всю известную историю, включая импорт.
+Отложенные пользователем F1 (поддельный импорт), F2/F4 (Stars) не исправлены.
+В сборке с брендингом добавлены фирменный логотип, прозрачный логотип
+первой загрузки и новая аватарка в иконках и шапках. Первая загрузка без
+искусственной задержки; при ошибке остаются доступными повтор и помощь.
+У логотипа и загрузки нет отдельных цветных подложек; вариант начертания
+выбирается по светлой/тёмной теме, чтобы логотип оставался читаемым.
+Ссылки новых кнопок бота содержат app_version. В «Настройки → Оформление»
+добавлена «Перезагрузить приложение»: документ и основные JS/CSS получают
+новый ключ кеша, оформление и sessionStorage сохраняются. HTML отдаётся
+с no-store и без условного 304. Старые сообщения и URL, заданный вручную
+в BotFather, сами не меняются — при необходимости укажи адрес
+`https://ТВОЙ-ДОМЕН/?app_version={static_version}` в настройках кнопки Mini App.
+WEBAPP_URL в .env оставь корневым адресом без query-параметров.
+Период аналитики теперь сгруппирован с действиями заголовка, сортировка и
+период списка чатов занимают равные колонки. У сегментированных переключателей
+остаётся один движущийся индикатор без второго ripple при удержании.
+Геометрия строк проверена длительным нажатием мышью и касанием, включая
+отмену движения пальцем, обычную/сокращённую/выключенную анимацию.
+Отдельно исправлен конфликт min-height: средние строки раньше имели 88 px,
+а :active переключал их на 76 px. Устаревшие размеры удалены; первая,
+средняя, последняя и единственная строки используют общий размер без
+изменения при нажатии. Компактная плотность сохраняется.
+Оригинал фирменной аватарки: `assets/branding/nyan-message-avatar.png`.
+Это не меняет фото самого Telegram-бота: его при необходимости установи
+отдельно через BotFather. Сборка не обращается к Telegram.
 
-1. Остановите существующий бот. Сохраните резервную копию рабочего каталога,
-   `.env`, базы с её WAL/SHM, текущего `erasure-guard.aes` и Telegram-сессии.
-2. Распакуйте содержимое архива в каталог существующего `app.py` с заменой
-   файлов кода и ресурсов. Рабочие `.env`, базу, профильные данные и журнал
-   удалений оставьте на месте. Существующий ключ шифрования не меняйте и
-   генератор ключей при обновлении не запускайте.
-3. Обновите зависимости: `python -m pip install -r requirements.txt`.
-4. Сохраните существующие адреса, порты, сертификаты, права и платёжные
-   настройки. Проверьте корректный `BOT_USERNAME` и текущий `WEBAPP_URL`:
-   они используются для переходов из Mini App в вашего бота.
-5. Запустите прежней командой `python app.py` либо оставьте `PY_FILE=app.py`
-   в панели хостинга. Изменения схемы выполняются приложением автоматически.
-   Не запускайте второй экземпляр с тем же токеном.
-6. Полностью закройте и заново откройте Mini App. Версия локальных CSS/JS —
-   `20261106-traffic`; загружать нужно всю папку `business_tools/web` и все
-   Python-модули, включая новый `business_tools/web_engagement.py`.
-7. На тестовом аккаунте проверьте `/start`, `/connect`, `/check`, `/status`,
-   уведомления о правке и удалении, Free/Pro, архив, срок подписки и переход
-   к боту с закрытием приложения. Сверьте /status и статистику после запуска.
-   Повторите сценарий на iPhone, Android и ПК до закупки.
+В архиве нет `.env`, баз SQLite, WAL/SHM, ключей, Telegram-сессий,
+пользовательских фото, резервных копий и локальных тестов/отчётов.
+`test_subscription_ui.py` включён намеренно: приложение импортирует эту
+панель управления тестовым тарифом; доступ ограничен сервером.
 
-Для СБП через Platega задайте PLATEGA_PAYMENTS_ENABLED=1, PLATEGA_MERCHANT_ID
-и PLATEGA_SECRET. В кабинете Platega укажите HTTPS callback:
-WEBAPP_URL/payments/webhooks/platega. Покупка даёт 30 дней Pro, без автосписаний.
-Без включения провайдера СБП отображается информационно. Цена и доступные
-способы определяются конфигурацией сервера; настройка описана в документации проекта.
-Stars: PRO_PRICE_STARS=199, нативное списание каждые 30 дней. Старые счета
-сохраняют свои условия. Проверьте оплату, повтор квитанции, отмену и настоящий
-следующий период подписки — локальный тест не заменяет автопродление.
-Пробник: PRO_BONUS_CHANNEL=@nyanPJ, бот должен быть администратором канала.
-В BotFather включите inline mode для кнопки «Поделиться» в рефералке;
-при выключенном inline используется обычная ссылка публикации.
-REFERRAL_TEST_USER_IDS дополняет тестовые исключения. Награда 40% выдаётся
-только после ввода владельцем фактической чистой RUB-выручки в /admin.
-Проверьте новую пару (+3 дня, лимит 30/30), баланс и продление. Вывод от
-900 RUB — только ручной перевод оператором; журнал сам денег не переводит.
-В /admin → Сервис проверьте очистку, размер БД + WAL/SHM и свободный диск.
-Рабочий сервер не обновлять без явной команды владельца. Перед обновлением
-обязательны бэкап и план возврата к прежнему коду вместе с совместимой БД.
-Нативные действия Telegram Android/iOS и реальные платежи требуют проверки
-на хостинге; синтетические локальные проверки их не подтверждают.
+1. Останови бот и сохрани резервную копию прежнего кода, существующей базы,
+   `.env`, актуального `erasure-guard.aes` и Telegram-сессии, если она есть.
+2. Распакуй содержимое ZIP в каталог текущего `app.py` с заменой файлов кода.
+   Сохрани рабочие `.env`, базу, журнал удалений, сессию и `profile_data`.
+   Ключ шифрования не меняется. При первом запуске автоматически добавятся
+   индексы времени, generation профилей, область inbox и происхождение seed.
+   Создание индексов блокирует запись; на большой базе первый запуск может
+   занять заметное время. Старый inbox аутентифицируется порциями по 50:
+   это однократная синхронная миграция ДО включения приёма. При повреждённом
+   payload запуск остановится; нужно сохранить базу и устранить ошибку,
+   не очищать очередь и не помечать миграцию успешно завершённой вручную.
+   Если хостинг ещё не перешёл на storage v2, его миграцию нужно выполнить
+   отдельно по инструкции именно для исходной версии; этот ZIP не содержит
+   инструментов офлайн-миграции и не запускает её автоматически.
+3. Обнови зависимости штатным способом панели или командой
+   `python -m pip install -r requirements.txt -c requirements-tested-311.txt`.
+   В constraints записаны версии полного прогона на Python 3.11.16.
+   Не запускай этот релиз на Python 3.10: ранняя проверка его отклонит.
+4. Сохрани текущие порты, сертификаты, платёжные настройки, `DB_PATH`,
+   `MESSAGE_ENCRYPTION_KEY`, `BOT_USERNAME` и `WEBAPP_URL`.
+5. Запусти прежней командой `python app.py` (`PY_FILE=app.py` в панели).
+   Второй экземпляр с тем же токеном одновременно не запускай.
+6. Полностью закрой и заново открой Mini App, чтобы получить новые CSS/JS.
+7. На тестовом аккаунте проверь `/status`, правку/удаление сообщения,
+   настройки уведомлений, вкладки аналитики, архив и `/#cards/all`.
+   Wrapped открывает все аккаунты за всё время; для Free показываются
+   условия Pro. Старые D1 и quiet7 больше не отправляются.
 
-`RELEASE_MANIFEST.json` содержит размер и SHA-256 каждого включённого файла.
-Файл `.sha256` рядом с ZIP содержит контрольную сумму всего архива.
-Сборка архива сама по себе не запускает бот, миграции или деплой.
+Настройки тарифов, стоимости и платёжных провайдеров этим релизом не меняются.
+Копирование истории остаётся автоматическим. Старые непересекающиеся
+подробные строки переносятся; агрегаты без точных исходных строк не
+складываются, состояние partial видно в API и пояснении учёта. Частоты слов
+при пересечении истории могут быть неполными. Полный первоначальный перенос
+в пустой чат сохраняет доступный снимок слов; позднее дополнение истории
+не выдаёт этот снимок за обновлённый полный словарь.
+
+Откат после запуска: остановить приложение, восстановить согласованный
+снимок кода И базы до миграций, рабочий ключ и самый свежий erasure-guard.aes.
+Не откатывать схему одной заменой Python-файлов. События после резервной
+копии могут потребовать отдельного восстановления; offset и очереди
+должны соответствовать возвращаемому снимку. Сначала проверить копию
+изолированно. Свежий журнал стираний обязателен, чтобы не вернуть удалённое.
+Настоящие Telegram WebView и платежи нужно проверить после обновления:
+локальные изолированные проверки не подтверждают их работу на хостинге.
+
+`RELEASE_MANIFEST.json` содержит размеры и SHA-256 включённых файлов.
+Рядом с ZIP находится `.sha256` с контрольной суммой всего архива.
+Упаковщик проверяет синтаксис Python, ресурсы HTML/CSS, целостность ZIP,
+контрольные суммы и неизменность исходников во время сборки.
+Сборка не запускает бот, миграции и деплой.
 '''
 
 
@@ -101,7 +134,7 @@ def main():
     if output.exists() or output.with_suffix(output.suffix+'.sha256').exists():
         raise FileExistsError('Release output already exists; choose a new name.')
 
-    selected=list(ROOT.glob('*.py'))+[ROOT/'requirements.txt',ROOT/'banner.jpg']
+    selected=list(ROOT.glob('*.py'))+[ROOT/'requirements.txt',ROOT/'requirements-tested-311.txt',ROOT/'banner.jpg']
     for directory in ('business_tools','profile_monitor','assets'):
         selected.extend(p for p in (ROOT/directory).rglob('*') if p.is_file() and '__pycache__' not in p.parts and p.suffix.lower() in ASSET_EXTENSIONS)
     content={};source_hashes={}
@@ -112,9 +145,16 @@ def main():
             text=data.decode('utf-8-sig')
             if re.search(r'\b\d{6,12}:[A-Za-z0-9_-]{30,}\b|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----',text):
                 raise ValueError('Credential pattern in '+name)
-        if path.suffix=='.py':ast.parse(data.decode('utf-8-sig'),filename=name)
+        if path.suffix=='.py':ast.parse(data.decode('utf-8-sig'),filename=name,feature_version=(3,11))
         content[name]=data;source_hashes[name]=digest(data)
-    for name in ('app.py','requirements.txt','test_subscription_ui.py','business_tools/web_engagement.py','business_tools/web_preferences.py','business_tools/web/material.js'):
+    for name in ('app.py','runtime_version.py','storage_maintenance.py','mini_app_links.py','requirements.txt','requirements-tested-311.txt','test_subscription_ui.py','business_tools/web_engagement.py','business_tools/web_preferences.py','business_tools/web/material.js',
+                 'assets/branding/nyan-message-avatar.png','business_tools/web/nyan-message-logo.svg',
+                 'business_tools/web/nyan-message-logo-light.svg',
+                 'business_tools/web/nyan-message-splash-mobile.svg','business_tools/web/nyan-message-splash-desktop.svg',
+                 'notification_digest.py','notification_unseen.py','notification_content.py','notification_health.py','notification_capabilities.py',
+                 'notification_storm.py','notification_actions.py','lifecycle_engagement.py','lifecycle_metrics.py','product_copy.py','product_status.py',
+                 'business_tools/emoji_media.py','business_tools/web_onboarding.py','business_tools/seed_history.py',
+                 'business_tools/web/lottie_light.min.js','business_tools/web/lottie-LICENSE.txt'):
         if name not in content:raise ValueError('Required runtime file missing: '+name)
 
     # Validate the actual HTML references and CSS fonts shipped in this snapshot.
@@ -133,8 +173,13 @@ def main():
                 if file not in content:raise ValueError('Missing CSS asset: '+file)
 
     if not args.runtime_only:
-        content['HOSTING_UPDATE.md']=instruction(output.name,args.release_date.isoformat()).encode('utf-8')
-        manifest={'release_date':args.release_date.isoformat(),'entrypoint':'app.py','static_version':'20261106-traffic',
+        index=References();index.feed(content['business_tools/web/index.html'].decode('utf-8'))
+        versions={parse_qs(urlsplit(url).query)['v'][0] for url in index.urls
+                  if not urlsplit(url).scheme and 'v' in parse_qs(urlsplit(url).query)}
+        if len(versions)!=1:raise ValueError('Web resources must share one version')
+        static_version=versions.pop()
+        content['HOSTING_UPDATE.md']=instruction(output.name,args.release_date.isoformat(),static_version).encode('utf-8')
+        manifest={'release_date':args.release_date.isoformat(),'entrypoint':'app.py','python_requires':'>=3.11','static_version':static_version,
             'files':{name:{'bytes':len(data),'sha256':digest(data)} for name,data in sorted(content.items())}}
         content['RELEASE_MANIFEST.json']=(json.dumps(manifest,ensure_ascii=False,indent=2)+'\n').encode('utf-8')
     if len({name.casefold() for name in content})!=len(content):raise ValueError('Duplicate archive names')

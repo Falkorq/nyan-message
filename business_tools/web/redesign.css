@@ -12,13 +12,18 @@ main{padding-bottom:calc(184px + var(--app-safe-bottom))}
 .analytics-hero{background:var(--md-sys-color-primary-container);color:var(--md-sys-color-on-primary-container)}
 .analytics-hero .hero-number{display:block;font-size:clamp(28px,7.5vw,48px);letter-spacing:-1.5px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.15;white-space:nowrap}
 .analytics-hero .note,.analytics-hero .balance-caption{color:inherit}.balance-caption{font-size:14px}.split-track{height:12px;border-radius:999px}
-.hub-segments{display:flex;padding:4px;gap:4px;background:var(--md-sys-color-surface-container);border-radius:999px;margin-bottom:24px;position:sticky;top:calc(var(--app-safe-top) + 8px);z-index:8}
-.hub-segments button{flex:1;min-width:0;min-height:48px;font-size:13px;padding:10px 8px;background:transparent;color:var(--muted);border-radius:999px;line-height:1.35}
-.hub-segments button[aria-pressed=true]{color:var(--md-sys-color-on-primary-container);background:var(--md-sys-color-primary-container)}
+/* The indicator shares the buttons' grid row, so even a WebView without
+   sticky/transform containment cannot stretch it against the page. */
+.hub-segments{display:grid;grid-template-columns:repeat(var(--segment-count),minmax(0,1fr));padding:4px;gap:4px;background:var(--md-sys-color-surface-container);border-radius:999px;margin-bottom:24px;position:sticky;top:calc(var(--app-safe-top) + 8px);z-index:8}
+.hub-segments .segment-indicator{grid-area:1/1;min-width:0;background:var(--md-sys-color-primary-container);border-radius:999px;transform:translateX(calc(var(--segment-index) * (100% + 4px)));pointer-events:none}
+.hub-segments button{grid-row:1;position:relative;z-index:1;min-width:0;min-height:48px;font-size:13px;padding:10px 8px;background:transparent;color:var(--muted);border-radius:999px;line-height:1.35;--md-ripple-hover-opacity:0;--md-ripple-pressed-opacity:0}
+.hub-segments button[aria-pressed=true]{color:var(--md-sys-color-on-primary-container);background:transparent}
+@media(prefers-reduced-motion:no-preference){:root:not([data-motion=off]) .hub-segments .segment-indicator{transition:transform .3s cubic-bezier(.22,1.08,.36,1)}}
+@media(prefers-reduced-motion:reduce){.hub-segments .segment-indicator{transition:none!important}}
 .metric-chips,.word-chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
 .metric-chips button{min-height:44px;padding:10px 14px;font-size:13px;border-radius:999px;background:var(--md-sys-color-surface-container);color:var(--muted)}
 .metric-chips button[aria-pressed=true]{background:var(--md-sys-color-secondary-container);color:var(--md-sys-color-on-secondary-container)}
-.list{gap:8px}.chat-row,.chat-row:first-child,.chat-row:last-child,.chat-row:only-child,.chat-row:active{border-radius:var(--md-shape-corner-large);min-height:80px;background:var(--md-sys-color-surface-container);border:0}
+.list{gap:8px}.chat-row,.chat-row:first-child,.chat-row:last-child,.chat-row:only-child,.chat-row:active{border-radius:var(--md-shape-corner-large);background:var(--md-sys-color-surface-container);border:0}
 .chat-name{font-size:16px;line-height:1.4}.chat-meta,.chat-account{font-size:12px;line-height:1.5}.chat-value{min-width:48px;text-align:right;white-space:nowrap}.chat-value strong{font-size:18px;line-height:1.2;font-variant-numeric:tabular-nums;display:block}.chat-row:not(.ranked-row) .chat-value{background:transparent;padding:0}.chat-value small{font-size:12px;margin-top:2px;display:block}
 .avatar,.avatar.tone-1,.avatar.tone-2,.avatar.tone-3,:root[data-avatar-shape=expressive] .avatar{border-radius:16px}
 :root[data-avatar-shape=round] .avatar{border-radius:50%}:root[data-avatar-shape=soft] .avatar{border-radius:12px}
@@ -82,7 +87,7 @@ main{padding-bottom:calc(184px + var(--app-safe-bottom))}
 @media(prefers-reduced-motion:reduce){#card-preview{transition:none}}
 
 /* Compact readable rows; the count is data, not a second card. */
-.chat-row:not(.ranked-row){grid-template-columns:48px minmax(0,1fr) auto;gap:12px;padding:14px 12px;min-height:88px;background:var(--md-sys-color-surface-container);border:0}
+.chat-row:not(.ranked-row){grid-template-columns:48px minmax(0,1fr) auto;gap:12px;padding:14px 12px;background:var(--md-sys-color-surface-container);border:0}
 .chat-row:not(.ranked-row) .avatar{width:48px;height:48px}.chat-row:not(.ranked-row) .chat-name{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal}
 .chat-row:not(.ranked-row) .chat-name .ui-icon{vertical-align:middle;margin-left:4px}
 .chat-row:not(.ranked-row) .chat-value{background:transparent;padding:0;border-radius:0;min-width:0;max-width:none;white-space:nowrap;overflow-wrap:normal}
@@ -126,10 +131,10 @@ html[data-plan="free"] .bottom-nav::before { width:calc((100% - 14px)/2); }
 :root{--control-height:48px;--space-1:4px;--space-2:8px;--space-3:12px;--space-4:16px;--space-6:24px;--nav-height:72px;--motion-short:180ms;--motion-easing:cubic-bezier(.2,0,0,1)}
 main{min-height:100dvh;padding-bottom:calc(var(--nav-height) + var(--app-safe-bottom) + 24px)}
 .topbar{height:56px;min-height:56px}.brand{font-size:15px}.brand-picture{width:28px;height:28px;border-radius:8px}
-.page-heading{margin:8px 0 16px}.page-title-row{display:flex;align-items:center;justify-content:space-between;gap:12px}.page-title-row h1{font-size:28px;line-height:1.25;letter-spacing:-.5px;min-width:0;overflow-wrap:anywhere}.page-heading p{font-size:14px;margin:4px 0 0}
+.page-heading{margin:8px 0 16px}.page-title-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}.page-title-row h1{font-size:28px;line-height:1.25;letter-spacing:-.5px;min-width:min-content;overflow-wrap:normal;word-break:normal}.page-actions-group{display:flex;align-items:center;gap:inherit;flex:none;margin-left:auto}.page-heading p{font-size:14px;margin:4px 0 0}
 body[data-page=chats]:not(.in-chat) .topbar{display:none}
 body[data-page=chats]:not(.in-chat) .page-heading{padding-top:8px}
-.scope-bar{gap:8px;margin:0 0 16px;align-items:center}.scope-caption{display:block;font-size:13px;color:var(--muted)}
+.scope-bar{gap:8px;margin:0 0 16px;align-items:center;justify-content:flex-end}.scope-caption{display:block;font-size:13px;color:var(--muted)}
 body[data-page=chats]:not(.in-chat) .scope-bar,body[data-page=archive] .scope-bar,body[data-page=settings] .scope-bar,body[data-page=info] .scope-bar{display:none}
 .period-control{display:flex;align-items:center;justify-content:center;min-height:44px;max-width:100%;padding:8px 12px;gap:6px;border:0;border-radius:var(--md-shape-corner-full);background:var(--soft);color:var(--accent);font-size:var(--type-body-small);line-height:1.4;font-weight:600}.period-control .ui-icon{flex:0 0 16px;width:16px;height:16px}.scope-bar #period-scope{border-radius:var(--md-shape-corner-full);min-height:44px;padding:8px 12px;font-size:var(--type-body-small);gap:6px}
 .search-field{min-height:52px;padding:2px 4px 2px 16px;border-radius:var(--md-shape-corner-extra-large);margin-bottom:12px;gap:8px}
@@ -145,7 +150,7 @@ body[data-page=chats]:not(.in-chat) .scope-bar,body[data-page=archive] .scope-ba
 .list{gap:2px}.chat-row,.chat-row:first-child,.chat-row:last-child,.chat-row:only-child,.chat-row:active{border-radius:12px;background:var(--md-sys-color-surface-container-low);min-height:76px}
 .chat-row:not(.ranked-row){display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:12px;padding:12px}
 .chat-row:not(.ranked-row) .avatar{width:44px;height:44px}.chat-copy{min-width:0}.chat-name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px}.chat-name .ui-icon{display:inline-block;width:14px;height:14px;margin-left:4px;vertical-align:middle}.chat-meta{display:block;margin-top:4px;font-size:12px;color:var(--muted)}
-.chat-value{min-width:0;max-width:112px}.chat-value strong{font-size:18px}.chat-value small{font-size:11px;white-space:normal}
+.chat-value{min-width:0;max-width:112px}.chat-value strong{font-size:18px}.chat-value small{font-size:12px;white-space:normal}
 .contact-header .back{margin-left:0}.contact-header{min-height:72px}.contact-identity h1{font-size:22px}.detail-navigation{margin-bottom:16px}
 /* Floating dock with one moving capsule behind the active destination. */
 .bottom-nav{height:64px;bottom:calc(10px + var(--app-safe-bottom));width:calc(100% - 40px - var(--app-safe-left) - var(--app-safe-right));max-width:480px;padding:5px;gap:4px;border:0;border-radius:999px;background:var(--md-sys-color-surface-container-lowest);box-shadow:0 6px 24px #0002;isolation:isolate;overflow:hidden}
@@ -271,10 +276,168 @@ body[data-page=analytics]:not(.in-chat) .topbar{display:none}
 .hero-card-action{display:inline-flex;align-items:center;flex-shrink:0;gap:3px;background:transparent;color:inherit;font-size:12px;padding:0;min-height:44px}.hero-card-action .ui-icon{width:14px;height:14px;transform:rotate(-45deg)}
 .cards-page .card-result{margin:0 0 16px}.cards-page #card-preview{width:auto;max-width:100%;height:auto;max-height:36vh;object-fit:contain}.cards-page .card-placeholder{height:36vh;min-height:120px}
 #card-export-privacy{grid-column:1/-1;margin:0;font-size:13px;font-weight:600;color:var(--text)}
-#settings-segments .hub-segments{position:static;margin-bottom:16px}#settings-sheet [data-settings-panel][hidden]{display:none}
+#settings-segments .hub-segments{position:relative;top:auto;margin-bottom:16px}#settings-sheet [data-settings-panel][hidden]{display:none}
 .delivery-paused .setting-toggle:has(input:not(#notify-enabled)){opacity:.6}
 .ranking-metric{display:flex;align-items:center;gap:8px;min-width:0;margin-bottom:12px}.metric-label{flex:none;font-size:14px}.ranking-metric .choice-trigger{min-width:0;max-width:100%}.ranking-metric .choice-trigger span{white-space:normal;text-align:left}
-@media(max-width:360px){.page-title-row{gap:4px}.page-title-row h1{font-size:25px}.card-action{padding:8px 6px;gap:4px;font-size:12px}.hero-balance .balance-caption{font-size:11px}.hero-card-action{font-size:11px}}
+@media(max-width:360px){.page-title-row{gap:4px}.page-title-row h1{font-size:25px}.card-action{padding:8px 6px;gap:4px;font-size:12px}.hero-balance .balance-caption{font-size:12px}.hero-card-action{font-size:12px}}
+@media(max-width:360px){.contact-header .contact-avatar{display:none}}
 
 .cards-page .cards-layout{display:block}
 .analytics-hero .split-track{margin-bottom:0;margin-top:16px}
+.chat-insight-action{display:inline;padding:8px 2px;background:transparent;color:var(--accent);font-size:14px;min-height:44px;text-decoration:underline;text-underline-offset:3px}
+
+.stat-insight{font-size:14px;line-height:1.6;margin:12px 0 20px;color:var(--muted)}
+.coverage-hint>summary{font-size:12px;line-height:1.5;min-height:44px;padding:12px 0;cursor:pointer;color:var(--accent)}
+.podium-1{border-inline-start:4px solid var(--md-sys-color-primary);background:var(--md-sys-color-primary-container)}
+.podium-2{border-inline-start:4px solid var(--md-sys-color-secondary);background:var(--md-sys-color-secondary-container)}
+.podium-3{border-inline-start:4px solid var(--md-sys-color-tertiary);background:var(--md-sys-color-tertiary-container)}
+
+/* M3 shared action geometry: one size for toolbars, chips and footer actions. */
+.scope-bar{flex-wrap:wrap;row-gap:8px}.scope-caption{min-width:0;line-height:1.4}.scope-bar .period-control{flex:0 0 auto}
+.chat-list-filter button,.contact-list-heading .sort-chip,.contact-list-heading .period-control{min-height:44px;padding:0 14px;display:inline-flex;align-items:center;gap:8px;border-radius:999px}
+.chat-list-filter .sort-chip{background:transparent;color:var(--muted);font-weight:500}
+.archive-entry{min-height:56px;padding:0 20px;border-radius:28px;background:var(--md-sys-color-surface-container-high);color:var(--text);font-size:14px;font-weight:600;justify-content:center}
+.archive-entry .ui-icon{width:20px;height:20px}
+.archive-toolbar button{min-height:44px;padding:0 12px;border-radius:999px;background:var(--md-sys-color-surface-container);color:var(--text);font-size:14px;font-weight:600}
+.archive-toolbar button .ui-icon{width:20px;height:20px}
+.chat-insight-action{display:inline-flex;align-items:center;gap:4px;min-height:44px;padding:0 8px;border-radius:999px;background:transparent;color:var(--md-sys-color-primary);font-size:14px;font-weight:600;text-decoration:none;vertical-align:baseline}
+.chat-insight-action:active{background:var(--md-sys-color-surface-container)}
+footer{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:24px 4px 8px;color:var(--muted);font-size:13px}
+footer button{min-height:44px;padding:0 8px;background:transparent;color:var(--md-sys-color-primary);font-size:13px;font-weight:600}
+#content .search-field{min-height:56px;border-radius:999px;background:var(--md-sys-color-surface-container);padding-left:16px;margin-bottom:16px}
+#content .search-field input{min-height:56px;padding:14px 8px}
+
+/* One disclosure marker: chevron-right, rotating down when open. */
+#content details:not(.card-more)>summary,.cards-page details:not(.card-more)>summary,dialog.sheet details:not(.card-more)>summary{list-style:none;display:flex;align-items:center;gap:8px;cursor:pointer}
+#content details:not(.card-more)>summary::-webkit-details-marker,.cards-page details:not(.card-more)>summary::-webkit-details-marker,dialog.sheet details:not(.card-more)>summary::-webkit-details-marker{display:none}
+#content details:not(.card-more)>summary::before,.cards-page details:not(.card-more)>summary::before,dialog.sheet details:not(.card-more)>summary::before{content:'';flex:0 0 8px;width:8px;height:8px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg);transition:transform .2s var(--spring);margin-inline-end:2px}
+#content details[open]:not(.card-more)>summary::before,.cards-page details[open]:not(.card-more)>summary::before,dialog.sheet details[open]:not(.card-more)>summary::before{transform:rotate(45deg)}
+@media(prefers-reduced-motion:reduce){#content details:not(.card-more)>summary::before,.cards-page details:not(.card-more)>summary::before,dialog.sheet details:not(.card-more)>summary::before{transition:none!important}}
+
+/* Avatar status badges stay inside the avatar box, independent of image/text. */
+.avatar{position:relative;display:grid;place-items:center;flex:0 0 auto;overflow:visible}
+.avatar>img{width:100%;height:100%;object-fit:cover;border-radius:inherit;display:block}
+.avatar[data-avatar-state]::after{bottom:-3px;right:-3px;width:16px;height:16px;box-sizing:border-box;border:2px solid var(--md-sys-color-surface);background:var(--md-sys-color-surface-container-highest);color:var(--text);font-size:10px;line-height:1;z-index:2}
+
+/* M3 bottom sheets and action rows. */
+.sheet{background:var(--md-sys-color-surface-container-low);border-radius:28px 28px 0 0;padding:24px 20px calc(20px + max(env(safe-area-inset-bottom,0px),var(--tg-content-safe-area-inset-bottom,0px)));box-shadow:0 -8px 32px rgba(0,0,0,.24)}
+.sheet::before{background:var(--md-sys-color-outline-variant);top:10px}
+.sheet-top{min-height:48px;align-items:center;margin-bottom:16px}
+.sheet-top h2{font-size:24px;line-height:1.2;font-weight:700;letter-spacing:-.3px}
+.sheet .sheet-close{background:var(--md-sys-color-surface-container-high);color:var(--text)}
+#contact-actions{display:flex;flex-direction:column;gap:8px;margin-bottom:0}
+#contact-actions button,#contact-actions button:first-child,#contact-actions button:last-child{width:100%;min-height:56px;padding:0 20px;border-radius:16px;background:var(--md-sys-color-surface-container-high);color:var(--text);display:flex;align-items:center;gap:16px;font-size:16px;font-weight:500;text-align:left}
+#contact-actions button .ui-icon{width:24px;height:24px;color:var(--md-sys-color-primary);flex:0 0 24px}
+#contact-actions button:active:not(:disabled){background:var(--md-sys-color-surface-container-highest);filter:none}
+
+/* Compact M3 author switch (one shared track, equal hit areas). */
+.side-selector{display:flex;gap:4px;padding:4px;margin-bottom:16px;background:var(--md-sys-color-surface-container);border-radius:999px}
+.side-selector button,.side-selector button:first-child,.side-selector button:last-child{flex:1;min-width:0;min-height:40px;padding:8px 6px;border-radius:999px;background:transparent;color:var(--muted);font-size:13px;font-weight:600;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.side-selector button[aria-pressed=true]{background:var(--md-sys-color-primary-container);color:var(--md-sys-color-on-primary-container)}
+@media(max-width:360px){.side-selector button,.side-selector button:first-child,.side-selector button:last-child{font-size:12px;padding-inline:4px}}
+
+/* Detail tabs use the same segmented track as the rest of the app. */
+.detail-navigation{display:flex;gap:4px;padding:4px;background:var(--md-sys-color-surface-container);border:0;border-radius:999px;margin:0 0 16px}
+.detail-navigation button,.detail-navigation button:first-child,.detail-navigation button:last-child{flex:1;min-width:0;min-height:44px;padding:8px 6px;border-radius:999px;background:transparent;color:var(--muted);font-size:13px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.detail-navigation button[aria-selected=true]{background:var(--md-sys-color-primary-container);color:var(--md-sys-color-on-primary-container);border-radius:999px}
+.detail-navigation button[aria-selected=true]::after{content:none}
+@media(max-width:420px){.scope-bar{align-items:flex-start}.scope-bar .scope-caption{flex:1 1 100%}.scope-bar #period-scope{margin-left:auto}}
+
+/* Statistics KPI cards: stable baselines for zero and large values. */
+.kpis{align-items:stretch}
+.kpi{display:flex;flex-direction:column;justify-content:space-between;min-height:112px;gap:8px;padding:18px 20px;border-radius:16px;min-width:0}
+.kpi-label{min-height:2.7em;line-height:1.35}
+.kpi strong{margin-top:auto;line-height:1.05;font-size:clamp(26px,8vw,36px);letter-spacing:-1px;overflow-wrap:anywhere}
+.kpi small{line-height:1.4}
+.free-summary .kpi{min-height:96px;padding:16px 10px}
+.free-summary .kpi strong{font-size:clamp(24px,7vw,32px)}
+
+/* Pro demo: synthetic data shown in the existing data sheet. */
+.demo-banner{display:flex;align-items:center;gap:10px;margin:0;padding:12px 16px;border-radius:16px;background:var(--md-sys-color-secondary-container);color:var(--md-sys-color-on-secondary-container);font-size:13px;font-weight:600;line-height:1.45}
+.demo-list,.demo-detail,.demo-events,.demo-card-panel{display:flex;flex-direction:column;gap:16px;min-width:0}
+.demo-list>h2,.demo-list>p,.demo-detail>p{margin:0}
+.demo-list>.panel{display:flex;flex-direction:column;gap:8px;min-width:0}
+.demo-chat-row{width:100%}
+.demo-chat-row .chat-copy{display:flex;flex-direction:column;min-width:0;text-align:left}
+.demo-chat-row .chat-meta{color:var(--muted);white-space:normal}
+.demo-back{align-self:flex-start;min-height:44px;padding:0 12px 0 4px;border-radius:999px;background:transparent;color:var(--md-sys-color-primary);font-size:14px;font-weight:600}
+.demo-chat-head{display:grid;grid-template-columns:56px minmax(0,1fr);gap:2px 14px;align-items:center;padding:16px;border-radius:20px;background:var(--md-sys-color-surface-container)}
+.demo-chat-head .avatar{grid-row:span 2;width:56px;height:56px;border-radius:50%;font-size:22px;background:var(--md-sys-color-primary-container);color:var(--md-sys-color-on-primary-container);display:grid;place-items:center}
+.demo-chat-head h2{margin:0;font-size:20px;line-height:1.25;overflow-wrap:anywhere}
+.demo-chat-head p{margin:0}
+.demo-card{padding:20px;border-radius:20px;background:var(--md-sys-color-surface-container-high);border:1px solid var(--md-sys-color-outline-variant);min-width:0}
+.demo-card h3{margin:8px 0;font-size:18px;line-height:1.3;overflow-wrap:anywhere}
+.demo-card>strong{display:block;font-size:clamp(28px,9vw,40px);line-height:1.05;letter-spacing:-1px;overflow-wrap:anywhere}
+.demo-card p{margin:6px 0 0;color:var(--md-sys-color-on-surface-variant);font-size:14px;overflow-wrap:anywhere}
+.demo-card-kicker{margin:0!important;color:var(--md-sys-color-primary)!important;font-size:11px!important;font-weight:700;letter-spacing:.08em}
+.demo-card-preview{margin-top:4px}
+.demo-card-panel .setting-toggle{min-height:48px;padding:0 4px}
+.demo-disabled{width:100%;min-height:48px;border-radius:16px;opacity:.55}
+.demo-events .archive-list{gap:10px}
+.demo-events .archive-message{width:100%;max-width:100%}
+.pro-activated{display:flex;flex-direction:column;gap:20px;min-width:0}
+.pro-activated-copy{margin:0;line-height:1.55;color:var(--md-sys-color-on-surface-variant)}
+.pro-activated-actions{display:flex;flex-direction:column;gap:8px}
+.pro-activated-actions button{width:100%;min-height:48px;padding:0 20px;border-radius:16px;justify-content:center;text-align:center}
+.pro-activated-actions button:first-child{background:var(--md-sys-color-primary);color:var(--md-sys-color-on-primary)}
+@media(max-width:360px){
+  .demo-card{padding:16px}
+  .demo-chat-head{grid-template-columns:48px minmax(0,1fr);gap:2px 12px;padding:14px}
+  .demo-chat-head .avatar{width:48px;height:48px;font-size:19px}
+}
+@media(prefers-reduced-motion:reduce){.demo-card,.demo-chat-head{transition:none!important}}
+
+/* Photo avatars clip the image, not the status badge. */
+.avatar.has-photo{overflow:visible}
+
+/* Card-setting segments reuse the dock indicator and wrap without clipping. */
+.choice-segments{position:relative;display:grid;grid-template-columns:repeat(auto-fit,minmax(76px,1fr));grid-auto-rows:1fr;gap:4px;padding:4px;border-radius:22px;background:var(--md-sys-color-surface-container)}
+.choice-segments .segment-indicator{position:absolute;top:0;left:0;border-radius:18px;background:var(--md-sys-color-primary-container);pointer-events:none;z-index:0}
+.choice-segments button,.choice-segments button:first-child,.choice-segments button:last-child{position:relative;z-index:1;display:flex;align-items:center;justify-content:center;min-width:0;min-height:44px;height:100%;padding:8px 6px;border-radius:18px;background:transparent;color:var(--muted);font-size:13px;font-weight:600;line-height:1.25;text-align:center;white-space:normal;overflow-wrap:anywhere}
+.choice-segments button[aria-pressed=true]{background:transparent;color:var(--md-sys-color-on-primary-container)}
+@media(prefers-reduced-motion:no-preference){.choice-segments .segment-indicator{transition:transform .3s cubic-bezier(.22,1.08,.36,1),width .3s cubic-bezier(.22,1.08,.36,1),height .3s cubic-bezier(.22,1.08,.36,1)}}
+@media(prefers-reduced-motion:reduce){.choice-segments .segment-indicator{transition:none!important}}
+
+/* Reserve the card status line so loading feedback cannot shift the form. */
+#card-status{min-height:2.9em}
+@media(max-width:360px){.choice-segments button,.choice-segments button:first-child,.choice-segments button:last-child{font-size:12px;padding:8px 4px}}
+
+/* Keep the card settings viewport steady while the preview replaces its placeholder. */
+.cards-scroll{overflow-anchor:none}
+
+.demo-card-head{display:grid;grid-template-columns:44px minmax(0,1fr);gap:12px;align-items:center;margin-top:8px}
+.demo-card-title{min-width:0}
+.demo-card-title h3{margin:0;font-size:18px}
+.demo-card-title p{margin:2px 0 0;font-size:12px}
+.demo-card-avatar{width:44px;height:44px;border-radius:50%;font-size:17px;background:var(--md-sys-color-primary-container);color:var(--md-sys-color-on-primary-container);display:grid;place-items:center}
+.demo-card-avatar-hidden{background:var(--md-sys-color-surface-container-highest);color:var(--muted)}
+.demo-card-head+strong{margin-top:16px}
+
+.demo-card-head .avatar{width:44px;height:44px;font-size:17px}
+/* Supplied Nyan artwork. Loading is part of the page, never a blocking overlay. */
+.brand-picture img{transform:none;object-position:center}
+.brand-loading{display:grid;place-items:center;width:100%;min-height:clamp(180px,34dvh,280px);margin:8px 0 20px}
+.brand-logo{display:block;width:clamp(200px,50vw,300px);max-width:100%}
+.brand-logo img{display:block;width:100%;height:auto}
+:root[data-theme=dark] .brand-logo-light,:root:not([data-theme=dark]) .brand-logo-dark{display:none}
+#content.loading:has(>.brand-loading){opacity:1}
+.brand-wordmark{display:flex;justify-content:center;margin:12px 0 24px}
+.brand-wordmark .brand-logo{width:160px}
+
+/* A single selection layer; the moving indicator provides the press feedback. */
+.hub-segments button md-ripple,.choice-segments button md-ripple{display:none}
+.choice-segments button{--md-ripple-hover-opacity:0;--md-ripple-pressed-opacity:0}
+.hub-segments button:active,.choice-segments button:active{transform:none;filter:none;scale:none}
+/* Keep the period with the heading actions instead of a mostly empty row. */
+body[data-page=analytics]:not(.in-chat) .page-actions-group{gap:8px}
+body[data-page=analytics]:not(.in-chat) .page-actions-group .period-control{white-space:nowrap}
+body[data-page=analytics]:not(.in-chat) .page-actions-group>button{min-height:48px}
+.contact-list-heading{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.contact-list-heading>.compact-choice,.contact-list-heading .compact-trigger,.contact-list-heading .period-control{width:100%;min-width:0}
+.contact-list-heading .compact-trigger{justify-content:center}
+@media(max-width:600px){
+ body[data-page=analytics]:not(.in-chat) .page-actions-group{flex:1 0 100%;margin-left:0}
+ body[data-page=analytics]:not(.in-chat) .page-actions-group .period-control,
+ body[data-page=analytics]:not(.in-chat) .page-actions-group .card-action{flex:1;justify-content:center}
+}
+@media(max-width:360px){body[data-page=analytics]:not(.in-chat) .page-actions-group .period-control{padding-inline:8px;font-size:12px}}

@@ -130,6 +130,18 @@ def register_import(app, repository, routes, product, invalidate):
                 job['processed'] += len(batch)
                 await asyncio.sleep(0)
             job['state'] = 'done'
+            # Remember that this chat was imported even when every message was
+            # already counted live.  Then seed the other participant if they
+            # are registered; otherwise the lazy view path seeds them.
+            try:
+                from .seed_history import prepare_peer_seeds
+                repository.db.execute('INSERT OR REPLACE INTO business_import_sources VALUES(?,?,?)',
+                                      (job['account'], job['preview']['chat_id'], int(time.time())))
+                repository.db.commit()
+                peer_owner=repository.routes.get(job['preview']['chat_id'])
+                if peer_owner is not None:await prepare_peer_seeds(repository,peer_owner)
+            except Exception:
+                pass
         except asyncio.CancelledError:
             job.update(state='stopped',error='Импорт прерван перезапуском. Повторная загрузка пропустит уже учтённые сообщения.')
             raise

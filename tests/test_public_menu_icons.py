@@ -1,3 +1,4 @@
+from mini_app_links import mini_app_url
 import unittest
 from unittest.mock import AsyncMock, patch
 
@@ -20,7 +21,7 @@ class PublicMenuIconTests(unittest.IsolatedAsyncioTestCase):
             rows = ui.keyboard().to_dict()['inline_keyboard']
         buttons = [b for row in rows for b in row]
         self.assertTrue(all(b.get('icon_custom_emoji_id', '').isdigit() for b in buttons))
-        self.assertEqual(buttons[0]['web_app']['url'], 'https://example.test/stats')
+        self.assertEqual(buttons[0]['web_app']['url'], mini_app_url('https://example.test/stats'))
         self.assertEqual(buttons[0]['icon_custom_emoji_id'], '5931472654660800739')
         self.assertEqual({b['callback_data'] for b in buttons if 'callback_data' in b},
                          {'ny:notifications', 'ny:help', 'ny:data'})

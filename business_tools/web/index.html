@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#f8f7fc"><title>Nyan message</title><script src="https://telegram.org/js/telegram-web-app.js"></script><script id="appearance-bootstrap">(() => {
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#f8f7fc"><meta name="nyan-build" content="20261108-rowheight1"><title>Nyan message</title><script src="https://telegram.org/js/telegram-web-app.js"></script><script id="appearance-bootstrap">(() => {
   const root=document.documentElement, tg=window.Telegram?.WebApp;
   let saved={};
   try { saved=JSON.parse(localStorage.getItem('nyan-interface')||'{}')||{}; } catch {}
@@ -15,27 +15,27 @@
     const cached=actor && JSON.parse(localStorage.getItem('nyan-plan:'+actor)||'null');
     if(cached && cached.until>Date.now() && ['free','pro'].includes(cached.plan))root.dataset.plan=cached.plan;
   } catch {}
-})();</script><link rel="preload" href="/inter-400.woff2?v=20261106-traffic" as="font" type="font/woff2" crossorigin><link rel="icon" href="/nyan-icon.webp?v=20261106-traffic"><link rel="stylesheet" href="/style.css?v=20261106-traffic"><link rel="stylesheet" href="/m3-palettes.css?v=20261106-traffic"><link rel="stylesheet" href="/redesign.css?v=20261106-traffic"><script defer src="/archive.js?v=20261106-traffic"></script><script defer src="/app.js?v=20261106-traffic"></script><script defer src="/hubs.js?v=20261106-traffic"></script><script defer src="/choices.js?v=20261106-traffic"></script><script defer src="/pages.js?v=20261106-traffic"></script><script defer src="/cards.js?v=20261106-traffic"></script><script defer src="/material.js?v=20261106-traffic"></script><script defer src="/import.js?v=20261106-traffic"></script><link rel="stylesheet" href="/archive.css?v=20261106-traffic"></head>
+})();</script><link rel="preload" href="/inter-400.woff2?v=20261108-rowheight1" as="font" type="font/woff2" crossorigin><link rel="icon" href="/nyan-icon.webp?v=20261108-rowheight1"><link rel="stylesheet" href="/style.css?v=20261108-rowheight1"><link rel="stylesheet" href="/m3-palettes.css?v=20261108-rowheight1"><link rel="stylesheet" href="/redesign.css?v=20261108-rowheight1"><script defer src="/archive.js?v=20261108-rowheight1"></script><script defer src="/app.js?v=20261108-rowheight1"></script><script defer src="/hubs.js?v=20261108-rowheight1"></script><script defer src="/demo.js?v=20261108-rowheight1"></script><script defer src="/choices.js?v=20261108-rowheight1"></script><script defer src="/pages.js?v=20261108-rowheight1"></script><script defer src="/cards.js?v=20261108-rowheight1"></script><script defer src="/material.js?v=20261108-rowheight1"></script><script defer src="/import.js?v=20261108-rowheight1"></script><link rel="stylesheet" href="/archive.css?v=20261108-rowheight1"></head>
 <body data-ui><a class="skip-link" href="#content">К содержимому</a>
-<main><header class="topbar"><a class="brand" href="#chats"><span class="brand-picture"><img src="/nyan-icon.webp?v=20261106-traffic" alt="" width="40" height="40"></span><span>Nyan message</span></a><div class="topbar-actions"><button id="refresh" class="icon-button" aria-label="Обновить показатели">Обновить</button></div></header>
+<main><header class="topbar"><a class="brand" href="#chats"><span class="brand-picture"><img src="/nyan-icon.webp?v=20261108-rowheight1" alt="" width="40" height="40"></span><span>Nyan message</span></a><div class="topbar-actions"><button id="refresh" class="icon-button" aria-label="Обновить показатели">Обновить</button></div></header>
 <div id="chat-context" hidden></div>
-<div class="page-heading"><div class="page-title-row"><h1 id="title">Чаты</h1><button id="card-action" class="card-action" aria-haspopup="dialog" aria-controls="cards-sheet" hidden>Карточка</button><button id="page-actions" class="icon-button" aria-label="Действия на экране" aria-haspopup="dialog"></button></div><p id="subtitle"></p></div>
+<div class="page-heading"><div class="page-title-row"><h1 id="title">Чаты</h1><div class="page-actions-group"><button id="card-action" class="card-action" aria-haspopup="dialog" aria-controls="cards-sheet" hidden>Карточка</button><button id="page-actions" class="icon-button" aria-label="Действия на экране" aria-haspopup="dialog"></button></div></div><p id="subtitle"></p></div>
 <div class="scope-bar"><span id="scope-caption" class="scope-caption"></span><button id="period-scope" class="period-control" aria-haspopup="dialog" aria-expanded="false" aria-controls="period-sheet" aria-label="Выбрать период">30 дней</button></div>
-<select id="period-picker" hidden aria-label="Период статистики"><option value="today">Сегодня</option><option value="7">7 дней</option><option value="30" selected>30 дней</option><option value="all">Всё время</option></select>
+<select id="period-picker" hidden aria-label="Период статистики"><option value="today">Сегодня</option><option value="7">7 дней</option><option value="30" selected>30 дней</option><option value="all">Всё время</option><option value="month">Прошлый месяц</option></select>
 <span id="chat-count" hidden></span>
 <div id="status" role="status" aria-live="polite" hidden></div><section id="content" aria-busy="false" tabindex="-1"></section>
 <dialog id="cards-sheet" class="sheet cards-page" aria-labelledby="cards-title"><div class="sheet-top"><h2 id="cards-title">Создать карточку</h2><button class="sheet-close icon-button" aria-label="Закрыть карточку">Закрыть</button></div>
 
 <div class="cards-scroll"><div class="card-result">
-<div id="card-placeholder" class="card-placeholder"><strong>Ваш ритм общения</strong><p>Топ собеседников или итоги — в одной картинке.</p><span>3:4 · PNG</span></div>
+<div id="card-placeholder" class="card-placeholder"><strong>Твой ритм общения</strong><p>Топ собеседников или итоги — в одной картинке.</p><span>3:4 · PNG</span></div>
 <img id="card-preview" alt="Предпросмотр карточки статистики перед отправкой" width="1080" height="1440" hidden>
-<p id="card-status" class="note" role="status" aria-live="polite"></p><details class="card-data-note"><summary>Об этих данных</summary><p class="note">Карточка использует сохранённую статистику выбранного периода. Ритм и голосовые считаются по подробной истории; старые накопленные итоги могут быть неполными.</p></details><p id="card-error" class="note" role="alert" hidden></p>
+<p id="card-status" class="note" role="status" aria-live="polite"></p><details class="card-data-note"><summary>О данных</summary><p class="note">Карточка использует сохранённую статистику выбранного периода. Ритм и голосовые считаются по подробной истории; старые накопленные итоги могут быть неполными.</p></details><p id="card-error" class="note" role="alert" hidden></p>
 
 
 </div>
 <div class="cards-layout"><form id="cards-form" class="cards-controls">
 <div><label for="card-template">Карточка</label><select id="card-template" data-choice-layout="segments"><option value="summary">Мои итоги</option><option value="top">Топ собеседников</option></select></div>
-<div><label for="card-period">Период</label><select id="card-period" data-choice-layout="segments"><option value="today">Сегодня</option><option value="7">7 дней</option><option value="30">30 дней</option><option value="all">Всё время</option></select></div>
+<div><label for="card-period">Период</label><select id="card-period" data-choice-layout="segments"><option value="today">Сегодня</option><option value="7">7 дней</option><option value="30">30 дней</option><option value="all">Всё время</option><option value="month">Прошлый месяц</option></select></div>
 
 <div id="card-metric-field"><label for="card-metric">Показатель</label><select id="card-metric"><option value="messages">Все сообщения</option><option value="peer_messages">Сообщения собеседника</option><option value="voice">Голосовые собеседника</option><option value="voice_seconds">Длительность голосовых</option><option value="deleted">Удаления у собеседника</option><option value="own_deleted">Твои удаления</option></select></div>
 <button type="submit" id="card-create" hidden>Обновить карточку</button>
@@ -50,8 +50,8 @@
 <label class="setting-toggle"><span>Сообщения собеседников</span><input id="notify-peers" type="checkbox" role="switch" data-preference="peers" disabled></label>
 <label class="setting-toggle"><span>Правки сообщений</span><input id="notify-edits" type="checkbox" role="switch" data-preference="edits" disabled></label>
 <label class="setting-toggle"><span>Удаления сообщений</span><input id="notify-deletions" type="checkbox" role="switch" data-preference="deletions" disabled></label>
-</div><p id="notification-delivery-note" class="note" hidden>Доставка выключена; настройки сохранены</p><p id="notification-status" class="note" role="status"></p><button id="notification-retry" hidden>Повторить загрузку</button><p id="notification-summary" class="note" role="status" aria-live="polite"></p><button id="notification-fix" hidden>Выбрать события</button></article>
-<article class="panel" data-settings-panel="data" hidden><h2>Данные и подключение</h2><div id="connection-settings"></div><p id="saving-status" class="note"></p><button id="manage-data">Открыть управление в боте</button><button id="import-open">Импорт переписки</button><button id="settings-archive">Архив переписки</button><button data-screen="info">Как считаются данные</button></article>
+</div><p id="notification-delivery-note" class="note" hidden>Уведомления выключены; настройки сохранены</p><p id="notification-status" class="note" role="status"></p><button id="notification-retry" hidden>Повторить загрузку</button><p id="notification-summary" class="note" role="status" aria-live="polite"></p><button id="notification-fix" hidden>Выбрать события</button></article>
+<article class="panel" data-settings-panel="data" hidden><h2>Данные и подключение</h2><div id="connection-settings"></div><p id="saving-status" class="note"></p><button id="manage-data">Открыть управление в боте</button><button id="import-open">Импорт переписки</button><button id="settings-archive">Архив переписки</button><button data-screen="info">О данных</button></article>
 </div><div data-settings-panel="appearance" hidden>
 <h2>Оформление</h2>
 
@@ -78,7 +78,7 @@
 <label class="setting-toggle" for="setting-avatars"><span>Фото собеседников<small>Выключи, чтобы не загружать аватарки.</small></span><input type="checkbox" id="setting-avatars" role="switch"></label>
 <p id="avatar-refresh-hint" class="note" hidden>Включи фото собеседников, чтобы обновить аватарки.</p><button id="avatar-refresh" aria-describedby="avatar-refresh-hint">Обновить аватарки</button><p class="note">На фото: … — загрузка, ! — временный сбой, × — нет доступа. Инициалы без отметки — нет доступной фотографии.</p>
 <p class="note">Фото обновляются раз в сутки. При сбое остаётся последнее загруженное фото.</p>
-</div><button id="appearance-reset" class="appearance-reset">Сбросить настройки интерфейса</button><p id="settings-status" role="status" aria-live="polite" class="note"></p>
+</div><button id="appearance-reset" class="appearance-reset">Сбросить настройки интерфейса</button><div class="settings-group"><button id="app-reload">Перезагрузить приложение</button><p class="note">Если видишь старый интерфейс. Настройки оформления сохранятся.</p><p class="note" id="app-version"></p></div><p id="settings-status" role="status" aria-live="polite" class="note"></p>
 </div></div></section><footer><button data-screen="info">О данных</button><span>Время по Москве</span></footer></main>
 <nav class="bottom-nav" id="navigation" aria-label="Основные разделы"><button data-screen="chats">Чаты</button><button data-screen="analytics">Аналитика</button><button data-screen="settings">Настройки</button></nav>
 <select id="account" hidden aria-hidden="true"><option value="">Общая статистика</option></select>
@@ -93,7 +93,7 @@
 <div id="import-form" class="import-form">
 <select id="import-account" hidden aria-hidden="true"></select>
 <label for="import-file">Экспорт из Telegram Desktop</label><input id="import-file" type="file" accept=".json,application/json">
-<p class="note">В Telegram Desktop открой нужный чат → ⋮ → Экспорт истории чата. Выбери JSON, медиа скачивать не нужно. До 128 МБ.</p>
+<p class="note">Нужен компьютер: Telegram Desktop → чат → ⋮ → Экспорт истории → JSON. Файл сюда — остальное сделаю. Займёт пару минут. Медиа скачивать не нужно, файл — до 128 МБ.</p>
 <button id="import-upload" disabled>Проверить файл</button></div>
 <p id="import-progress" role="status" aria-live="polite"></p><div id="import-preview"></div>
 <p id="import-error" role="alert" hidden></p>
