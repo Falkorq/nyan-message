@@ -8,11 +8,13 @@ SQLite остаётся. Очистка `maintain_storage` выполняетс�
 
 | Таблицы | Политика и исполнитель |
 |---|---|
-| `messages`, `archive_messages`, `archive_versions` | RETENTION_DAYS (по умолчанию 30); maintenance и archive.prune |
+| `messages` | RETENTION_DAYS (по умолчанию и в `.env.example` — 30 дней); maintenance |
+| `archive_messages`, `archive_versions` | ARCHIVE_RETENTION_DAYS (по умолчанию — 20 дней); archive.prune |
 | `outbox` | 7 дней, включая failed; maintenance; доставка также удаляет завершённые задания |
 | `incoming_updates` | Завершённые 7 дней / максимум 100 000 ключей; inbox.prune. Pending и карантин не удаляются по возрасту: разбор оператором |
-| `business_stats_events`, `profile_changes` | 90 дней; maintenance |
-| `business_stats_seen` | После 90 дней только при наличии message_versions, защищающей от пересчёта. Исторические строки без ключа сохраняются до удаления владельцем |
+| `business_stats_events` | STATS_DETAIL_RETENTION_DAYS (по умолчанию — 600 дней); maintenance |
+| `profile_changes` | 90 дней; maintenance |
+| `business_stats_seen` | STATS_DETAIL_RETENTION_DAYS (по умолчанию — 600 дней); после этого срока остаются только агрегаты статистики |
 | `profile_photos` | Старше 90 дней и не текущий снимок наблюдателя; retire_photos до 500 за проход |
 | `profile_photo_cleanup` | Транзакционный журнал удаления файлов; cleanup_files до 500 за проход, повторы до успеха; путь проверяется внутри PROFILE_DATA_DIR |
 | `business_stats_ui` | 7 дней; maintenance |
@@ -24,12 +26,12 @@ SQLite остаётся. Очистка `maintain_storage` выполняетс�
 | `growth_events` | 90 дней; Growth.prune |
 | `growth_visits`, `growth_daily` | 180 дней; Growth.prune |
 | `message_versions` | Компактные ключи версии/удаления до удаления владельцем; не очищать по сроку тел сообщений |
-| `business_chat_stats`, `business_stats_days`, `business_stats_words`, `business_stats_daily`, `business_stats_chat_metrics`, `business_stats_side_words`, `business_stats_imported` | Накопленные итоги и защита от повторного импорта до удаления владельцем. Временное окно графика не является сроком хранения агрегатов |
+| `business_chat_stats`, `business_stats_days`, `business_stats_words`, `business_stats_daily`, `business_stats_chat_metrics`, `business_stats_imported`, `business_import_sources`, `business_history_seeds` | Накопленные итоги, защита от повторного импорта, факт импорта чата и одна отметка бесшовной копии истории на пару чатов — до удаления владельцем. Временное окно графика не является сроком хранения агрегатов. `business_stats_side_words` живёт 600 дней, затем остаётся `business_stats_words` |
 | `account_state`, `observation_intervals`, `connections` | Состояние доступа, интервалы покрытия и минимальные ID; удаление переписки сохраняет барьер повторного сбора |
 | `storage_meta` | Зашифрованный барьер удаления; постоянный, не удалять при очистке |
 | `polling_checkpoint`, `receiver_runtime`, `mtproto_runtime`, `web_stats_revision` | Ограниченные singleton-состояния; обновляются на месте |
 | `business_stats_progress`, `growth_meta`, `subscription_notice_meta` | Малые ключи миграции/обслуживания; сохраняются |
-| `settings`, `style_emojis`, `notification_preferences`, `notification_ui_state`, `notification_drops`, `avatar_refresh_limits` | Текущее состояние на владельца/получателя, не история событий; публичные настройки удаляются через /data, служебные счётчики не содержат тел переписки |
+| `settings`, `style_emojis`, `notification_preferences`, `notification_ui_state`, `notification_drops`, `notification_unseen_stats`, `avatar_refresh_limits` | Текущее состояние на владельца/получателя, не история событий; пассивный счётчик удалений без сохранённого текста не содержит тел; публичные настройки удаляются через /data |
 | `delivery_cooldowns` | Последний срок ограничения на получателя, обновление на месте; не журнал попыток |
 | `business_mutes`, `profile_watchers`, `profile_settings` | Действующие пользовательские настройки/снимки; явное управление и удаление данных |
 | `invited_accounts`, `public_accounts`, `blocked_accounts`, `initial_access_seeds` | Долговременные минимальные ID прав/запретов и новизны; возраст не должен отменять revoke или повторно выдавать доступ |
@@ -63,3 +65,26 @@ SQLite `sqlite_sequence` — внутренний счётчик AUTOINCREMENT, 
 атрибуции после очистки старых дней; реальные SQLite WAL/SHM без изменения
 данных при чтении; граница предупреждения; существующие тесты архивов,
 seen/version guard, очередей, фото и удаления владельцем.
+# UX уведомлений
+
+- `notification_storm` и `unseen_deletions`: наследие старых сборок. Новые удаления и правки не буферизуются и не схлопываются в дайджесты; старые строки очереди доставляются/дренируются поштучно. Тел сообщений в служебных таблицах нет.
+- `notification_unseen_stats`: пассивный счётчик удалений без сохранённого текста для /status; только число, без чата, времени и тела. Удаляется вместе с данными владельца.
+- `notification_capabilities`: одна строка с результатом последней стартовой проверки эмодзи, без пользовательских сообщений.
+- `pro_onboarding_state`: флаг просмотра маршрутов после включения Pro, без переписки; удаляется вместе с данными владельца.
+# Дополнение 08.11.2026
+
+`business_seed_origins` хранит только происхождение скопированных числовых
+снимков и соответствия локальных идентификаторов; тел сообщений в ней нет.
+Хранится вместе с накопленными итогами для идемпотентности после истечения
+600 дней подробной истории. Удаляется при стирании исходного или получающего
+аккаунта. Старые агрегаты без подробных строк не складываются вслепую:
+`business_history_seeds.state=partial` и `reason` сохраняют ограничение.
+Слова на пересекающихся днях не копируются целыми дневными суммами;
+частоты слов получателя могут быть неполными. Для первоначально пустого чата доступный снимок слов копируется порциями со своим checkpoint. Числовые метрики сообщений
+восстанавливаются из доступных подробных строк.
+
+`incoming_updates.scope_account/scope_connection` — индексируемая область
+стирания. При первом запуске старые payload аутентифицируются один раз
+пакетами по 50 до включения приёма. Повреждённый payload останавливает
+миграцию, не помечается успешно перенесённым. Стирание использует SQL-отбор
+и не расшифровывает очередь. Это добавляет метаданные, но не открытый текст.
