@@ -82,10 +82,10 @@ class LandingSeoAndRoutingTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(res.status, 200, path)
             self.assertEqual(res.headers['Cache-Control'], 'no-store')
             text = await res.text()
-            self.assertIn('/site_app.js?v=20261217-v2', text)
+            self.assertIn('/site_app.js?v=20261217-v3', text)
 
         # Mini App requests with ?app_version= serve index.html, as does /app.
-        for path in ('/app', '/?app_version=20261217-v2'):
+        for path in ('/app', '/?app_version=20261217-v3'):
             res = await self.client.get(path)
             self.assertEqual(res.status, 200)
             self.assertIn('id="appearance-bootstrap"', await res.text())

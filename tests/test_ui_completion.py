@@ -74,11 +74,11 @@ class AvatarRefreshTests(unittest.IsolatedAsyncioTestCase):
             resources=re.findall(r'(?:src|href)="(/[^"?]+\.(?:js|css)\?v=[^"]+)"',html)
             self.assertTrue(resources, doc_path)
             self.assertEqual(resources,re.findall(r'(?:src|href)="(/[^"?]+\.(?:js|css)(?:\?[^\"]*)?)"',html))
-            self.assertEqual({url.split('?v=')[1] for url in resources},{'20261217-v2'})
+            self.assertEqual({url.split('?v=')[1] for url in resources},{'20261217-v3'})
             if doc_path=='/app':
-                self.assertIn('/material.js?v=20261217-v2',resources)
+                self.assertIn('/material.js?v=20261217-v3',resources)
             assets=Path(__file__).resolve().parents[1]/'business_tools'/'web'
-            check=list(resources)+['/'+name+'?v=20261217-v2' for name in ('nyan-message-logo.svg','nyan-message-logo-light.svg','nyan-icon.webp')]
+            check=list(resources)+['/'+name+'?v=20261217-v3' for name in ('nyan-message-logo.svg','nyan-message-logo-light.svg','nyan-icon.webp')]
             for url in check:
                 served=await self.client.get(url)
                 self.assertEqual(served.status,200,url)

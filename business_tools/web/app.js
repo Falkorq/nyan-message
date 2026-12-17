@@ -121,7 +121,7 @@ function brandLogo(){
   const mark=node('span',undefined,'brand-logo');
   for(const [theme,file] of [['light','nyan-message-logo-light.svg'],['dark','nyan-message-logo.svg']]){
     const image=document.createElement('img');image.className='brand-logo-'+theme;
-    image.src='/'+file+'?v=20261217-v2';image.alt='';image.width=1360;image.height=890;mark.append(image);
+    image.src='/'+file+'?v=20261217-v3';image.alt='';image.width=1360;image.height=890;mark.append(image);
   }
   return mark;
 }
@@ -767,7 +767,7 @@ function chatDetailContext(){if(!$('action-sheet').open)return;const b=$('contac
 function exportChat(d){const quote=value=>{let content=String(value??'');if(typeof value==='string' && /^[=+@\-\t\r]/.test(content))content="'"+content;return '"'+content.replaceAll('"','""')+'"';};const data=[['Nyan message',d.name],['Период',state.period],['Основа итога',d.totals.basis==='retained'?'Накопленные итоги':d.totals.basis==='mixed'?'Подробные данные и накопленные итоги':'Подробная история'],['Всего сообщений',d.own+d.peer],['От тебя',d.own],['От собеседника',d.peer],['Подробно учтено',d.coverage.detailed],['Ряд по дням','Доступная подробная история, не более 90 дней'],[],['Дата','От тебя','От собеседника']];d.series.forEach(day=>data.push([day.day,day.own??'нет данных',day.peer??'нет данных']));const blob=new Blob(['\uFEFF'+data.map(row=>row.map(quote).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);const link=node('a');link.href=url;link.download=`nyan-message-${state.selected.chat_id}-${state.period}.csv`;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 
 
-function icon(name){const svg=svgEl('svg',{viewBox:'0 -960 960 960',class:'ui-icon','aria-hidden':'true'});const use=svgEl('use',{href:`/icons.svg#${name}`});svg.append(use);return svg;}
+function icon(name){const svg=svgEl('svg',{viewBox:'0 0 256 256',class:'ui-icon','aria-hidden':'true'});const use=svgEl('use',{href:`/icons.svg#${name}`});svg.append(use);return svg;}
 function iconButton(name,label,action,cls=''){const b=button('',action,`icon-button ${cls}`);b.setAttribute('aria-label',label);b.append(icon(name));return b;}
 const sheetTriggers=new WeakMap();
 function showSheet(id){const dlg=$(id);if(document.activeElement instanceof HTMLElement && !dlg.contains(document.activeElement))sheetTriggers.set(dlg,document.activeElement);dlg.showModal();document.body.classList.add('sheet-open');tg?.BackButton?.show();}

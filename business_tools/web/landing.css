@@ -1,6 +1,6 @@
-@font-face{font-family:Inter;src:url('/inter-400.woff2?v=20261217-v2') format('woff2');font-weight:400;font-display:swap}
-@font-face{font-family:Inter;src:url('/inter-600.woff2?v=20261217-v2') format('woff2');font-weight:600;font-display:swap}
-@font-face{font-family:Inter;src:url('/inter-700.woff2?v=20261217-v2') format('woff2');font-weight:700;font-display:swap}
+@font-face{font-family:Inter;src:url('/inter-400.woff2?v=20261217-v3') format('woff2');font-weight:400;font-display:swap}
+@font-face{font-family:Inter;src:url('/inter-600.woff2?v=20261217-v3') format('woff2');font-weight:600;font-display:swap}
+@font-face{font-family:Inter;src:url('/inter-700.woff2?v=20261217-v3') format('woff2');font-weight:700;font-display:swap}
 
 :root{
   color-scheme:light;

@@ -22,6 +22,7 @@ def main():
     parser.add_argument('--ui-followup-only',action='store_true')
     parser.add_argument('--ux-brief-only',action='store_true')
     parser.add_argument('--row-height-only',action='store_true')
+    parser.add_argument('--icons-only',action='store_true')
     parser.add_argument('--output-dir',type=Path,default=OUT)
     args=parser.parse_args();output=args.output_dir
     output.mkdir(parents=True,exist_ok=True)
@@ -39,8 +40,10 @@ def main():
         ('browser_pro_onboarding.py',[('UX_TEST_URL',standard)]),
         ('browser_import.py',[('UX_TEST_URL',standard)]),
         ('browser_row_height.py',[('UX_TEST_URL',standard)]),
+        ('browser_icons.py',[('UX_TEST_URL',standard)]),
     ]
     if args.branding_only:scenarios=[s for s in scenarios if s[0]=='browser_branding.py']
+    if args.icons_only:scenarios=[s for s in scenarios if s[0]=='browser_icons.py']
     if args.ui_followup_only:scenarios=[s for s in scenarios if s[0]=='browser_ui_followup.py']
     if args.ux_brief_only:scenarios=[s for s in scenarios if s[0] in ('browser_pro_onboarding.py','browser_import.py')]
     if args.row_height_only:scenarios=[s for s in scenarios if s[0]=='browser_row_height.py']
