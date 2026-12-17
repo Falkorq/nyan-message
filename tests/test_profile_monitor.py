@@ -1,5 +1,8 @@
 import asyncio
+import os
 import sqlite3
+import stat
+import tempfile
 import unittest
 from types import SimpleNamespace
 
@@ -263,6 +266,24 @@ class TelegramClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(wrapper.client.requests), 1)
         self.assertIsInstance(wrapper.client.requests[0].id, InputUser)
         self.assertEqual(wrapper.client.requests[0].id.access_hash, 123456789)
+
+
+class TelegramClientInitTests(unittest.TestCase):
+    def test_constructor_creates_photo_dir_and_loads_persisted_cooldown(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = sqlite3.connect(":memory:")
+            db.execute("CREATE TABLE IF NOT EXISTS mtproto_runtime(id INTEGER PRIMARY KEY,until_at REAL)")
+            db.execute("INSERT OR REPLACE INTO mtproto_runtime VALUES(1, 12345.0)")
+            db.commit()
+            photo_dir = os.path.join(tmp, "photos")
+            client = ProfileTelegramClient(
+                37204392, "0123456789abcdef0123456789abcdef", "", photo_dir, db=db,
+            )
+            self.assertTrue(os.path.isdir(photo_dir))
+            self.assertEqual(client.cooldown_until, 12345.0)
+            if os.name != "nt":
+                self.assertEqual(stat.S_IMODE(os.stat(photo_dir).st_mode), 0o700)
+            self.assertIsNotNone(client.client)
 
 
 if __name__ == "__main__":
