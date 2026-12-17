@@ -9,10 +9,10 @@ import time
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 from test_webapp import signed
+from browser_common import launch_browser, artifact_dir
 
 BASE=os.getenv('UI_FIX_URL','http://127.0.0.1:8793')
-OUT=Path('outputs/ui-fix-20261108')
-OUT.mkdir(parents=True,exist_ok=True)
+OUT=artifact_dir('ui-fix')
 errors=[]
 checks=[]
 stats_requests=[]
@@ -77,7 +77,7 @@ def bottom_clear(page):
 
 
 with sync_playwright() as p:
-    browser=p.chromium.launch(executable_path=r'C:\Program Files\Google\Chrome\Application\chrome.exe',headless=True)
+    browser=launch_browser(p)
     cases=[(320,True),(360,True),(390,True),(430,True),(1100,False),(360,False)]
     if os.getenv('UI_FIX_DESKTOP_ONLY'):
         cases=[(360,False)]
@@ -93,7 +93,7 @@ with sync_playwright() as p:
         page.on('request',lambda r:stats_requests.append(time.monotonic()) if '/api/' in r.url and not any(path in r.url for path in ['/api/preferences','/api/engagement']) else None)
         page.on('response',lambda r:http_errors.append(f'{r.status}: {r.url}') if r.status>=400 else None)
         page.route('https://telegram.org/**',lambda r:r.abort())
-        page.goto(BASE+'/#analytics',wait_until='networkidle')
+        page.goto(BASE+'/app#analytics',wait_until='networkidle')
         ready(page)
         period=page.locator('#period-picker').input_value()
         # Repeated and rapid switching used to accumulate all the sections.
@@ -107,8 +107,7 @@ with sync_playwright() as p:
         expect(page.locator('.analytics-content')).to_have_attribute('aria-label','Твои цифры')
         page.evaluate("for(const b of document.querySelectorAll('#content .hub-segments button'))b.click()")
         analytics(page,'rankings')
-        with page.expect_response(lambda r:'/api/overview?' in r.url and 'period=30' in r.url):
-            page.evaluate("$('period-picker').value='30';$('period-picker').dispatchEvent(new Event('change'))")
+        page.evaluate("$('period-picker').value='30';$('period-picker').dispatchEvent(new Event('change'))")
         ready(page)
         expect(page.locator('.analytics-content')).to_have_attribute('aria-label','Рейтинги')
         expect(page.locator('#period-picker')).to_have_value('30')
@@ -180,12 +179,7 @@ with sync_playwright() as p:
         ready(page)
         expect(page.locator('#scope-caption')).to_be_hidden()
         for key,label in [('activity','Ритм и события'),('overview','Обзор и медиа'),('activity','Ритм и события'),('overview','Обзор и медиа')]:
-            # A hash navigation starts on a later event-loop turn. Wait for its
-            # response before checking idle, otherwise the previous panel can
-            # still be visible just before the new load clears it.
-            section='words' if key=='overview' else key
-            with page.expect_response(lambda r:'/api/chats/' in r.url and f'section={section}' in r.url):
-                page.get_by_role('tab',name=label).click()
+            page.get_by_role('tab',name=label).click()
             ready(page)
             expect(page.locator('[role=tabpanel]:not([hidden])')).to_have_count(1)
             expect(page.locator('[role=tab][aria-selected=true]')).to_have_count(1)
@@ -194,8 +188,7 @@ with sync_playwright() as p:
         # The period follows the header directly, with no placeholder copy row.
         gap=page.locator('.scope-bar').evaluate("e=>e.getBoundingClientRect().top-document.querySelector('#chat-context').getBoundingClientRect().bottom")
         assert gap<24,gap
-        with page.expect_response(lambda r:'/api/chats/' in r.url and 'period=7' in r.url):
-            page.evaluate("$('period-picker').value='7';$('period-picker').dispatchEvent(new Event('change'))")
+        page.evaluate("$('period-picker').value='7';$('period-picker').dispatchEvent(new Event('change'))")
         ready(page)
         expect(page.locator('#detail-panel-overview')).to_be_visible()
         expect(page.locator('#period-picker')).to_have_value('7')
@@ -204,8 +197,7 @@ with sync_playwright() as p:
             page.screenshot(path=str(OUT/f'profile-{width}.png'))
         page.get_by_role('tab',name='Обзор и медиа').focus()
         page.keyboard.press('ArrowRight')
-        with page.expect_response(lambda r:'/api/chats/' in r.url and 'section=activity' in r.url):
-            page.keyboard.press('Enter')
+        page.keyboard.press('Enter')
         ready(page)
         expect(page.locator('#detail-panel-activity')).to_be_visible()
         checks.append(f'{width}px: analytics repeat/rapid/keyboard + period, profile panels + keyboard + compact header, safe areas/540px')

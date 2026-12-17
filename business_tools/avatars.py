@@ -52,6 +52,7 @@ class AvatarCache:
             image BLOB, mime TEXT, expires_at REAL NOT NULL, last_used REAL NOT NULL,
             access_hash INTEGER, source TEXT NOT NULL DEFAULT 'unknown',
             status TEXT NOT NULL DEFAULT 'none', PRIMARY KEY(account_id,chat_id))''')
+        self.db.execute('CREATE INDEX IF NOT EXISTS business_avatar_expires ON business_avatar_cache(expires_at)')
         if 'source' not in {row[1] for row in self.db.execute('PRAGMA table_info(business_avatar_cache)')}:
             self.db.execute("ALTER TABLE business_avatar_cache ADD COLUMN source TEXT NOT NULL DEFAULT 'unknown'")
         if 'status' not in {row[1] for row in self.db.execute('PRAGMA table_info(business_avatar_cache)')}:
@@ -85,7 +86,12 @@ class AvatarCache:
     def state(self, account, chat):
         if (account,chat) in self.pending:return 'pending'
         row=self.db.execute('SELECT status,image FROM business_avatar_cache WHERE account_id=? AND chat_id=?',(account,chat)).fetchone()
-        return ('ready' if row['image'] and row['status'] not in ('retry','forbidden') else row['status']) if row else 'pending'
+        if row:
+            return 'ready' if row['image'] and row['status'] not in ('retry','forbidden') else row['status']
+        # No row and no queued job is not "still loading".  A missing cache row can
+        # happen after a failed write or during startup; report a retryable state
+        # instead of keeping the client on a 202 loop forever.
+        return 'busy' if self.worker is None else 'retry'
 
     def _mt_allowed(self, owner):
         check = getattr(self.profile_module, 'can_access_owner', None)
@@ -130,6 +136,38 @@ class AvatarCache:
             self.touches[key]=now
             return 'ready',bytes(row['image']),row['mime']
         return 'pending', None, None
+
+    def request_any(self, owner, account, chat, username, alternates=()):
+        """Resolve one contact through any owned account that knows the chat.
+
+        Telegram user/chat IDs are global, so the same chat row under another
+        account is the same person or group.  The caller must already have
+        verified ownership.  A ready cached photo wins even when the preferred
+        account is still queued, which is what makes a combined ranking row show
+        its photo on the first paint instead of waiting for the latest account.
+        """
+        primary = self.request(owner, account, chat, username)
+        if primary[0] == 'ready':
+            return (*primary, self.state(account, chat))
+        results = [(account, primary)]
+        for alternate in dict.fromkeys(alternates or ()):
+            if alternate == account:
+                continue
+            known = self.db.execute(
+                'SELECT username FROM business_chat_stats '
+                'WHERE owner_id=? AND account_id=? AND chat_id=?',
+                (owner, alternate, chat)).fetchone()
+            if not known:
+                continue
+            result = self.request(owner, alternate, chat, known['username'])
+            results.append((alternate, result))
+            if result[0] == 'ready':
+                return (*result, self.state(alternate, chat))
+        for state in ('pending', 'busy', 'retry', 'none', 'forbidden'):
+            for source, result in results:
+                if result[0] == state:
+                    return (*result, state)
+        return (*primary, self.state(account, chat))
 
     async def collect(self, owner, contacts, timeout=15):
         """Resolve every photo in a card through the same bounded cache queue.

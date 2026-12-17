@@ -23,7 +23,7 @@ class EntryLinksTests(unittest.TestCase):
         link=urlsplit(mini_app_url('https://example.test/admin'))
         self.assertEqual(link.path,'/admin')
         self.assertEqual(parse_qs(link.query)['app_version'],[app_version()])
-        self.assertEqual(app_version(),'20261108-rowheight1')
+        self.assertEqual(app_version(),'20261217-v1')
 
 
 class DocumentCacheTests(unittest.IsolatedAsyncioTestCase):
@@ -34,7 +34,7 @@ class DocumentCacheTests(unittest.IsolatedAsyncioTestCase):
         await self.client.start_server();self.addAsyncCleanup(self.client.close)
 
     async def test_documents_ignore_stale_conditionals_and_are_not_stored(self):
-        for path in ('/','/index.html?app_version=old','/admin','/admin.html'):
+        for path in ('/','/app','/index.html?app_version=old','/admin','/admin.html'):
             response=await self.client.get(path,headers={'If-None-Match':'"old-build"','If-Modified-Since':'Wed, 01 Jan 2031 00:00:00 GMT'})
             self.assertEqual(response.status,200,path)
             self.assertEqual(response.headers['Cache-Control'],'no-store, max-age=0, must-revalidate')
@@ -42,14 +42,14 @@ class DocumentCacheTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn('<!doctype html>',(await response.text()).lower())
 
     async def test_manual_reload_gives_primary_assets_fresh_keys_and_keeps_bootstrap(self):
-        normal=await (await self.client.get('/')).text()
+        normal=await (await self.client.get('/app')).text()
         fresh=await (await self.client.get('/?_reload=synthetic123')).text()
         bootstrap=lambda html:re.search(r'<script id="appearance-bootstrap">(.*?)</script>',html,re.S)[1]
         self.assertEqual(bootstrap(normal),bootstrap(fresh))
         resources=re.findall(r'(?:src|href)="(/[^\"]+\?v=[^\"]+)"',fresh)
         self.assertTrue(resources)
         self.assertTrue(all('&reload=synthetic123' in url for url in resources))
-        self.assertIn('name="nyan-build" content="20261108-rowheight1"',fresh)
-        invalid=await (await self.client.get('/',params={'_reload':'<unsafe>"'})).text()
+        self.assertIn('name="nyan-build" content="20261217-v1"',fresh)
+        invalid=await (await self.client.get('/app',params={'_reload':'<unsafe>"'})).text()
         self.assertNotIn('<unsafe>',invalid)
         self.assertEqual(bootstrap(invalid),bootstrap(normal))

@@ -45,10 +45,10 @@ class NotificationContentTests(unittest.TestCase):
         new=dict(type='text',text=after,sent_at=int(time.time()),edit_at=int(time.time()))
         rich,plain=render_notification('edit',record,before,after,new)
         self.assertIn('5854776233950188167',rich);self.assertIn('5886763041541853781',rich)
-        self.assertIn('🏷 Было:',plain);self.assertIn('🏷 Стало:',plain)
+        self.assertIn('Было:',plain);self.assertNotIn('🏷',plain);self.assertIn('Стало:',plain)
         # Long/media edits bypass the diff but keep the same decorations.
         rich2,plain2=render_notification('edit',dict(record,text='x'*701),'x'*701,'y'*701,dict(new,text='y'*701))
-        self.assertIn('5854776233950188167',rich2);self.assertIn('🏷 Было:',plain2)
+        self.assertIn('5854776233950188167',rich2);self.assertIn('Было:',plain2);self.assertNotIn('🏷',plain2)
 
 
 class NotificationPipelineUXTests(unittest.IsolatedAsyncioTestCase):

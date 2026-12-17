@@ -32,6 +32,7 @@ class StartupTests(unittest.IsolatedAsyncioTestCase):
             'business_tools':SimpleNamespace(recover_history=background),
             'billing':SimpleNamespace(reconcile=background),
             'subscription_notices':SimpleNamespace(run=background),
+            'admin_console':SimpleNamespace(run=background,close=AsyncMock()),
             'subscription_ui':SimpleNamespace(close=AsyncMock()),
             'supervise_outbox':background,'maintain_storage':background,'durable_polling':bot.infinity_polling,'log':logging.getLogger('startup-test')}
         exec(compile(ast.Module(body=[main],type_ignores=[]),str(source),'exec'),context)
@@ -53,8 +54,11 @@ class StartupTests(unittest.IsolatedAsyncioTestCase):
         main=next(n for n in tree.body if isinstance(n,ast.AsyncFunctionDef) and n.name=='main')
         call=next(node for node in ast.walk(main)
                   if isinstance(node,ast.Call) and getattr(node.func,'attr',None)=='set_my_commands')
-        commands=[item.args[0].value for item in call.args[0].elts]
-        self.assertEqual(set(commands),{'check','status','chatstats','wrapped','subscription','paysupport'})
+        from bot_design import command_menu
+        self.assertEqual(call.args[0].func.id,'command_menu')
+        commands=[item.command for item in command_menu()]
+        self.assertEqual(commands[0],'menu')
+        self.assertEqual(set(commands),{'menu','help','check','status','chatstats','wrapped','subscription','paysupport'})
 
     async def test_http_session_closed_on_poll_failure(self):
         await self.run_startup(RuntimeError('poll stopped'))

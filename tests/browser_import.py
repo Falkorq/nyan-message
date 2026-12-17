@@ -7,8 +7,9 @@ from pathlib import Path
 import time
 from urllib.parse import urlencode
 from playwright.sync_api import sync_playwright, expect
+from browser_common import launch_browser, artifact_dir
 
-out=Path('outputs/import-browser');out.mkdir(parents=True,exist_ok=True)
+out=artifact_dir('import-browser')
 checks=[];errors=[]
 fields={'auth_date':str(int(time.time())),'user':json.dumps({'id':100})}
 secret=hmac.new(b'WebAppData',b'test-token',hashlib.sha256).digest()
@@ -16,13 +17,13 @@ fields['hash']=hmac.new(secret,'\n'.join(f'{k}={v}' for k,v in sorted(fields.ite
 auth=urlencode(fields)
 
 with sync_playwright() as p:
-    browser=p.chromium.launch(executable_path=r'C:\Program Files\Google\Chrome\Application\chrome.exe',headless=True)
+    browser=launch_browser(p)
     for number,(width,theme) in enumerate(((320,'light'),(375,'dark'),(430,'light'))):
         context=browser.new_context(viewport={'width':width,'height':812})
         page=context.new_page();page.on('pageerror',lambda error:errors.append(str(error)))
         page.route('https://telegram.org/**',lambda route:route.abort())
         page.add_init_script('localStorage.setItem("stats-theme",'+json.dumps(theme)+');window.Telegram={WebApp:{initData:'+json.dumps(auth)+',ready(){},expand(){},BackButton:{onClick(){},show(){},hide(){}},isVersionAtLeast(){return false;}}};')
-        page.goto(os.getenv('UX_TEST_URL','http://127.0.0.1:8765'));page.wait_for_load_state('networkidle')
+        page.goto(os.getenv('UX_TEST_URL','http://127.0.0.1:8765')+'/app');page.wait_for_load_state('networkidle')
         page.wait_for_function("() => document.getElementById('content').getAttribute('aria-busy')==='false'")
         page.locator('#navigation [data-screen=settings]').click()
         page.locator('#settings-segments').get_by_role('button',name='Данные',exact=True).click()
@@ -34,11 +35,18 @@ with sync_playwright() as p:
         data=dict(name='Импортированный чат '+str(number),type='personal_chat',id=9000+number,
                   messages=[dict(id=n+1,type='message',date_unixtime=str(int(time.time())-86400+n),
                                  from_id='user100' if n%2 else 'user200',text='synthetic <script>not executable</script>') for n in range(10)])
+        if number == 0:
+            data['messages'].insert(0, dict(id=90, type='unsupported'))
+            data['messages'].append(dict(id=91, type='unsupported'))
         payload=dict(name='result.json',mimeType='application/json',buffer=json.dumps(data).encode())
         page.locator('#import-file').set_input_files(payload)
         page.locator('#import-upload').click()
         expect(page.locator('#import-start')).to_be_visible(timeout=15000)
         expect(page.locator('#import-form')).to_be_hidden()
+        if number == 0:
+            expect(page.locator('#import-preview')).to_contain_text('Пропущено записей: 2.')
+        else:
+            expect(page.locator('#import-preview')).not_to_contain_text('Пропущено записей:')
         assert not page.evaluate('document.documentElement.scrollWidth>innerWidth')
         assert page.locator('#import-sheet').evaluate('(el)=>el.scrollWidth<=el.clientWidth')
         assert 'not executable' not in page.locator('#import-preview').inner_text()
@@ -69,5 +77,5 @@ with sync_playwright() as p:
         context.close()
     browser.close()
 assert not errors,errors
-Path('outputs/import-browser-results.json').write_text(json.dumps(dict(checks=checks,js_errors=errors),ensure_ascii=False,indent=2),encoding='utf-8')
+(out/'import-browser-results.json').write_text(json.dumps(dict(checks=checks,js_errors=errors),ensure_ascii=False,indent=2),encoding='utf-8')
 print(json.dumps(dict(checks=len(checks),js_errors=errors)))

@@ -5,13 +5,14 @@ from pathlib import Path
 from urllib.parse import parse_qs,urlsplit
 from playwright.sync_api import sync_playwright,expect
 from test_webapp import signed
+from browser_common import launch_browser, artifact_dir
 
 PRO=os.getenv('WRAPPED_PRO_URL','http://127.0.0.1:8795')
 FREE=os.getenv('WRAPPED_FREE_URL','http://127.0.0.1:8796')
-OUT=Path('outputs/rationality-audit-20261108');OUT.mkdir(parents=True,exist_ok=True)
+OUT=artifact_dir('rationality-audit-20261108')
 errors=[]
 with sync_playwright() as p:
-    browser=p.chromium.launch(executable_path=r'C:\Program Files\Google\Chrome\Application\chrome.exe',headless=True)
+    browser=launch_browser(p)
     for width in [320,390,1100]:
         for base,plan in [(PRO,'pro'),(FREE,'free')]:
             ctx=browser.new_context(viewport={'width':width,'height':900},is_mobile=width<600,has_touch=width<600,reduced_motion='reduce')
@@ -21,7 +22,7 @@ with sync_playwright() as p:
             if plan=='pro':
                 previews=[]
                 page.on('request',lambda r:previews.append(r.url) if '/api/cards/preview?' in r.url else None)
-                page.goto(base+'/#analytics',wait_until='networkidle')
+                page.goto(base+'/app#analytics',wait_until='networkidle')
                 page.locator('#content .hub-segments').wait_for()
                 # Start in a narrow account/period before following the notification.
                 with page.expect_response(lambda r:'/api/overview?' in r.url and 'account=100' in r.url):
@@ -48,7 +49,7 @@ with sync_playwright() as p:
                     expect(page.locator('#card-period')).to_have_value('month')
                     page.wait_for_function("()=>$('card-preview').naturalWidth>0 && !$('card-preview').hidden && !$('cards-form').matches('[aria-busy=true]')")
             else:
-                page.goto(base+'/#cards/all',wait_until='networkidle')
+                page.goto(base+'/app#cards/all',wait_until='networkidle')
                 expect(page.locator('#data-sheet')).to_be_visible()
                 expect(page.locator('#data-title')).to_have_text('Что откроет Pro')
                 expect(page.locator('#cards-sheet')).to_be_hidden()

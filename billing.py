@@ -26,12 +26,12 @@ class Billing:
     @classmethod
     def from_env(cls, memberships, routes):
         providers = {}
-        if os.getenv('CRYPTO_PAYMENTS_ENABLED', '1') == '1':
+        if os.getenv('CRYPTO_PAYMENTS_ENABLED', '0') == '1':
             if os.getenv('CRYPTOPAY_TOKEN'):
-                providers['cryptobot'] = CryptoPay(os.environ['CRYPTOPAY_TOKEN'], os.getenv('CRYPTOPAY_TESTNET', '1') == '1')
+                providers['cryptobot'] = CryptoPay(os.environ['CRYPTOPAY_TOKEN'], os.getenv('CRYPTOPAY_TESTNET', '0') == '1')
             if os.getenv('XROCKET_TOKEN') and os.getenv('XROCKET_WEBHOOK_SECRET'):
                 providers['xrocket'] = XRocket(os.environ['XROCKET_TOKEN'], os.environ['XROCKET_WEBHOOK_SECRET'],
-                                             os.getenv('XROCKET_TESTNET', '1') == '1')
+                                             os.getenv('XROCKET_TESTNET', '0') == '1')
         base = os.getenv('WEBAPP_URL', '').rstrip('/')
         if os.getenv('PLATEGA_PAYMENTS_ENABLED', '0') == '1':
             providers['platega'] = Platega(os.environ['PLATEGA_MERCHANT_ID'], os.environ['PLATEGA_SECRET'],
@@ -54,16 +54,15 @@ class Billing:
         return dict(row)
 
     def accept(self, provider, invoice):
-        if isinstance(self.providers.get(provider), Platega):
-            order = self.order(invoice.order_id)
-            if order['provider'] != provider:
-                raise PaymentError('invoice_mismatch')
-            invoice = self.validate_invoice(order, invoice)
+        if provider not in self.providers:
+            raise PaymentError('provider_unavailable')
+        order = self.order(invoice.order_id)
+        if order['provider'] != provider:
+            raise PaymentError('invoice_mismatch')
+        invoice = self.validate_invoice(order, invoice)
         if invoice.status != 'paid':
             if invoice.status in ('expired', 'cancelled', 'failed'):
-                order = self.order(invoice.order_id)
-                self.validate_invoice(order, invoice)
-                if order['provider'] != provider or (order['invoice_id'] and order['invoice_id'] != invoice.id):
+                if order['invoice_id'] and order['invoice_id'] != invoice.id:
                     raise PaymentError('invoice_mismatch')
                 self.db.execute('UPDATE purchase_orders SET status=? WHERE id=? AND credited_at IS NULL',
                                 (invoice.status, order['id']))

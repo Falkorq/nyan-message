@@ -1,3 +1,5 @@
+from bot_design import premium_button,menu_keyboard
+from ui_messages import call_ui
 import functools
 import logging
 import json
@@ -41,14 +43,14 @@ def button(text, data):
     elif icon_id is None and data.startswith('bt:detail:menu:'):
         icon_id = TEXT_EMOJI_IDS['list'][0]
     if text.endswith(" ✓"): label += " ✓"
-    return types.InlineKeyboardButton(label, callback_data=data, icon_custom_emoji_id=icon_id)
+    return premium_button(label, callback_data=data, icon_custom_emoji_id=icon_id,preserve_user_label=data.startswith('bt:detail:open:'))
 
 
 def keyboard(*rows):
     markup = types.InlineKeyboardMarkup()
     for row in rows:
         markup.row(*row)
-    return markup
+    return menu_keyboard(markup)
 
 
 def caption_pages(text, limit=850):
@@ -73,10 +75,10 @@ def guarded_callback(bot):
             try:
                 return await handler(call)
             except (ValueError, IndexError, KeyError, LookupError):
-                text = "⚠️ Некорректные данные кнопки. Открой раздел заново через /menu"
+                text = "Некорректные данные кнопки. Открой раздел заново через /menu"
             except Exception:
                 log.exception("Ошибка обработки кнопки %r", call.data)
-                text = "⚠️ Не удалось обновить экран. Открой раздел заново через /menu"
+                text = "Не удалось обновить экран. Открой раздел заново через /menu"
             finally:
                 if not getattr(call, "_answered", False):
                     call._answered = True
@@ -96,6 +98,10 @@ class BusinessToolsUI:
         self.routes = routes
         self.memberships = None
         self.placeholder = Path(placeholder_path)
+
+    async def send_text(self,actor,text,**kwargs):
+        kwargs['reply_markup']=menu_keyboard(kwargs.get('reply_markup'))
+        return await call_ui(self.bot,actor,self.bot.send_message,actor,text,**kwargs)
 
     def register(self):
         bot = self.bot
@@ -285,19 +291,24 @@ class BusinessToolsUI:
             from basic_stats import basic_statistics
             data = basic_statistics(self.repo, owner_id)
             from product_copy import free_statistics, free_keyboard
-            return await self.bot.send_message(msg.chat.id,free_statistics(data),reply_markup=free_keyboard())
+            return await self.send_text(msg.chat.id,free_statistics(data),reply_markup=free_keyboard())
         command, *tail = (msg.text or "").split(maxsplit=1)
         command = command.split("@")[0]
         args = tail[0].split() if tail else []
         if command == '/wrapped':
-            if not os.getenv('WEBAPP_URL'):
-                await self.bot.send_message(msg.chat.id, 'Карточки пока недоступны. Попробуй открыть Приложение позже.')
+            raw_url = os.getenv('WEBAPP_URL', '').strip()
+            if not raw_url:
+                await self.send_text(msg.chat.id, 'Карточки пока недоступны. Попробуй открыть Приложение позже.')
                 return
             from .webapp import validate_url
-            url = mini_app_url(validate_url(os.environ['WEBAPP_URL']),'cards')
+            try:
+                url = mini_app_url(validate_url(raw_url), 'cards')
+            except ValueError:
+                await self.send_text(msg.chat.id, 'Карточки временно недоступны: проверь адрес WEBAPP_URL.')
+                return
             markup = types.InlineKeyboardMarkup()
-            markup.add(types.InlineKeyboardButton('Создать карточку',web_app=types.WebAppInfo(url)))
-            await self.bot.send_message(msg.chat.id,
+            markup.add(premium_button('Создать карточку',web_app=types.WebAppInfo(url)))
+            await self.send_text(msg.chat.id,
                 'Топ собеседников или общие итоги в картинке. Выбери период, проверь предпросмотр и нажми «Отправить в бота».',reply_markup=markup)
             return
         try:
@@ -325,7 +336,7 @@ class BusinessToolsUI:
                     text = f"{icon('warning')} Чат не найден"
         except (ValueError, LookupError) as exc:
             text = f"{icon('warning')} {escape(str(exc))}"
-        await self.bot.send_message(msg.chat.id, text, parse_mode="HTML")
+        await self.send_text(msg.chat.id, text, parse_mode="HTML")
 
 
     async def render_stats(self, chat_id, message_id, page, sort="recent", state=None):
@@ -339,8 +350,11 @@ class BusinessToolsUI:
                     button(PERIODS[state['period']],'bt:screen:period:0')]]
         if os.getenv('WEBAPP_URL'):
             from .webapp import validate_url
-            buttons.insert(0, [types.InlineKeyboardButton('Открыть статистику',
-                           web_app=types.WebAppInfo(mini_app_url(validate_url(os.environ['WEBAPP_URL']))))])
+            try:
+                buttons.insert(0, [premium_button('Открыть статистику',
+                               web_app=types.WebAppInfo(mini_app_url(validate_url(os.environ['WEBAPP_URL']))))])
+            except ValueError:
+                pass
         buttons += [[button('Сводка','bt:screen:summary:0'),button('Чаты','bt:screen:chats:0')],
                     [button('Моя статистика','bt:screen:mine:0'),button('Рейтинги','bt:screen:rankings:0')]]
         if state['screen'] in ('chats','rankings'):
@@ -423,13 +437,14 @@ class BusinessToolsUI:
 
 
     async def edit(self, chat_id, message_id, text, markup):
-        with open(self.placeholder, "rb") as image:
-            media = types.InputMediaPhoto(image, caption=truncate_html(text, 900), parse_mode="HTML")
-            try:
-                await self.bot.edit_message_media(media, chat_id, message_id, reply_markup=markup)
-            except ApiTelegramException as exc:
-                if exc.error_code != 400 or "message is not modified" not in str(exc).lower():
-                    raise
+        from ui_messages import edit_text_screen
+        result=await edit_text_screen(self.bot,chat_id,message_id,truncate_html(text,3800),markup)
+        new_id=getattr(result,'message_id',None)
+        if type(new_id) is int and new_id!=message_id:
+            row=self.repo.db.execute('SELECT state FROM business_stats_ui WHERE actor_id=? AND message_id=?',
+                                     (chat_id,message_id)).fetchone()
+            if row:self.save_state(chat_id,new_id,json.loads(row[0]))
+        return result
 
     def authorized_message(self, msg):
         return msg.chat.type == "private" and msg.from_user and msg.from_user.id in self.routes
@@ -441,17 +456,17 @@ class BusinessToolsUI:
                 await self.bot.answer_callback_query(call.id)
                 from product_copy import pro_features_text,trial_available
                 kb = types.InlineKeyboardMarkup()
-                kb.row(types.InlineKeyboardButton('Подписка', callback_data='bill:menu'))
+                kb.row(premium_button('Подписка', callback_data='bill:menu'))
                 text=pro_features_text(trial_available(self.repo.db,self.owner(call.from_user.id),call.from_user.id))
                 if getattr(call.message,'message_id',None) is not None:
                     await self.edit(call.from_user.id,call.message.message_id,text,kb)
                 else:
-                    await self.bot.send_message(call.from_user.id,text,parse_mode='HTML',reply_markup=kb)
+                    await self.send_text(call.from_user.id,text,parse_mode='HTML',reply_markup=kb)
                 return False
             return True
         call._answered = True
         try:
-            await self.bot.answer_callback_query(call.id, "⚠️ Нет доступа", show_alert=True)
+            await self.bot.answer_callback_query(call.id, "Нет доступа", show_alert=True)
         except Exception:
             log.exception("Не удалось ответить на callback %s", call.id)
         return False

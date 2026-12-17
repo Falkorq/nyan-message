@@ -26,6 +26,7 @@ class Referrals:
             granted_at INTEGER NOT NULL,starts_at INTEGER NOT NULL,pro_until INTEGER NOT NULL,
             PRIMARY KEY(owner_id,invitee_owner));
           CREATE INDEX IF NOT EXISTS referral_days_window ON referral_day_grants(owner_id,granted_at);
+          CREATE INDEX IF NOT EXISTS referral_days_granted_at ON referral_day_grants(granted_at);
           CREATE TABLE IF NOT EXISTS referral_reward_state(
             order_id TEXT PRIMARY KEY,inviter_owner INTEGER NOT NULL,net_kopecks INTEGER NOT NULL CHECK(net_kopecks>=0),
             reward_kopecks INTEGER NOT NULL CHECK(reward_kopecks>=0),audit_id INTEGER NOT NULL,updated_at INTEGER NOT NULL);
@@ -33,6 +34,7 @@ class Referrals:
             owner_id INTEGER NOT NULL,nonce TEXT NOT NULL,kind TEXT NOT NULL CHECK(kind IN ('pro','withdraw')),
             amount_kopecks INTEGER NOT NULL,terms_version TEXT NOT NULL,expires_at INTEGER NOT NULL,result_id TEXT,
             PRIMARY KEY(owner_id,nonce));
+          CREATE INDEX IF NOT EXISTS referral_ui_expires ON referral_ui_requests(expires_at);
         ''')
         memberships.referrals = self
         growth.referrals = self
@@ -125,6 +127,24 @@ class Referrals:
                               'WHERE p.id=? AND p.credited_at IS NOT NULL',(order_id,)).fetchone()
         if row:
             self._event(row[0],'ref_purchase','ref:purchase:'+order_id,int(time.time()) if now is None else int(now))
+
+    def refund(self, order_id, now=None):
+        """Reverse referral reward (bounded by available balance) when a credited order is refunded."""
+        now = int(time.time()) if now is None else int(now)
+        with self.wallet.atomic():
+            old = self.db.execute('SELECT * FROM referral_reward_state WHERE order_id=?', (order_id,)).fetchone()
+            if old is None or old['reward_kopecks'] <= 0:
+                return False
+            inviter = old['inviter_owner']
+            recoverable = min(int(old['reward_kopecks']), max(0, self.wallet.balance(inviter)))
+            if recoverable > 0:
+                self.wallet.record_reward(
+                    order_id, inviter, recoverable, revision='refund',
+                    direction='debit', allow_refunded=True)
+            self.db.execute(
+                'UPDATE referral_reward_state SET net_kopecks=0, reward_kopecks=0, updated_at=? WHERE order_id=?',
+                (now, order_id))
+            return True
 
     def confirm_revenue(self, order_id, net_rub, audit_id):
         """Called only within an owner-authenticated financial settlement transaction."""

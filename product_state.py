@@ -21,6 +21,7 @@ class ProductState:
             edits INTEGER NOT NULL DEFAULT 1,deletions INTEGER NOT NULL DEFAULT 1);
           CREATE TABLE IF NOT EXISTS data_confirmations(
             owner_id INTEGER PRIMARY KEY,nonce TEXT NOT NULL,expires_at INTEGER NOT NULL);
+          CREATE INDEX IF NOT EXISTS data_confirmations_expires ON data_confirmations(expires_at);
         ''')
         if 'peers' not in {r[1] for r in db.execute('PRAGMA table_info(notification_preferences)')}:
             db.execute('ALTER TABLE notification_preferences ADD COLUMN peers INTEGER NOT NULL DEFAULT 1')
@@ -96,9 +97,14 @@ class ProductState:
             guard.record(owner, stamp)
         accounts = [r[0] for r in self.db.execute('SELECT account_id FROM account_state WHERE owner_id=?',(owner,))]
         photo_paths = [r[0] for r in self.db.execute('SELECT local_path FROM profile_photos WHERE owner_id=? AND local_path IS NOT NULL',(owner,))]
-        self.collection(owner, False)
-        self.db.execute('UPDATE account_state SET cutoff=MAX(cutoff,?) WHERE owner_id=?',(stamp,owner))
+        now = int(time.time())
         with self.db:
+            for account in accounts:
+                self.db.execute(
+                    'UPDATE account_state SET collecting=0,cutoff=MAX(cutoff,?) WHERE account_id=?',
+                    (stamp, account))
+                self.db.execute('INSERT OR REPLACE INTO business_stats_progress VALUES(?,?)', (f'continuous_{account}', now))
+                self.db.execute('UPDATE observation_intervals SET end_at=? WHERE account_id=? AND end_at IS NULL', (now, account))
             tracker = getattr(self,'growth',None)
             if tracker is not None:
                 tracker.erase(owner)
@@ -120,7 +126,7 @@ class ProductState:
                 if self.db.execute("SELECT 1 FROM sqlite_master WHERE name='business_import_sources'").fetchone():
                     self.db.execute('DELETE FROM business_import_sources WHERE account_id=?', (account,))
                 self.db.execute('DELETE FROM business_stats_events WHERE connection_id=?', (f'nyan-export:{account}',))
-                self.db.execute('UPDATE account_state SET last_event=NULL,since=? WHERE account_id=?', (int(time.time()),account))
+                self.db.execute('UPDATE account_state SET last_event=NULL,since=? WHERE account_id=?', (now,account))
             self.db.execute('DELETE FROM outbox WHERE recipient_id=?', (owner,))
             for table in ('notification_storm', 'unseen_deletions', 'notification_unseen_stats', 'pro_onboarding_state'):
                 if self.db.execute('SELECT 1 FROM sqlite_master WHERE name=?',(table,)).fetchone():
@@ -134,12 +140,10 @@ class ProductState:
             self.db.execute('DELETE FROM style_emojis WHERE recipient_id=?', (owner,))
             self.db.execute('DELETE FROM settings WHERE recipient_id=?', (owner,))
             self.db.execute('DELETE FROM notification_preferences WHERE owner_id=?', (owner,))
-            if self.db.execute("SELECT 1 FROM sqlite_master WHERE name='notification_ui_state'").fetchone():
-                self.db.execute('DELETE FROM notification_ui_state WHERE owner_id=?', (owner,))
-            if self.db.execute("SELECT 1 FROM sqlite_master WHERE name='referral_ui_requests'").fetchone():
-                self.db.execute('DELETE FROM referral_ui_requests WHERE owner_id=?', (owner,))
-            if self.db.execute("SELECT 1 FROM sqlite_master WHERE name='avatar_refresh_limits'").fetchone():
-                self.db.execute('DELETE FROM avatar_refresh_limits WHERE owner_id=?',(owner,))
+            for table in ('notification_ui_state', 'referral_ui_requests', 'avatar_refresh_limits',
+                          'web_sessions', 'user_emails', 'email_otp_codes'):
+                if self.db.execute('SELECT 1 FROM sqlite_master WHERE name=?', (table,)).fetchone():
+                    self.db.execute(f'DELETE FROM {table} WHERE owner_id=?', (owner,))
             self.db.execute('UPDATE account_state SET erased_through=MAX(erased_through,?) WHERE owner_id=?',(stamp,owner))
             connection_set = {row[0] for account in accounts for row in self.db.execute(
                 'SELECT connection_id FROM connections WHERE account_id=?', (account,))}
@@ -147,13 +151,24 @@ class ProductState:
                 self.db.execute('DELETE FROM incoming_updates WHERE scope_account=?',(account,))
             for connection in connection_set:
                 self.db.execute('DELETE FROM incoming_updates WHERE scope_connection=?',(connection,))
-
+            if photo_paths and self.db.execute("SELECT 1 FROM sqlite_master WHERE name='profile_photo_cleanup'").fetchone():
+                for raw in photo_paths:
+                    if not self.db.execute('SELECT 1 FROM profile_photos WHERE local_path=?', (raw,)).fetchone():
+                        self.db.execute('INSERT OR IGNORE INTO profile_photo_cleanup(path) VALUES(?)', (raw,))
 
         photo_root = Path(os.getenv('PROFILE_DATA_DIR','profile_data')).resolve()
+        has_cleanup = bool(self.db.execute("SELECT 1 FROM sqlite_master WHERE name='profile_photo_cleanup'").fetchone())
         for raw in photo_paths:
             path = Path(raw).resolve()
             if path.is_relative_to(photo_root) and not self.db.execute('SELECT 1 FROM profile_photos WHERE local_path=?',(raw,)).fetchone():
-                path.unlink(missing_ok=True)
+                try:
+                    path.unlink(missing_ok=True)
+                except OSError:
+                    continue
+                if has_cleanup:
+                    self.db.execute('DELETE FROM profile_photo_cleanup WHERE path=?', (raw,))
+        if has_cleanup and photo_paths:
+            self.db.commit()
 
     def states(self, owner):
         result = []

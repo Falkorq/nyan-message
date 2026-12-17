@@ -37,7 +37,7 @@ class PlategaPurchasePreviewTests(unittest.IsolatedAsyncioTestCase):
         await self.ui.screen(100)
         text,rows=self.last()
         self.assertNotIn('149 ₽',text)
-        self.assertNotIn('199 ⭐',text)
+        self.assertNotIn('199 Stars',text)
         self.assertNotIn('Pro · 149 ⭐',text)
         self.assertTrue(any(b['text']=='Выбрать Pro' and b.get('callback_data')=='bill:pay' for row in rows for b in row))
 
@@ -99,13 +99,13 @@ class PlategaPurchasePreviewTests(unittest.IsolatedAsyncioTestCase):
         self.billing.providers={name:SimpleNamespace(name=name,label=label) for name,label in [('cryptobot','Crypto Bot'),('xrocket','xRocket')]}
         await self.ui.payment_choices(100)
         text,rows=self.last()
-        methods=[row[0] for row in rows[:-1]]
+        methods=[b for row in rows for b in row if b.get('callback_data','').startswith(('bill:buy:','bill:stars:'))]
         self.assertEqual([b['text'] for b in methods],[
-            'Включить автосписание · 199 ⭐','Crypto Bot','xRocket'])
+            'Включить автосписание · 199 Stars','Crypto Bot','xRocket'])
         self.assertTrue(all(len(row)==1 for row in rows))
         self.assertEqual([b['icon_custom_emoji_id'] for b in methods],[
             ICONS['stars'],ICONS['cryptobot'],ICONS['xrocket']])
-        self.assertIn('149 ₽',text);self.assertIn('199 ⭐',text)
+        self.assertIn('149 ₽',text);self.assertIn('199 Stars',text)
         self.assertIn(ICONS['pro'],text)
         self.assertNotIn('кнопка показывает',text)
 

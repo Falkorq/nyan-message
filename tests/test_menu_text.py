@@ -45,7 +45,7 @@ class MenuTextTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(validator.stack, [])
         plain = without_custom_emoji(text)
         self.assertNotIn('tg-emoji', plain)
-        self.assertIn('🔔 <b>', plain)
+        self.assertIn('<b>', plain);self.assertNotIn('🔔',plain)
 
     def test_visible_budget_counts_entities_and_surrogate_pairs(self):
         self.assertEqual(telegram_length('<b>&lt;&amp;&#128276;</b>', 'HTML'), 4)
@@ -70,7 +70,7 @@ class MenuTextTests(unittest.IsolatedAsyncioTestCase):
         text = menu_html('Помощь\n\nОткройте «Мои данные».')
         await ui.send(100, text, parse_mode='HTML')
         retry = ui.bot.send_message.await_args.args[1]
-        self.assertIn('❓ <b>Помощь</b>', retry)
+        self.assertIn('<b>Помощь</b>', retry);self.assertNotIn('❓',retry)
         self.assertNotIn('tg-emoji', retry)
         await ui.send(100, text, parse_mode='HTML')
         self.assertEqual(ui.bot.send_message.await_args.args[1], retry)

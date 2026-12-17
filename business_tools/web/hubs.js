@@ -18,8 +18,9 @@ function compactChoice(label,items,value,onChange,extra=''){
 }
 function informationNote(text,title,explanation){
   const box=node('aside',undefined,'info-note');
+  const copy=node('div',undefined,'info-copy');copy.append(node('p',text));
   const action=iconButton('info','Подробнее: '+title,()=>openData(title,node('p',explanation,'note')),'info-action');
-  box.append(node('p',text),action);return box;
+  box.append(copy,action);return box;
 }
 function segments(items,value,onChange,label){
   const group=node('div',undefined,'hub-segments');group.setAttribute('role','group');group.setAttribute('aria-label',label);
@@ -53,6 +54,7 @@ function analyticsHub(){
     if(state.analyticsView==='mine')personalAnalytics(body);
     else if(state.analyticsView==='rankings')rankingAnalytics(body);
     else generalAnalytics(body);
+    observeAvatars();
   }
   $('content').append(group,body);paint();
 }
@@ -81,6 +83,7 @@ function personalAnalytics(target){
   target.append(events,coverage(d.coverage));
 }
 function rankingAnalytics(target){
+  if(!state.overview)return;
   const items=[['total_messages','Все сообщения'],['peer_messages','От собеседника'],['voice','Голосовые'],['voice_seconds','Длительность'],['deleted','Удаления'],['own_deleted','Твои удаления']];
   const metric=compactChoice('Показатель рейтинга',items,state.rank,value=>{state.rank=value;state.overviewAt=0;load();},'ranking-metric');
   delete metric.querySelector('select').dataset.leadingIcon;

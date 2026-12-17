@@ -1,4 +1,5 @@
 """Useful return notices, guarded by current collection, privacy and a daily cap."""
+from bot_design import premium_button
 import time
 from datetime import datetime, timedelta, timezone
 from telebot import types
@@ -11,7 +12,7 @@ KINDS=('d5','d14','monthly')
 
 
 def action_keyboard(label, callback):
-    kb=types.InlineKeyboardMarkup();kb.row(types.InlineKeyboardButton(label,callback_data=callback));return kb
+    kb=types.InlineKeyboardMarkup();kb.row(premium_button(label,callback_data=callback));return kb
 
 
 def card_keyboard(month=False, wrapped=False):
@@ -21,7 +22,7 @@ def card_keyboard(month=False, wrapped=False):
     label='Собрать итоги месяца' if month else 'Собрать мой Wrapped' if wrapped else 'Собрать карточку'
     if not web_app:return action_keyboard(label,'ny:wrapped')
     kb=types.InlineKeyboardMarkup()
-    kb.row(types.InlineKeyboardButton(label,
+    kb.row(premium_button(label,
         web_app=types.WebAppInfo(mini_app_url(web_app.url,'cards'+('/month' if month else '/all' if wrapped else '')))))
     return kb
 

@@ -73,7 +73,7 @@ class MenuNavigationTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.bot=SimpleNamespace(send_message=AsyncMock(),send_photo=AsyncMock(return_value=message()),
             edit_message_media=AsyncMock(return_value=message('status-file')),
-            edit_message_caption=AsyncMock(return_value=message()),edit_message_text=AsyncMock())
+            edit_message_caption=AsyncMock(return_value=message()),edit_message_text=AsyncMock(),delete_message=AsyncMock())
         self.ui=PublicUI(self.bot,None,{},None,None,None,None,None,None)
 
     async def test_command_sends_new_screen_and_callback_edits_same_message(self):
@@ -84,31 +84,35 @@ class MenuNavigationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.bot.send_photo.await_count,1)
             self.bot.edit_message_caption.assert_awaited_once()
             self.assertEqual(self.bot.edit_message_caption.await_args.kwargs['message_id'],20)
-            await self.ui.send(100,'Status',banner='status')
+            await self.ui.send(100,'Pro',banner='pro')
             self.bot.edit_message_media.assert_awaited_once()
             self.assertEqual(self.bot.send_photo.await_count,1)
         finally:self.ui.current_message.reset(token)
 
-    async def test_public_and_private_menus_share_banner_cache(self):
+    async def test_public_renderers_share_cache_and_private_utilities_are_text(self):
         with tempfile.TemporaryDirectory() as folder:
             private=ProfileUI(self.bot,None,None,{},folder,access_policy=SimpleNamespace(actor=lambda actor:True))
-            self.assertIs(private.banners,self.ui.banners)
-            await private.send_main(100)
-            await self.ui.send(100,'Profiles',banner='private_profiles')
+            await self.ui.send(100,'Menu',banner='menu')
+            other=PublicUI(self.bot,None,{},None,None,None,None,None,None)
+            self.assertIs(other.banners,self.ui.banners)
+            await other.send(100,'Menu',banner='menu')
             self.assertEqual(self.bot.send_photo.await_args.args[1],'menu-file')
+            before=self.bot.send_photo.await_count
+            await private.send_main(100)
             await private.edit_text(100,20,'Settings',None,banner='settings')
             await private.edit_text(100,20,'New settings',None,banner='settings')
-            self.assertEqual(self.bot.edit_message_media.await_args.args[0].media,'status-file')
+            self.assertEqual(self.bot.send_photo.await_count,before)  # Closed profile tracking is a text screen.
+            self.assertEqual(self.bot.edit_message_text.await_count,2)
 
     async def test_not_modified_does_not_duplicate_or_poison_cached_banner(self):
-        await self.ui.send(100,'Status',banner='status')
+        await self.ui.send(100,'Pro',banner='pro')
         # A later callback can carry a photo snapshot from an older menu screen.
         self.bot.edit_message_media.side_effect=api_error(400,'Bad Request: message is not modified')
         token=self.ui.current_message.set(message('stale-photo'))
-        try:await self.ui.send(100,'Status',banner='status')
+        try:await self.ui.send(100,'Pro',banner='pro')
         finally:self.ui.current_message.reset(token)
         self.assertEqual(self.bot.send_photo.await_count,1)
-        await self.ui.send(100,'Status',banner='status')
+        await self.ui.send(100,'Pro',banner='pro')
         self.assertEqual(self.bot.send_photo.await_args.args[1],'menu-file')
 
     async def test_uneditable_message_falls_back_once_and_429_does_not(self):
@@ -162,7 +166,9 @@ class MenuNavigationTests(unittest.IsolatedAsyncioTestCase):
         await handlers['callback'](SimpleNamespace(id='synthetic',data='ny:notifications',
             from_user=SimpleNamespace(id=100),message=message()))
         self.bot.answer_callback_query.assert_awaited_once()
-        self.bot.edit_message_media.assert_awaited_once()
+        self.bot.edit_message_media.assert_not_awaited()
+        self.bot.send_message.assert_awaited_once()
+        self.bot.delete_message.assert_awaited_once_with(100,20)
         self.assertEqual(self.bot.send_photo.await_count,1)
         self.assertIsNone(ui.current_message.get())
 

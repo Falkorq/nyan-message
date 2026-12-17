@@ -1,6 +1,55 @@
+function currentActorId(){
+  return tg?.initDataUnsafe?.user?.id || state.auth?.actor || null;
+}
+function hasTelegramAuth(){
+  return Boolean(tg?.initData);
+}
+function authHeaders(method='GET', extra={}){
+  const headers={Accept:'application/json',...extra};
+  if(tg?.initData){
+    headers.Authorization=`tma ${tg.initData}`;
+  }else if(method!=='GET' && method!=='HEAD' && state.auth?.csrfToken){
+    headers['X-CSRF-Token']=state.auth.csrfToken;
+  }
+  return headers;
+}
+async function parseJsonResponse(response, fallback='Сервис временно недоступен.'){
+  const text=await response.text();
+  if(!text)return {};
+  try{return JSON.parse(text);}
+  catch{throw Error(fallback);}
+}
+function syncBrowserChrome(){
+  const inBrowser=!hasTelegramAuth();
+  const siteLink=$('browser-site-link'),payLink=$('browser-pay-link');
+  if(siteLink)siteLink.hidden=!inBrowser;
+  if(payLink)payLink.hidden=!inBrowser || !state.overview?.pricing?.web_checkout_enabled;
+}
+function openSubscriptionAction(){
+  trackJourney('pro_subscription_click');
+  const pricing=state.overview?.pricing || {};
+  if(!hasTelegramAuth() && pricing.web_checkout_enabled){
+    location.href='/pay';
+    return;
+  }
+  const payBot=pricing.payment_bot_username;
+  if(payBot && /^[A-Za-z0-9_]{5,32}$/.test(payBot)){
+    const url=`https://t.me/${payBot}?start=pay`;
+    if(typeof tg?.openTelegramLink==='function'){
+      try{tg.openTelegramLink(url);tg.close?.();return;}catch{}
+    }
+    window.open(url,'_blank','noopener');
+    return;
+  }
+  if(pricing.web_checkout_enabled && !hasTelegramAuth()){
+    location.href='/pay';
+    return;
+  }
+  botAction('subscription');
+}
 function applyPlan(plan,membership={}){
   document.documentElement.dataset.plan=plan;
-  const actor=tg?.initDataUnsafe?.user?.id;
+  const actor=currentActorId();
   if(!actor)return;
   const expires=Number(membership.pro_until)*1000;
   const until=plan==='pro' && expires>0?Math.min(Date.now()+3600000,expires):Date.now()+3600000;
@@ -18,11 +67,16 @@ function syncTelegramInsets(){
       if(Number.isFinite(value) && value>=0)document.documentElement.style.setProperty(prefix+side,`${value}px`);
     }
   }
+  // Telegram reports viewport sizes through its SDK, not as CSS variables.
+  for(const [property,variable] of [['viewportHeight','--tg-viewport-height'],['viewportStableHeight','--tg-viewport-stable-height']]){
+    const value=tg?.[property];
+    if(Number.isFinite(value) && value>0)document.documentElement.style.setProperty(variable,`${value}px`);
+  }
 }
 syncTelegramInsets();
 if(tg?.onEvent)for(const event of ['safeAreaChanged','contentSafeAreaChanged','viewportChanged','fullscreenChanged'])tg.onEvent(event,syncTelegramInsets);
 const $ = id => document.getElementById(id);
-const state = {screen:'chats', analyticsView:'summary', selected:null, section:'overview', period:'30', side:'both', wordPage:0, sequence:0, overview:null, detail:null, search:'', sort:'recent', rank:'total_messages', visible:50, controller:null};
+const state = {screen:'chats', analyticsView:'summary', selected:null, section:'overview', period:'30', side:'both', wordPage:0, sequence:0, overview:null, detail:null, search:'', sort:'recent', rank:'total_messages', visible:50, controller:null, pendingAnchor:null, chatOrigin:null, auth:{checked:false,authenticated:false,actor:null,owner:null,method:null,email:null,csrfToken:'',emailLoginEnabled:false,telegramLoginEnabled:false}};
 const screenNames = {archive:'Архив переписки',analytics:'Аналитика',chats:'Чаты',settings:'Настройки',info:'О данных'};
 const sections = {overview:'Обзор и медиа',activity:'Ритм и события'};
 const fmt = n => Number(n ?? 0).toLocaleString('ru-RU');
@@ -33,7 +87,29 @@ const date = value => value ? new Date(typeof value==='number' ? value*1000 : `$
 function duration(seconds) {if(seconds==null)return 'нет данных';if(seconds<60)return `${Math.round(seconds)} с`;if(seconds<3600)return `${Math.round(seconds/60)} мин`;if(seconds<86400)return `${(seconds/3600).toLocaleString('ru-RU',{maximumFractionDigits:1})} ч`;return `${(seconds/86400).toLocaleString('ru-RU',{maximumFractionDigits:1})} дн`;}
 function node(tag,text,cls){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;}
 function button(text,action,cls){const b=node('button',text,cls);b.type='button';b.onclick=action;return b;}
-function status(text,error=false){$('status').dataset.error=String(error);$('status').hidden=!text;$('status').replaceChildren(node('span',text));if(error){const code=state.errorCode; if(code==='auth_expired' || code==='invitation_required')$('status').append(button(code==='auth_expired'?'Открыть заново из бота':'Получить приглашение',()=>botAction('start')));else if(code==='chat_unavailable')$('status').append(button('Вернуться к чатам',()=>navigate('chats')));else $('status').append(button('Повторить',()=>{state.overviewAt=0;load();}),button('Помощь',()=>navigate('info')));}}
+function status(text,error=false){
+  const el=$('status');
+  el.dataset.error=String(error);
+  el.setAttribute('role',error?'alert':'status');
+  el.setAttribute('aria-live',error?'assertive':'polite');
+  el.hidden=!text;
+  el.replaceChildren(node('span',text));
+  if(error){
+    const code=state.errorCode;
+    if(code==='browser_login_required' || (!hasTelegramAuth() && code==='auth_expired')){
+      const next=encodeURIComponent(location.pathname+location.search+location.hash);
+      const loginBtn=button('Войти в браузере',()=>{location.href='/login?next='+next;},'journey-primary');
+      const homeBtn=button('О проекте',()=>{location.href='/';});
+      el.append(loginBtn,homeBtn);
+    }else if(code==='auth_expired' || code==='invitation_required'){
+      el.append(button(code==='auth_expired'?'Открыть заново из бота':'Получить приглашение',()=>botAction('start')));
+    }else if(code==='chat_unavailable'){
+      el.append(button('Вернуться к чатам',()=>navigate('chats')));
+    }else{
+      el.append(button('Повторить',()=>{state.overviewAt=0;load();}),button('Помощь',()=>navigate('info')));
+    }
+  }
+}
 function reloadApplication(){
   const target=new URL(location.href);
   target.searchParams.set('app_version',document.querySelector('meta[name=nyan-build]')?.content || 'current');
@@ -45,36 +121,44 @@ function brandLogo(){
   const mark=node('span',undefined,'brand-logo');
   for(const [theme,file] of [['light','nyan-message-logo-light.svg'],['dark','nyan-message-logo.svg']]){
     const image=document.createElement('img');image.className='brand-logo-'+theme;
-    image.src='/'+file+'?v=20261108-brand2';image.alt='';image.width=1360;image.height=890;mark.append(image);
+    image.src='/'+file+'?v=20261217-v1';image.alt='';image.width=1360;image.height=890;mark.append(image);
   }
   return mark;
 }
 function brandLoading(){
-  const art=node('div',undefined,'brand-loading');art.setAttribute('aria-hidden','true');art.append(brandLogo());return art;
+  const art=node('div',undefined,'brand-loading');art.setAttribute('role','status');art.setAttribute('aria-label','Загружаем данные');
+  const mark=node('span',undefined,'loading-wordmark');mark.setAttribute('aria-hidden','true');
+  const dots=node('span',undefined,'loading-dots');for(let i=0;i<3;i++)dots.append(node('span'));
+  mark.append(brandLogo(),dots);art.append(mark);return art;
 }
 function botAction(command){
   const name=state.overview?.bot_username;
   const explain=text=>{try{if(typeof tg?.showAlert==='function'){tg.showAlert(text);return;}}catch{}window.alert(text);};
   const fallback=`Открой чат с Nyan и отправь /${command}.`;
-  if(!name || !/^[A-Za-z0-9_]{5,32}$/.test(name) || typeof tg?.openTelegramLink!=='function'){
-    explain('Автоматический переход недоступен. '+fallback);return;
-  }
-  try{
+  if(name && /^[A-Za-z0-9_]{5,32}$/.test(name)){
+    const url=`https://t.me/${name}?start=${encodeURIComponent(command)}`;
     if(command==='subscription')trackJourney('pro_subscription_click');
-    tg.openTelegramLink(`https://t.me/${name}?start=${encodeURIComponent(command)}`);
-  }catch{explain('Не удалось открыть бота. '+fallback);return;}
-  // The SDK dispatches a native event and has no navigation acknowledgement.
-  try{if(typeof tg.close==='function')tg.close();else explain('Чат бота открыт. Закрой Mini App, чтобы увидеть ответ.');}
-  catch{explain('Закрой Mini App, чтобы увидеть ответ бота.');}
+    if(typeof tg?.openTelegramLink==='function'){
+      try{
+        tg.openTelegramLink(url);
+      }catch{explain('Не удалось открыть бота. '+fallback);return;}
+      try{if(typeof tg.close==='function')tg.close();else explain('Чат бота открыт. Закрой Mini App, чтобы увидеть ответ.');}
+      catch{explain('Закрой Mini App, чтобы увидеть ответ бота.');}
+      return;
+    }
+    window.open(url,'_blank','noopener');
+    return;
+  }
+  explain('Автоматический переход недоступен. '+fallback);
 }
 function trackJourney(event){
   // Best-effort counts only; a slow analytics request never delays an action.
   const deadline=requestDeadline(null,4000);
-  fetch('/api/engagement',{method:'POST',headers:{Authorization:`tma ${tg?.initData || ''}`,'Content-Type':'application/json'},body:JSON.stringify({event}),signal:deadline.signal,keepalive:true,cache:'no-store'}).catch(()=>{}).finally(()=>deadline.clear());
+  fetch('/api/engagement',{method:'POST',credentials:'same-origin',headers:authHeaders('POST',{'Content-Type':'application/json'}),body:JSON.stringify({event}),signal:deadline.signal,keepalive:true,cache:'no-store'}).catch(()=>{}).finally(()=>deadline.clear());
 }
 
 
-function theme(value){document.documentElement.dataset.theme=value;const background=getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();document.querySelector('meta[name=theme-color]').content=background;if(tg?.isVersionAtLeast?.('6.1')){tg.setHeaderColor(background);tg.setBackgroundColor(background);}}
+function theme(value){document.documentElement.classList.add('theme-switching');void document.documentElement.offsetWidth;document.documentElement.dataset.theme=value;requestAnimationFrame(()=>requestAnimationFrame(()=>document.documentElement.classList.remove('theme-switching')));const background=getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();document.querySelector('meta[name=theme-color]').content=background;if(tg?.isVersionAtLeast?.('6.1')){tg.setHeaderColor(background);tg.setBackgroundColor(background);}}
 const defaultPreferences={theme:'auto',palette:'lavender',avatarShape:'expressive',density:'comfortable',motion:'auto',avatars:true};
 const preferences={...defaultPreferences};
 try{
@@ -88,6 +172,7 @@ try{
 }catch{}
 const systemTheme=matchMedia('(prefers-color-scheme: dark)');
 function applyPreferences(){
+  document.documentElement.classList.add('theme-switching');void document.documentElement.offsetWidth;
   document.documentElement.dataset.palette=preferences.palette;
   document.documentElement.dataset.avatarShape=preferences.avatarShape;
   theme(preferences.theme==='auto'?(tg?.colorScheme || (systemTheme.matches?'dark':'light')):preferences.theme);
@@ -95,6 +180,7 @@ function applyPreferences(){
   document.documentElement.dataset.motion=preferences.motion;
   $('avatar-refresh').disabled=!preferences.avatars;$('avatar-refresh-hint').hidden=preferences.avatars;
   if(preferences.motion==='off')stopMotion();
+  document.dispatchEvent(new CustomEvent('nyan-motion-change'));
 }
 function savePreferences(){try{localStorage.setItem('nyan-interface',JSON.stringify(preferences));localStorage.removeItem('stats-theme');}catch{}}
 // The motion controller is initialized later in this script.
@@ -107,10 +193,31 @@ systemTheme.addEventListener('change',()=>applyPreferences());
 tg?.onEvent?.('themeChanged',()=>applyPreferences());
 
 const nativeBack=Boolean(tg?.initData && tg?.BackButton && tg?.isVersionAtLeast?.('6.1'));
+function backTargetLabel(){
+  const origin=state.chatOrigin;
+  if(origin?.screen==='analytics')return origin.analyticsView==='rankings'?'Вернуться к рейтингу':'Вернуться к аналитике';
+  if(origin?.screen==='archive')return 'Вернуться к архиву';
+  return 'Вернуться к чатам';
+}
+function leaveChat(){
+  const origin=state.chatOrigin;
+  state.chatOrigin=null;
+  if(!origin){navigate('chats');return;}
+  if(['summary','mine','rankings'].includes(origin.analyticsView))state.analyticsView=origin.analyticsView;
+  if(origin.rank)state.rank=origin.rank;
+  if(Number.isFinite(origin.rankVisible))state.rankVisible=origin.rankVisible;
+  if(origin.period)state.period=origin.period;
+  if(origin.account!==undefined)$('account').value=origin.account;
+  if(origin.hash){
+    screenScroll.set(origin.hash,origin.scrollY);
+    if(location.hash!==origin.hash){location.hash=origin.hash.slice(1);return;}
+  }
+  navigate(['chats','analytics','archive','settings','info'].includes(origin.screen)?origin.screen:'chats');
+}
 function backInApp(){
   const open=Array.from(document.querySelectorAll('dialog[open]')).at(-1);
   if(open){open.close();return;}
-  if(state.selected)navigate('chats');
+  if(state.selected)leaveChat();
   else if(state.screen==='archive')navigate('chats',state.archiveChat);
   else if(state.screen==='info')navigate('settings');
   else navigate('chats');
@@ -132,12 +239,28 @@ function requestDeadline(parent, milliseconds=12000){
   const timer=setTimeout(()=>{expired=true;controller.abort();},milliseconds);
   return {signal:controller.signal,expired:()=>expired,clear(){clearTimeout(timer);parent?.removeEventListener('abort',cancel);}};
 }
+async function ensureSession(signal){
+  if(hasTelegramAuth())return true;
+  if(state.auth.checked && state.auth.authenticated)return true;
+  const deadline=requestDeadline(signal,10000);
+  try{
+    const response=await fetch('/api/auth/me',{credentials:'same-origin',headers:{Accept:'application/json'},cache:'no-store',signal:deadline.signal});
+    const data=await parseJsonResponse(response,'Не удалось проверить сессию браузера.');
+    state.auth.checked=true;
+    if(response.ok && data.authenticated){
+      Object.assign(state.auth,{authenticated:true,actor:data.actor,owner:data.owner,method:data.method,email:data.email || null,csrfToken:data.csrf_token || '',emailLoginEnabled:Boolean(data.email_login_enabled),telegramLoginEnabled:Boolean(data.telegram_login_enabled)});
+      return true;
+    }
+    state.auth.authenticated=false;
+    return false;
+  }finally{deadline.clear();}
+}
 async function api(path,query,signal){
   const deadline=requestDeadline(signal);
   const timeout=()=>Error('Ответ задерживается. Последние загруженные данные сохранены; попробуй ещё раз.');
   try{
   let response;
-  try{response=await fetch(`${path}?${query}`,{headers:{Authorization:`tma ${tg?.initData || ''}`,Accept:'application/json'},cache:'no-store',signal:deadline.signal});}
+  try{response=await fetch(`${path}?${query}`,{credentials:'same-origin',headers:authHeaders('GET'),cache:'no-store',signal:deadline.signal});}
   catch(error){if(deadline.expired())throw timeout();if(error.name==='AbortError')throw error;throw Error('Не удалось подключиться. Проверь интернет и попробуй ещё раз.');}
   const ray=response.headers.get('cf-ray');
   const reference=ray && /^[a-zA-Z0-9-]{1,80}$/.test(ray)?` Код проверки: ${ray}.`:'';
@@ -158,8 +281,40 @@ async function api(path,query,signal){
   }finally{deadline.clear();}
 }
 const screenScroll=new Map();
-function navigate(screen,selected=null,section='overview'){screenScroll.set(location.hash||'#chats',window.scrollY);const target=selected?`chat/${selected.account_id}/${selected.chat_id}/${section}`:screen;if(location.hash.slice(1)===target){route();}else location.hash=target;}
-function route(){closeSheets();state.restoreScroll=screenScroll.get(location.hash||'#chats')||0;const parts=location.hash.slice(1).split('/');if(['replies','events'].includes(parts[3]))parts[3]='activity';if(['records','content'].includes(parts[3]))parts[3]='overview';state.archiveChat=parts[0]==='archive' && (parts[1]==='all' || /^\d+$/.test(parts[1])) && /^-?\d+$/.test(parts[2])?{account_id:parts[1]==='all'?'all':Number(parts[1]),chat_id:Number(parts[2])}:null;const previous=state.selected;state.selected=null;state.section='overview';if(parts[0]==='chat' && /^\d+$/.test(parts[1]) && /^-?\d+$/.test(parts[2]) && sections[parts[3] || 'overview']){state.selected={account_id:Number(parts[1]),chat_id:Number(parts[2])};state.section=parts[3] || 'overview';state.screen='chats';}else {const legacy={overview:'summary',mine:'mine',rankings:'rankings'};if(legacy[parts[0]]){state.analyticsView=legacy[parts[0]];state.screen='analytics';history.replaceState(null,'','#analytics');}else if(parts[0]==='cards'){state.screen='analytics';state.cardChat=null;state.cardPeriod=['month','all'].includes(parts[1])?parts[1]:null;state.cardAllAccounts=parts[1]==='all';state.cardRequested=true;history.replaceState(null,'','#analytics');}else state.screen=screenNames[parts[0]]?parts[0]:'chats';}if(!previous || !state.selected || previous.chat_id!==state.selected.chat_id || previous.account_id!==state.selected.account_id)$('chat-context').replaceChildren();if(!previous || !state.selected || previous.account_id!==state.selected.account_id || previous.chat_id!==state.selected.chat_id){state.side='both';state.wordPage=0;state.detail=null;}syncBackButton();load();}
+function captureViewAnchor(selectors=[]){
+  for(const selector of selectors){
+    const el=document.querySelector(selector);if(!el)continue;
+    const rect=el.getBoundingClientRect();
+    if(rect.bottom>0 && rect.top<innerHeight)return {selector,top:rect.top,scrollY:window.scrollY};
+  }
+  return {selector:null,top:0,scrollY:window.scrollY};
+}
+function restoreViewAnchor(anchor){
+  if(!anchor)return;
+  if(anchor.selector){
+    const el=document.querySelector(anchor.selector);
+    if(el){const delta=el.getBoundingClientRect().top-anchor.top;if(Math.abs(delta)>=.5)window.scrollBy(0,delta);return;}
+  }
+  if(Number.isFinite(anchor.scrollY))window.scrollTo(0,anchor.scrollY);
+}
+// A restored small scroll can leave the page title half-hidden under Telegram's
+// floating controls. Keep a deep, intentional scroll; only clear that partial state.
+function protectPageHeading(){
+  if(state.selected)return;
+  const heading=document.querySelector('.page-heading'),main=document.querySelector('main');
+  if(!heading || heading.hidden || !main)return;
+  const safeTop=parseFloat(getComputedStyle(main).paddingTop)||0;
+  const top=heading.getBoundingClientRect().top;
+  if(window.scrollY>0 && top>=0 && top<safeTop+4)window.scrollTo(0,0);
+}
+function navigate(screen,selected=null,section='overview'){
+  screenScroll.set(location.hash||'#chats',window.scrollY);
+  if(selected && !state.selected)state.chatOrigin={screen:state.screen,hash:location.hash||'#chats',scrollY:window.scrollY,analyticsView:state.analyticsView,rank:state.rank,rankVisible:state.rankVisible,period:state.period,account:$('account').value};
+  else if(!selected)state.chatOrigin=null;
+  const target=selected?`chat/${selected.account_id}/${selected.chat_id}/${section}`:screen;
+  if(location.hash.slice(1)===target){route();}else location.hash=target;
+}
+function route(){closeSheets();state.pendingAnchor=null;state.sideRollback=null;state.restoreScroll=screenScroll.get(location.hash||'#chats')||0;const parts=location.hash.slice(1).split('/');if(['replies','events'].includes(parts[3]))parts[3]='activity';if(['records','content'].includes(parts[3]))parts[3]='overview';state.archiveChat=parts[0]==='archive' && (parts[1]==='all' || /^\d+$/.test(parts[1])) && /^-?\d+$/.test(parts[2])?{account_id:parts[1]==='all'?'all':Number(parts[1]),chat_id:Number(parts[2])}:null;const previous=state.selected;state.selected=null;state.section='overview';if(parts[0]==='chat' && /^\d+$/.test(parts[1]) && /^-?\d+$/.test(parts[2]) && sections[parts[3] || 'overview']){state.selected={account_id:Number(parts[1]),chat_id:Number(parts[2])};state.section=parts[3] || 'overview';state.screen='chats';}else {const legacy={overview:'summary',mine:'mine',rankings:'rankings'};if(legacy[parts[0]]){state.analyticsView=legacy[parts[0]];state.screen='analytics';history.replaceState(null,'','#analytics');}else if(parts[0]==='cards'){state.screen='analytics';state.cardChat=null;state.cardPeriod=['month','all'].includes(parts[1])?parts[1]:null;state.cardAllAccounts=parts[1]==='all';state.cardRequested=true;history.replaceState(null,'','#analytics');}else state.screen=screenNames[parts[0]]?parts[0]:'chats';}if(!previous || !state.selected || previous.chat_id!==state.selected.chat_id || previous.account_id!==state.selected.account_id)$('chat-context').replaceChildren();if(!previous || !state.selected || previous.account_id!==state.selected.account_id || previous.chat_id!==state.selected.chat_id){state.side='both';state.wordPage=0;state.detail=null;}syncBackButton();load();}
 window.addEventListener('hashchange',route);
 document.querySelector('.skip-link').addEventListener('click',event=>{
   event.preventDefault();
@@ -167,7 +322,7 @@ document.querySelector('.skip-link').addEventListener('click',event=>{
   target.tabIndex=-1;target.focus({preventScroll:true});target.scrollIntoView({block:'start',behavior:'instant'});
 });
 document.querySelectorAll('[data-screen]').forEach(b=>b.onclick=()=>{closeSheets();navigate(b.dataset.screen);});
-$('account').onchange=()=>{closeSheets();state.favoritesOnly=false;state.overview=null;state.wordPage=0;if(state.screen==='archive')load();else navigate('chats');};
+$('account').onchange=()=>{closeSheets();state.favoritesOnly=false;state.visible=50;state.overview=null;state.wordPage=0;if(state.screen==='archive')load();else navigate('chats');};
 $('refresh').onclick=()=>{closeSheets();state.overviewAt=0;state.wordPage=0;load();};
 function updateChrome(){
   const free=document.documentElement.dataset.plan==='free';
@@ -190,25 +345,60 @@ function updateChrome(){
   const periodHost=document.querySelector(headingPeriod?'.page-actions-group':'.scope-bar');
   if($('period-scope').parentElement!==periodHost)periodHost.prepend($('period-scope'));
   document.querySelector('.scope-bar').hidden=headingPeriod;
-  $('scope-caption').textContent='';$('scope-caption').hidden=true;$('card-action').hidden=free || state.screen!=='analytics' || Boolean(state.selected);
+  $('card-action').hidden=free || state.screen!=='analytics' || Boolean(state.selected);
+  syncBrowserChrome();
 }
-async function load(){
-  if(document.documentElement.dataset.plan==='free'){state.selected=null;state.detail=null;}
-  const viewKey=JSON.stringify([state.screen,state.archiveChat?.account_id,state.archiveChat?.chat_id,state.selected?.account_id,state.selected?.chat_id,$('account').value,state.period,state.section,state.side,state.rank]);
-  if(state.viewKey!==viewKey){$('content').replaceChildren();state.viewKey=viewKey;if(state.selected)state.detail=null;}
+const overviewMemory=new Map(),detailMemory=new Map();
+function rememberView(cache,key,data){cache.delete(key);cache.set(key,{data,at:Date.now()});while(cache.size>18)cache.delete(cache.keys().next().value);}
+function detailKey(){return JSON.stringify([state.selected?.account_id,state.selected?.chat_id,$('account').value,state.period,state.side]);}
+function syncDetailSelection(nav){
+  if(!nav)return;
+  const tabs=Array.from(nav.querySelectorAll('[role=tab]'));
+  tabs.forEach(b=>{const active=b.id==='detail-tab-'+state.section;b.setAttribute('aria-selected',String(active));b.tabIndex=active?0:-1;});
+  selectionIndicator(nav,'aria-selected');
+}
+function selectionIndicator(group,attribute='aria-pressed'){
+  const buttons=Array.from(group.children).filter(el=>el.tagName==='BUTTON');
+  let indicator=group.querySelector(':scope > .segment-indicator');
+  if(!indicator){indicator=node('span',undefined,'segment-indicator');indicator.setAttribute('aria-hidden','true');group.prepend(indicator);}
+  group.style.setProperty('--segment-count',buttons.length);
+  group.style.setProperty('--segment-index',Math.max(0,buttons.findIndex(b=>b.getAttribute(attribute)==='true')));
+}
+async function load(anchor){
+  if(anchor!==undefined)state.pendingAnchor=anchor;
+  if(document.documentElement.dataset.plan==='free' && state.overview?.membership?.plan==='free'){state.selected=null;state.detail=null;}
+  const nextAvatarContext=avatarContextKey();
+  if(avatarContext && nextAvatarContext!==avatarContext)abortAvatarJobs();
+  avatarContext=nextAvatarContext;
+  const viewKey=JSON.stringify([state.screen,state.archiveChat?.account_id,state.archiveChat?.chat_id,state.selected?.account_id,state.selected?.chat_id,$('account').value]);
+  const changedShell=state.viewKey!==viewKey;
+  if(changedShell){$('content').replaceChildren();state.viewKey=viewKey;if(state.selected){state.detail=null;$('chat-context').replaceChildren();}}
   stopMotion();const seq=++state.sequence;state.controller?.abort();state.controller=new AbortController();updateChrome();
-  if(state.selected && !$('chat-context').childElementCount){const h=node('div',undefined,'contact-header');h.append(iconButton('arrow-left','Вернуться к чатам',()=>navigate('chats'),'back'),node('h1','Статистика чата'));$('chat-context').append(h);}
+  const overviewKey=params().toString(),cachedOverview=overviewMemory.get(overviewKey),cachedDetail=state.selected?detailMemory.get(detailKey()):null;
+  const forceRefresh=state.overviewAt===0 && !changedShell && state.overviewKey===overviewKey;
+  if(cachedOverview && (changedShell || state.overviewKey!==overviewKey || !state.overview)){state.overview=cachedOverview.data;state.overviewAt=cachedOverview.at;state.overviewKey=overviewKey;}
+  if(cachedDetail)state.detail=cachedDetail.data;
+  if(cachedOverview && state.overview && (!state.selected || cachedDetail) && !['archive','settings'].includes(state.screen))render();
+  syncDetailSelection($('content').querySelector('.detail-navigation'));
+  if(state.selected && !$('chat-context').childElementCount){const h=node('div',undefined,'contact-header');h.append(iconButton('arrow-left',backTargetLabel(),()=>leaveChat(),'back'),node('h1','Статистика чата'));$('chat-context').append(h);}
   if(!state.selected)heading(document.documentElement.dataset.plan==='free' && ['chats','analytics'].includes(state.screen)?'Статистика за 7 дней':screenNames[state.screen],'');
   $('content').setAttribute('aria-busy','true');$('content').classList.add('loading');
-  status($('content').childElementCount?'Обновляем показатели…':'Загружаем статистику…');
-  if(!state.initialViewFinished && !$('content').childElementCount)$('content').append(brandLoading());
+  $('status').classList.add('quiet-status');
+  status($('content').childElementCount?'Обновляем показатели…':'');
+  const pending=Boolean(state.selected && !cachedDetail && $('content').childElementCount);
+  $('content').classList.toggle('pending-data',pending);
+  if(!$('content').childElementCount && !['archive','settings'].includes(state.screen))$('content').append(brandLoading());
   try{
-    if(!tg?.initData)throw Object.assign(Error('Открой Nyan message из бота: /chatstats → «Открыть статистику».'),{code:'auth_expired'});
+    if(!hasTelegramAuth()){
+      const ok=await ensureSession(state.controller.signal);
+      if(seq!==state.sequence)return;
+      if(!ok)throw Object.assign(Error('Войди через Telegram или привязанную почту, чтобы открыть статистику в браузере.'),{code:'browser_login_required',status:401});
+    }
     if(!state.overview || Date.now()-(state.overviewAt||0)>20000 || state.overviewKey!==params().toString()){
       const data=await api('/api/overview',params(),state.controller.signal);if(seq!==state.sequence)return;
-      state.overview=data;state.overviewAt=Date.now();state.overviewKey=params().toString();const current=$('account').value;const option=node('option','Все аккаунты');option.value='';
+      state.overview=data;state.overviewAt=Date.now();state.overviewKey=params().toString();rememberView(overviewMemory,state.overviewKey,data);const current=$('account').value;const option=node('option','Все аккаунты');option.value='';
       $('account').replaceChildren(option,...data.accounts.map(a=>{const o=node('option',a.name);o.value=a.id;return o;}));
-      $('account').value=current;$('chat-count').textContent=fmt(data.chats?.length || 0);
+      $('account').value=current;syncBrowserChrome();
     }
     if(state.overview.membership?.plan==='free'){
       const requestedCard=state.cardRequested;
@@ -227,28 +417,53 @@ async function load(){
     if(state.selected){
       const q=params();q.set('account',state.selected.account_id===0?'all':state.selected.account_id);q.set('side',state.side);
       q.set('section',state.section==='overview'?'words':state.section);
-      const data=await api(`/api/chats/${state.selected.chat_id}`,q,state.controller.signal);if(seq!==state.sequence)return;
-      state.detail=data;state.wordPage=0;
+      const key=detailKey(),cached=detailMemory.get(key);
+      if(forceRefresh || !cached || Date.now()-cached.at>20000){
+        const data=await api(`/api/chats/${state.selected.chat_id}`,q,state.controller.signal);if(seq!==state.sequence)return;
+        rememberView(detailMemory,key,data);state.detail=data;
+      }else state.detail=cached.data;
+      state.wordPage=0;
     }
-    if(seq===state.sequence){render();status('');if(state.restoreScroll!=null){window.scrollTo(0,state.restoreScroll);state.restoreScroll=null;}}
+    if(seq===state.sequence){render();state.sideRollback=null;status('');if(state.restoreScroll!=null){window.scrollTo(0,state.restoreScroll);state.restoreScroll=null;requestAnimationFrame(protectPageHeading);}}
   }catch(error){
     if(seq===state.sequence && error.code==='pro_required'){
       // Subscription may expire while a previously loaded Pro overview is cached.
       applyPlan('free');state.selected=null;state.detail=null;state.overview=null;state.overviewAt=0;
-      avatarJobs.forEach(job=>job.controller.abort());avatarQueue=[];avatarMemory.clear();
+      overviewMemory.clear();detailMemory.clear();
+      abortAvatarJobs();clearAvatarMemory();
       updateChrome();await load();showProGate();return;
     }
-    if(error.name!=='AbortError' && seq===state.sequence){state.errorCode=error.code;if(!state.overview || [401,403,404,409].includes(error.status)){$('content').replaceChildren();if([401,403,409].includes(error.status)){state.overview=null;state.detail=null;closeSheets();document.querySelectorAll('.avatar img').forEach(img=>img.remove());avatarMemory.clear();}}status(`${error.message} ${state.overview && $('content').childElementCount ? 'Показаны ранее загруженные данные.' : ''}`,true);}
+    if(error.name!=='AbortError' && seq===state.sequence){
+      state.errorCode=error.code;
+      const denied=[401,403,404,409].includes(error.status);
+      const rollback=state.sideRollback;
+      if(rollback && !denied){
+        // A failed author switch keeps the previous author and its data together.
+        state.side=rollback.side;state.detail=rollback.detail;state.sideRollback=null;
+        if(state.overview && state.selected)render();
+        restoreViewAnchor(state.pendingAnchor);
+      }else{
+        state.sideRollback=null;
+        if(denied){
+          overviewMemory.clear();detailMemory.clear();state.overview=null;state.detail=null;
+          closeSheets();abortAvatarJobs();document.querySelectorAll('.avatar img').forEach(img=>img.remove());clearAvatarMemory();$('chat-context').replaceChildren();
+        }
+        if(!state.overview || denied)$('content').replaceChildren();
+        else if(state.selected && pending){const body=$('content').querySelector('.view-body');if(body){body.replaceChildren();empty(body,'Не удалось загрузить раздел','Повтори загрузку или выбери другой раздел.');}}
+        restoreViewAnchor(state.pendingAnchor);
+      }
+      status(`${error.message} ${state.overview && $('content').childElementCount ? 'Показаны ранее загруженные данные.' : ''}`,true);
+    }
   }finally{
-    if(seq===state.sequence){state.initialViewFinished=true;$('content').querySelector('.brand-loading')?.remove();$('content').setAttribute('aria-busy','false');$('content').classList.remove('loading');}
+    if(seq===state.sequence){state.initialViewFinished=true;$('content').querySelector('.brand-loading')?.remove();$('content').setAttribute('aria-busy','false');$('content').classList.remove('loading','pending-data');if($('status').dataset.error==='true')$('status').classList.remove('quiet-status');restoreViewAnchor(state.pendingAnchor);state.pendingAnchor=null;}
   }
 }
 function heading(title,subtitle){$('title').textContent=title;$('subtitle').textContent=subtitle || '';}
 function panel(title,subtitle,action){const box=node('article',undefined,'panel');const head=node('div',undefined,'panel-head');const copy=node('div');copy.append(node('h2',title));if(subtitle)copy.append(node('p',subtitle));head.append(copy);if(action)head.append(button(action[0],action[1]));box.append(head);return box;}
-function kpis(items){const grid=node('div',undefined,'kpis');items.forEach(([value,label,note],i)=>{const card=node('div',undefined,`kpi${i===0?' featured':''}`);card.append(node('p',label,'kpi-label'),node('strong',typeof value==='number'?fmt(value):value));if(note)card.append(node('small',note));grid.append(card);});return grid;}
+function kpis(items){const grid=node('div',undefined,'kpis');items.forEach(([value,label,note],i)=>{const card=node('div',undefined,`kpi${i===0?' featured':''}`);card.append(node('p',label,'kpi-label'),node('strong',typeof value==='number'?fmt(value):value),node('small',note || '\u00a0'));grid.append(card);});return grid;}
 function rows(items){const box=node('div',undefined,'stat-rows');items.forEach(([label,value])=>{const row=node('div',undefined,'stat-row');row.append(node('span',label),node('strong',value));box.append(row);});return box;}
 function grid(...items){const box=node('div',undefined,'grid');box.append(...items);return box;}
-function empty(target,title,text){const el=node('div',undefined,'empty');const mark=node('span',undefined,'empty-mark');mark.append(icon('chats'));el.append(mark,node('h3',title),node('p',text));target.append(el);}
+function empty(target,title,text){const el=node('div',undefined,'empty');const mark=node('span',undefined,'empty-mark');mark.append(icon('chats'));el.append(mark,node('h2',title),node('p',text));target.append(el);}
 function coverage(data){
   const box=node('details',undefined,'coverage-hint');
   box.append(node('summary','Показаны сохранённые данные · что это?'));
@@ -265,13 +480,13 @@ function coverage(data){
 function legend(){const box=node('div',undefined,'legend');[['own','Ты'],['peer','Собеседник']].forEach(([cls,text])=>{const entry=node('span',undefined,cls);entry.append(node('i'),node('span',text));box.append(entry);});return box;}
 function svgEl(tag,attrs){const el=document.createElementNS('http://www.w3.org/2000/svg',tag);Object.entries(attrs).forEach(([k,v])=>el.setAttribute(k,String(v)));return el;}
 function activityChart(days,title='Динамика общения'){const box=panel(title,state.period==='all'?'До 90 дней с подробными данными':null);box.append(legend());if(!days.length || days.every(d=>d.own==null && d.peer==null)){empty(box,'Пока нет подробной истории','Сохранённые общие итоги могут быть доступны выше.');return box;}
-const chartWidth=Math.max(240,Math.min(640,$('content').clientWidth));const svg=svgEl('svg',{viewBox:`0 0 ${chartWidth} 220`,preserveAspectRatio:'none',class:'chart-svg',role:'img','aria-label':'График сообщений от тебя и собеседника по дням. Точные значения доступны под графиком.'});const max=Math.max(1,...days.flatMap(d=>[d.own||0,d.peer||0]));const left=Math.max(34,fmt(max).length*7.5),width=chartWidth-left-16,base=190,top=14;const x=i=>left+(days.length===1?width/2:i*width/(days.length-1));const y=n=>base-(base-top)*n/max;
+const chartWidth=Math.max(240,Math.min(640,$('content').clientWidth));const svg=svgEl('svg',{viewBox:`0 0 ${chartWidth} 220`,class:'chart-svg',role:'img','aria-label':'График сообщений от тебя и собеседника по дням. Точные значения доступны под графиком.'});const max=Math.max(1,...days.flatMap(d=>[d.own||0,d.peer||0]));const left=Math.max(34,fmt(max).length*7.5),width=chartWidth-left-16,base=190,top=14;const x=i=>left+(days.length===1?width/2:i*width/(days.length-1));const y=n=>base-(base-top)*n/max;
 [0,.5,1].forEach(f=>{svg.append(svgEl('line',{x1:left,x2:chartWidth-16,y1:y(max*f),y2:y(max*f),class:'chart-grid'}));const text=svgEl('text',{x:0,y:y(max*f)+4,fill:'var(--muted)','font-size':12});text.textContent=fmt(Math.round(max*f));svg.append(text);});
 for(const side of ['own','peer']){let segments=[],current=[];days.forEach((d,i)=>{if(d[side]==null){if(current.length)segments.push(current);current=[];}else current.push([x(i),y(d[side])]);});if(current.length)segments.push(current);segments.forEach(points=>{const path=smoothPath(points);if(side==='own')svg.append(svgEl('path',{d:`${path} L${points.at(-1)[0]},${base} L${points[0][0]},${base} Z`,class:'chart-area'}));svg.append(svgEl('path',{d:path,fill:'none',class:`chart-${side}`,'stroke-width':2.5,'stroke-linecap':'round','stroke-linejoin':'round','vector-effect':'non-scaling-stroke'}));if(points.length===1)svg.append(svgEl('circle',{cx:points[0][0],cy:points[0][1],r:3,fill:side==='own'?'var(--chart-own)':'var(--chart-peer)'}));});}
 box.append(svg);const axis=node('div',undefined,'chart-axis');axis.append(node('span',date(days[0].day)),node('span',date(days[Math.floor(days.length/2)].day)),node('span',date(days.at(-1).day)));box.append(axis);
 const marker=svgEl('line',{x1:0,x2:0,y1:top,y2:base,stroke:'var(--muted)','stroke-width':1,'stroke-dasharray':'4 4',opacity:.5});svg.append(marker);const selectedDots={};for(const side of ['own','peer']){const dot=svgEl('circle',{r:5,fill:side==='own'?'var(--chart-own)':'var(--chart-peer)',stroke:'var(--bg)','stroke-width':2,'pointer-events':'none'});selectedDots[side]=dot;svg.append(dot);}
 const control=node('label',undefined,'chart-control');const text=node('span',undefined,'chart-detail');const input=node('input');input.type='range';input.min='0';input.max=days.length-1;input.value=days.length-1;input.setAttribute('aria-label','Выбрать день на графике');function selected(){const i=Number(input.value),d=days[i];marker.setAttribute('x1',x(i));marker.setAttribute('x2',x(i));for(const side of ['own','peer']){selectedDots[side].setAttribute('visibility',d[side]==null?'hidden':'visible');selectedDots[side].setAttribute('cx',x(i));selectedDots[side].setAttribute('cy',y(d[side] || 0));}input.setAttribute('aria-valuetext',`${date(d.day)}: ${d.own==null?'нет сохранённых данных':messages(d.own+d.peer)}`);text.textContent=`${date(d.day)} · ${d.own==null?'нет сохранённых данных':`ты: ${fmt(d.own)} · собеседник: ${fmt(d.peer)} · всего: ${fmt(d.own+d.peer)}`}`;}input.oninput=selected;svg.addEventListener('pointermove',event=>{const rect=svg.getBoundingClientRect();const coordinate=(event.clientX-rect.left)*chartWidth/rect.width;input.value=Math.min(days.length-1,Math.max(0,Math.round((coordinate-left)*(days.length-1)/width)));selected();});selected();control.append(text,input);box.append(control);
-const disclosure=node('div');disclosure.append(table(['Дата','Ты','Собеседник','Всего'],[...days].reverse().map(d=>[date(d.day),d.own==null?'—':fmt(d.own),d.peer==null?'—':fmt(d.peer),d.own==null?'нет данных':fmt(d.own+d.peer)])));box.append(button('Таблица по дням',()=>openData('По дням',disclosure)));return box;}
+const disclosure=node('div');disclosure.append(table(['Дата','Ты','Собеседник','Всего'],[...days].reverse().map(d=>[date(d.day),d.own==null?'—':fmt(d.own),d.peer==null?'—':fmt(d.peer),d.own==null?'нет данных':fmt(d.own+d.peer)])));box.append(button('Таблица по дням',()=>openData('По дням',disclosure),'data-table-action'));return box;}
 function balance(own,peer){const box=panel('Баланс общения','Количество сообщений от каждой стороны');const total=own+peer;box.append(legend());const track=node('div',undefined,'split-track');const fill=node('span');fill.style.width=`${total?100*own/total:0}%`;track.append(fill);box.append(track);const nums=node('div',undefined,'split-numbers');[[own,'От тебя'],[peer,'От собеседника']].forEach(([value,label])=>{const el=node('div');el.append(node('strong',fmt(value)),node('p',`${label} · ${pct(value,total)}`));nums.append(el);});box.append(nums,node('p',total?'Доли показывают количество сообщений, а не длительность разговоров.':'За выбранный период нет сообщений.','note'));return box;}
 function table(headers,items){const wrap=node('div',undefined,'table-wrap');const t=node('table');const head=node('thead');const tr=node('tr');headers.forEach((h,i)=>{const cell=node('th',h,i?'numeric':'');cell.scope='col';tr.append(cell);});head.append(tr);const body=node('tbody');items.forEach(row=>{const r=node('tr');row.forEach((v,i)=>{const td=node('td',undefined,i?'numeric':'');td.append(v instanceof Node?v:node('span',v));r.append(td);});body.append(r);});t.append(head,body);wrap.append(t);return wrap;}
 function chatName(r){return r.display_name || (r.username?`@${r.username}`:String(r.chat_id));}
@@ -326,7 +541,7 @@ function connectionEmpty(){const states=(state.overview.connection_states||[]).f
 function chats(){
   heading('Чаты','');
   const periodCopy=state.period==='all'?'за всё время':state.period==='today'?'за сегодня':state.period==='month'?'за прошлый месяц':`за ${state.period} дней`;
-  $('subtitle').append(document.createTextNode(`${messages(state.overview.summary.messages)} ${periodCopy} · `),button('Создать карточку',()=>{state.cardChat=null;document.dispatchEvent(new CustomEvent('nyan-open-cards'));},'chat-insight-action'));
+  $('subtitle').textContent='';
   const search=node('input');search.type='search';search.placeholder='Найти собеседника';search.value=state.search;search.setAttribute('aria-label','Поиск по чатам');const searchBox=node('div',undefined,'search-field');const clear=iconButton('x','Очистить поиск',()=>{search.value='';state.search='';state.visible=50;state.overviewAt=0;load();});clear.hidden=!state.search;searchBox.append(icon('magnifying-glass'),search,clear);const filter=node('div',undefined,'chat-list-filter');let favoritesOnly=Boolean(state.favoritesOnly);const all=button('Все',()=>{favoritesOnly=false;state.favoritesOnly=false;state.overviewAt=0;load();});const pinnedOnly=button('Закреплённые',()=>{favoritesOnly=true;state.favoritesOnly=true;state.overviewAt=0;load();});pinnedOnly.prepend(icon('push-pin'));filter.append(all,pinnedOnly);const row=node('div',undefined,'contact-list-heading');const count=node('span');const sort=compactChoice('Сортировка чатов',[
   ['recent','По недавней активности','Недавние ↓'],['messages','По количеству сообщений','Сообщения ↓']
 ],state.sort,value=>{state.sort=value;state.visible=50;state.overviewAt=0;load().then(()=>{if(state.screen==='chats' && !state.selected){window.NyanChoices?.refresh();document.querySelector('.chat-sort .choice-trigger')?.focus({preventScroll:true});}});},'chat-sort');const period=button(periodLabels[state.period],()=>choiceSheet('period'),'period-control list-period');period.setAttribute('aria-label','Период статистики сообщений: '+periodLabels[state.period]);period.setAttribute('aria-haspopup','dialog');period.setAttribute('aria-expanded','false');period.setAttribute('aria-controls','period-sheet');period.prepend(icon('calendar-blank'));period.append(icon('caret-down'));count.className='list-count';filter.append(count);row.append(sort,period);const list=node('div',undefined,'mobile-list');const more=button('Ещё чаты',async()=>{more.disabled=true;const sequence=state.sequence;try{const q=params();q.set('offset',state.overview.chats.length);const next=await api('/api/overview',q,state.controller.signal);if(sequence!==state.sequence)return;state.overview.chats.push(...next.chats);state.overview.pagination=next.pagination;state.visible+=50;paint();}catch(e){if(sequence===state.sequence && e.name!=='AbortError')status(e.message,true);}finally{more.disabled=false;}});function paint(){all.setAttribute('aria-pressed',String(!favoritesOnly));pinnedOnly.setAttribute('aria-pressed',String(favoritesOnly));const found=state.overview.chats.filter(r=>(!favoritesOnly || isPinned(r)) && `${chatName(r)} ${r.username || ''} ${r.chat_id}`.toLocaleLowerCase('ru').includes(state.search.toLocaleLowerCase('ru')));found.sort(state.sort==='messages'?(a,b)=>b.total_messages-a.total_messages:(a,b)=>(b.last_at||0)-(a.last_at||0));found.sort((a,b)=>Number(isPinned(b))-Number(isPinned(a)));clear.hidden=!state.search;const total=state.overview.pagination?.total??found.length;count.textContent=`${fmt(total)} ${plural(total,'чат','чата','чатов')}`;list.replaceChildren(chatRows(found,state.visible));if(!found.length){list.replaceChildren();empty(list,favoritesOnly?'Пока ничего не закреплено':state.search?'Не нашли собеседника':'Пока нет чатов',favoritesOnly?'Открой чат, нажми «Ещё» и выбери «Закрепить чат».':state.search?'Попробуй имя или username.':connectionEmpty().text);}if(!found.length && !state.search && !favoritesOnly)list.append(button('Подключение и данные',()=>navigate('settings')));more.hidden=!state.overview.pagination?.has_more && found.length<=state.visible;observeAvatars();}search.oninput=()=>{state.search=search.value;state.visible=50;paint();clearTimeout(state.searchTimer);state.searchTimer=setTimeout(async()=>{state.overviewAt=0;await load();},300);};$('content').append(searchBox,filter,row,list,more);paint();}
@@ -339,9 +554,9 @@ function chatDetail(){
   const d=state.detail,header=node('div',undefined,'contact-header');
   const avatar=avatarElement({...state.selected,display_name:d.name,avatar_account_id:d.avatar_account_id},0,'contact-avatar');
   const identity=node('div',undefined,'contact-identity');identity.append(node('h1',d.name));
-  header.append(iconButton('arrow-left','Вернуться к чатам',()=>navigate('chats'),'back'),avatar,identity,iconButton('dots-three','Действия с чатом',()=>openActions(),'contact-menu'));
+  header.append(iconButton('arrow-left',backTargetLabel(),()=>leaveChat(),'back'),avatar,identity,iconButton('dots-three','Действия с чатом',()=>openActions(),'contact-menu'));
   $('chat-context').replaceChildren(header);
-  const nav=node('nav',undefined,'detail-navigation');nav.setAttribute('role','tablist');nav.setAttribute('aria-label','Разделы статистики чата');
+  const nav=node('div',undefined,'detail-navigation');nav.setAttribute('role','tablist');nav.setAttribute('aria-label','Разделы статистики чата');
   Object.entries(sections).forEach(([key,label])=>{
     const b=button(label,()=>{state.tabFocus=key;navigate('chats',state.selected,key);});
     b.id='detail-tab-'+key;b.setAttribute('role','tab');b.setAttribute('aria-controls','detail-panel-'+key);
@@ -353,10 +568,11 @@ function chatDetail(){
     const next=event.key==='Home'?0:event.key==='End'?tabs.length-1:(index+(event.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length;
     tabs.forEach((tab,i)=>tab.tabIndex=i===next?0:-1);tabs[next]?.focus();
   };
+  selectionIndicator(nav,'aria-selected');
   $('content').append(nav);detailTabObserver.disconnect();detailTabObserver.observe(nav);
   if(state.section==='overview'){detailOverview(d);detailMedia(d);}else{detailActivity(d);detailEvents(d);}
 }
-function detailOverview(d){const hero=node('article',undefined,'conversation-summary');const total=node('div',undefined,'conversation-total');total.append(node('span','Сообщений'),node('strong',fmt(d.own+d.peer)));total.style.setProperty('--number-length',fmt(d.own+d.peer).length);const days=node('div',undefined,'conversation-days');days.append(node('strong',fmt(d.active_days)),node('span','дней общения'));const split=node('div',undefined,'conversation-sides');[['Ты',d.own,'own'],['Собеседник',d.peer,'peer']].forEach(([label,value,cls])=>{const item=node('div',undefined,cls);item.style.setProperty('--number-length',fmt(value).length);item.append(node('span',label),node('strong',fmt(value)),node('small',pct(value,d.own+d.peer)));split.append(item);});const head=node('div',undefined,'conversation-head');head.append(total,days);const track=node('div',undefined,'conversation-track');track.setAttribute('role','img');track.setAttribute('aria-label',`Ты: ${pct(d.own,d.own+d.peer)}, собеседник: ${pct(d.peer,d.own+d.peer)}`);const ownFill=node('span');ownFill.style.width=`${d.own+d.peer?100*d.own/(d.own+d.peer):0}%`;track.append(ownFill);hero.append(head,split,track);$('content').append(hero,coverage(d.coverage),activityChart(d.series,'По дням'));const last=node('div',undefined,'last-message');last.append(node('span',d.last?`Последним написал ${d.last.side==='o'?'ты':'собеседник'}`:'Нет полного контекста последнего сообщения'),node('strong',d.last?new Date(d.last.sent_at*1000).toLocaleString('ru-RU',{timeZone:'Europe/Moscow',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'—'));$('content').append(last);const notes=panel('Что запомнилось');notes.append(rows([['Самый активный день',d.records.day?`${date(d.records.day)}: ${fmt(d.records.day_messages)}`:'Нет данных'],['Дней подряд',fmt(d.records.streak)],['Ваша средняя длина',`${fmt(d.lengths.o.mean)} символов`],['Длина собеседника',`${fmt(d.lengths.p.mean)} символов`]]));$('content').append(notes);}
+function detailOverview(d){const hero=node('article',undefined,'conversation-summary');const total=node('div',undefined,'conversation-total');total.append(node('span','Сообщений'),node('strong',fmt(d.own+d.peer)));total.style.setProperty('--number-length',fmt(d.own+d.peer).length);const days=node('div',undefined,'conversation-days');days.append(node('strong',fmt(d.active_days)),node('span','дней общения'));const split=node('div',undefined,'conversation-sides');[['Ты',d.own,'own'],['Собеседник',d.peer,'peer']].forEach(([label,value,cls])=>{const item=node('div',undefined,cls);item.style.setProperty('--number-length',fmt(value).length);item.append(node('span',label),node('strong',fmt(value)),node('small',pct(value,d.own+d.peer)));split.append(item);});const head=node('div',undefined,'conversation-head');head.append(total,days);const track=node('div',undefined,'conversation-track');track.setAttribute('role','img');track.setAttribute('aria-label',`Ты: ${pct(d.own,d.own+d.peer)}, собеседник: ${pct(d.peer,d.own+d.peer)}`);const ownFill=node('span');ownFill.style.width=`${d.own+d.peer?100*d.own/(d.own+d.peer):0}%`;track.append(ownFill);hero.append(head,split,track);$('content').append(hero,coverage(d.coverage),activityChart(d.series,'По дням'));const last=node('div',undefined,'last-message');last.append(node('span',d.last?`Последним написал ${d.last.side==='o'?'ты':'собеседник'}`:'Нет полного контекста последнего сообщения'),node('strong',d.last?new Date(d.last.sent_at*1000).toLocaleString('ru-RU',{timeZone:'Europe/Moscow',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'—'));$('content').append(last);const notes=panel('Что запомнилось');notes.append(rows([['Самый активный день',d.records.day?`${date(d.records.day)}: ${fmt(d.records.day_messages)}`:'Нет данных'],['Дней подряд',fmt(d.records.streak)],['Твоя средняя длина',`${fmt(d.lengths.o.mean)} символов`],['Длина собеседника',`${fmt(d.lengths.p.mean)} символов`]]));$('content').append(notes);}
 function detailActivity(d){
   const replies=panel('Время ответа','Обычно · без пауз дольше 4 часов');replies.classList.add('reply-panel','reply-comparison');
   const values=node('div',undefined,'reply-values'),details=node('div',undefined,'reply-details');
@@ -376,8 +592,8 @@ function detailActivity(d){
   else comparison.append(node('p',state.period==='all'?'Выбери 7 или 30 дней для сравнения.':'Не хватает подробной истории за предыдущий период.','note'));
   $('content').append(comparison);
 }
-function detailEvents(d){if(d.imported_messages)$('content').append(informationNote('Данные из экспорта могут быть неполными.','Об импортированной истории','В экспорте нет сведений об удалённых сообщениях и всех версиях правок. Показатели удалений и изменений могут быть неполными. Импорт добавляет статистику, но не восстанавливает архив текстов.'));const panels=['o','p'].map(side=>{const e=d.events[side],n=side==='o'?d.own:d.peer;const box=panel(side==='o'?'Твои сообщения':'Сообщения собеседника','По дате отправки исходного сообщения');box.append(rows([['Удалено',`${fmt(e.deleted)} · ${pct(e.deleted,n)}`],['Сообщений с правками',fmt(e.edited)],['Всего правок',fmt(e.edits)]]));return box;});const pair=grid(...panels);pair.classList.add('equal');$('content').append(pair);const note=informationNote('Telegram не сообщает, кто удалил сообщение.','Что означает удаление','Автор сообщения и тот, кто его удалил, могут быть разными людьми. Удаление отображается по исходному автору сообщения; действие другого участника определить нельзя.');if(d.coverage.unknown)note.append(node('p',`${messages(d.coverage.unknown)} без исходного контекста. Такие события не распределяются по авторам.`,'note'));$('content').append(note);}
-function sideSelector(){const box=node('div',undefined,'side-selector');[['both','Оба автора'],['o','Ты'],['p','Собеседник']].forEach(([key,label])=>{const b=button(label,()=>{state.side=key;state.wordPage=0;load();});b.setAttribute('aria-pressed',String(state.side===key));box.append(b);});return box;}
+function detailEvents(d){if(d.imported_messages)$('content').append(informationNote('Данные из экспорта могут быть неполными.','Об импортированной истории','В экспорте нет сведений об удалённых сообщениях и всех версиях правок. Показатели удалений и изменений могут быть неполными. Импорт добавляет статистику, но не восстанавливает архив текстов.'));const panels=['o','p'].map(side=>{const e=d.events[side],n=side==='o'?d.own:d.peer;const box=panel(side==='o'?'Твои сообщения':'Сообщения собеседника','По дате отправки исходного сообщения');box.append(rows([['Удалено',`${fmt(e.deleted)} · ${pct(e.deleted,n)}`],['Сообщений с правками',fmt(e.edited)],['Всего правок',fmt(e.edits)]]));return box;});const pair=grid(...panels);pair.classList.add('equal');$('content').append(pair);const note=informationNote('Telegram не сообщает, кто удалил сообщение.','Что означает удаление','Автор сообщения и тот, кто его удалил, могут быть разными людьми. Удаление отображается по исходному автору сообщения; действие другого участника определить нельзя.');if(d.coverage.unknown)note.querySelector('.info-copy').append(node('p',`${messages(d.coverage.unknown)} без исходного контекста. Такие события не распределяются по авторам.`,'note'));$('content').append(note);}
+function sideSelector(){const box=node('div',undefined,'side-selector');[['both','Оба автора'],['o','Ты'],['p','Собеседник']].forEach(([key,label])=>{const b=button(label,()=>{const anchor=captureViewAnchor(['.side-selector']);const original=state.sideRollback || {side:state.side,detail:state.detail};state.sideRollback={side:original.side,detail:original.detail,anchor};state.side=key;Array.from(box.querySelectorAll('button')).forEach((b,i)=>b.setAttribute('aria-pressed',String(['both','o','p'][i]===key)));selectionIndicator(box);state.wordPage=0;load(anchor);});b.setAttribute('aria-pressed',String(state.side===key));box.append(b);});box.setAttribute('role','group');box.setAttribute('aria-label','Автор сообщений');selectionIndicator(box);return box;}
 const reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
 let motionView=null;
 const motionAnimations=new Set();
@@ -390,7 +606,8 @@ function animateUI(element,frames,duration=220,delay=0){
   animation.finished.then(()=>motionAnimations.delete(animation),()=>motionAnimations.delete(animation));
 }
 function render(){
-  if(state.overview?.membership?.plan==='free'){renderFree();return;}
+  const pendingAnchor=state.pendingAnchor;
+  if(state.overview?.membership?.plan==='free'){renderFree();restoreViewAnchor(pendingAnchor);return;}
   stopMotion();
   const page=state.selected?null:state.screen;
   $('settings-page').hidden=page!=='settings';
@@ -399,6 +616,10 @@ function render(){
   if(page==='settings'){heading('Настройки','');document.dispatchEvent(new CustomEvent('nyan-settings-page'));return;}
 
   const current={screen:state.screen,chat:state.selected?`${state.selected.account_id}:${state.selected.chat_id}`:null,section:state.section};
+  const retained=state.renderedShell===state.viewKey;
+  const retainedNav=retained?$('content').querySelector('.detail-navigation'):null;
+  const retainedSide=retained?$('content').querySelector('.side-selector'):null;
+  const retainedHeader=retained?$('chat-context').firstElementChild:null;
   $('content').replaceChildren();
   if(state.selected){chatDetail();chatDetailContext();}else({analytics:analyticsHub,chats,info})[state.screen]();
   if(page==='chats'){
@@ -408,7 +629,7 @@ function render(){
   if(['chats','analytics'].includes(page)){
     const membership=state.overview?.membership;
     if(membership?.plan==='pro' && !membership.complimentary && !membership.test_mode && Number(membership.pro_until)>Date.now()/1000 && Number(membership.pro_until)<Date.now()/1000+7*86400){
-      const renewal=button(`Pro до ${date(membership.pro_until)} · Продлить`,()=>botAction('subscription'),'renewal-note');
+      const renewal=button(`Pro до ${date(membership.pro_until)} · Продлить`,()=>openSubscriptionAction(),'renewal-note');
       $('content').prepend(renewal);
     }
   }
@@ -422,9 +643,13 @@ function render(){
     }
   }
   $('content').append(body);
+  if(retainedNav && state.selected){$('content').querySelector('.detail-navigation')?.replaceWith(retainedNav);syncDetailSelection(retainedNav);detailTabObserver.disconnect();detailTabObserver.observe(retainedNav);}
+  if(retainedSide && state.selected){const fresh=body.querySelector('.side-selector');if(fresh){fresh.replaceWith(retainedSide);Array.from(retainedSide.querySelectorAll('button')).forEach((b,i)=>b.setAttribute('aria-pressed',String(['both','o','p'][i]===state.side)));selectionIndicator(retainedSide);}}
+  if(retainedHeader && state.selected && $('chat-context').firstElementChild?.querySelector('h1')?.textContent===retainedHeader.querySelector('h1')?.textContent)$('chat-context').replaceChildren(retainedHeader);
+  state.renderedShell=state.viewKey;
   if(state.tabFocus && state.selected){$('detail-tab-'+state.tabFocus)?.focus({preventScroll:true});state.tabFocus=null;}
   if(state.cardRequested){state.cardRequested=false;document.dispatchEvent(new CustomEvent('nyan-open-cards'));}
-  if(motionView){
+  if(motionView && !retained){
     let x=0,y=0;
     if(current.chat && current.chat===motionView.chat && current.section!==motionView.section){
       const order=Object.keys(sections);x=order.indexOf(current.section)>order.indexOf(motionView.section)?10:-10;
@@ -435,7 +660,7 @@ function render(){
     animateUI(body.querySelector('.conversation-track span'),[{transform:'scaleX(.9)'},{transform:'scaleX(1)'}],260);
     if(current.section!==motionView.section)animateUI($('content').querySelector('.detail-navigation [aria-selected=true]'),[{transform:'scale(.96)'},{transform:'scale(1)'}],220);
   }
-  motionView=current;observeAvatars();
+  motionView=current;observeAvatars();restoreViewAnchor(pendingAnchor);
 }
 
 function openSettings(panel='notifications'){state.settingsPanel=panel;navigate('settings');}
@@ -449,7 +674,7 @@ function connectionStep(states){
 }
 function renderFree(){
   stopMotion();closeSheets();state.selected=null;state.detail=null;
-  avatarJobs.forEach(job=>job.controller.abort());avatarQueue=[];avatarMemory.clear();$('chat-context').replaceChildren();
+  abortAvatarJobs();clearAvatarMemory();$('chat-context').replaceChildren();
   applyPlan('free');
   const settings=state.screen==='settings';
   updateChrome();
@@ -467,7 +692,7 @@ function renderFree(){
   }
   if(state.screen==='archive'){
     const box=panel('Архив доступен в Pro','Находи сохранённые сообщения по тексту, смотри версии правок и выгружай переписку. Доступна только история, которую бот успел сохранить.');
-    box.append(button('Открыть подписку в боте',()=>botAction('subscription')));$('content').append(box,proFeatures());return;
+    box.append(button('Выбрать Pro',()=>openSubscriptionAction()));$('content').append(box,proFeatures());return;
   }
   const data=state.overview;
   const states=(data.connection_states||[]).filter(r=>!$('account').value || String(r.account_id)===$('account').value);
@@ -480,15 +705,15 @@ function renderFree(){
   $('content').replaceChildren(...[summary,period,setup,features],button('Архив переписки · Pro',()=>openArchive(),'archive-entry'));
 }
 async function showProOnboarding(){
-  const actor=tg?.initDataUnsafe?.user?.id,key='nyan-pro-onboarding:'+actor;
+  const actor=currentActorId(),key='nyan-pro-onboarding:'+actor;
   let localSeen=false;try{localSeen=!!localStorage.getItem(key);}catch{}
   if(!state.overview?.pro_onboarding_needed)return;
   const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),5000);
   let show=false;
   try{
-    const response=await fetch('/api/pro-onboarding',{method:'POST',headers:{Authorization:`tma ${tg?.initData || ''}`},cache:'no-store',signal:controller.signal});
+    const response=await fetch('/api/pro-onboarding',{method:'POST',credentials:'same-origin',headers:authHeaders('POST'),cache:'no-store',signal:controller.signal});
     if(!response.ok)return;
-    show=(await response.json()).show;
+    show=(await parseJsonResponse(response)).show;
   }catch{return;}finally{clearTimeout(timeout);}
   try{localStorage.setItem(key,'1');}catch{}
   state.overview.pro_onboarding_needed=false;
@@ -505,6 +730,10 @@ async function showProOnboarding(){
 function showProGate(){closeSheets();openData('Что откроет Pro',proFeatures(false));}
 window.nyanProGate=showProGate;
 function proFeatures(withHeading=true){
+  const pricing=state.overview?.pricing || {};
+  const priceRub=pricing.price_rub || '149';
+  const priceStars=pricing.price_stars || 199;
+  const priceLine=`${priceRub} ₽ / 30 дней · ${priceStars} ⭐`+(pricing.trial_available?' · 7 дней пробника бесплатно':'');
   const box=withHeading?panel('Что откроет Pro','Найди удалённое сообщение и узнай больше о каждом чате.'):node('div');box.classList.add('pro-features');
   const list=node('ul');
   for(const text of ['Архив — поиск удалённых сообщений и сохранённых правок.','Статистика и рейтинги — с кем и как ты общаешься.','Карточки с итогами и импорт переписки из Telegram Desktop.'])list.append(node('li',text));
@@ -515,10 +744,17 @@ function proFeatures(withHeading=true){
     const example=node('div',undefined,'pro-example');example.append(node('p','Вымышленный чат · пример, не твои данные','note'),kpis([[1280,'Сообщений'],[18,'Дней общения']]),rows([['Ты','740 сообщений'],['Собеседник','540 сообщений'],['Обычное время ответа','6 мин'],['Место по сообщениям','2 · ↑ на 1']]));
     example.append(node('p','Импорт добавляет статистику. Удалённые сообщения и прежние версии правок из экспорта восстановить нельзя.','note'));openData('Пример статистики Pro',example);
   });preview.setAttribute('aria-label','Посмотреть пример Pro');
-  const subscribe=button('Выбрать Pro',()=>botAction('subscription'),'journey-primary');subscribe.setAttribute('aria-label','Открыть подписку в боте');
+  const subscribe=button(pricing.web_checkout_enabled && !hasTelegramAuth()?'Оплатить Pro на сайте':'Выбрать Pro',()=>openSubscriptionAction(),'journey-primary');
+  subscribe.setAttribute('aria-label','Оформить подписку Pro');
   actions.append(preview,subscribe);
+  const purchaseNote=node('p',priceLine+(pricing.payment_bot_username?' · Оплата через @'+pricing.payment_bot_username+(pricing.web_checkout_enabled?' или на сайте':''):''),'note pro-purchase-note');
   const details=node('details',undefined,'pro-feature-details');details.append(node('summary','Подробнее'),list);
-  box.append(actions,node('p','Пробник и способы оплаты — в боте.','note pro-purchase-note'),details);return box;
+  box.append(actions,purchaseNote,details);
+  if(pricing.web_checkout_enabled && hasTelegramAuth()){
+    const webBtn=button('Оплатить на сайте',()=>{location.href='/pay';},'pro-web-pay');
+    box.append(webBtn);
+  }
+  return box;
 }
 
 let pinned=[];
@@ -531,9 +767,10 @@ function chatDetailContext(){if(!$('action-sheet').open)return;const b=$('contac
 function exportChat(d){const quote=value=>{let content=String(value??'');if(typeof value==='string' && /^[=+@\-\t\r]/.test(content))content="'"+content;return '"'+content.replaceAll('"','""')+'"';};const data=[['Nyan message',d.name],['Период',state.period],['Основа итога',d.totals.basis==='retained'?'Накопленные итоги':d.totals.basis==='mixed'?'Подробные данные и накопленные итоги':'Подробная история'],['Всего сообщений',d.own+d.peer],['От тебя',d.own],['От собеседника',d.peer],['Подробно учтено',d.coverage.detailed],['Ряд по дням','Доступная подробная история, не более 90 дней'],[],['Дата','От тебя','От собеседника']];d.series.forEach(day=>data.push([day.day,day.own??'нет данных',day.peer??'нет данных']));const blob=new Blob(['\uFEFF'+data.map(row=>row.map(quote).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);const link=node('a');link.href=url;link.download=`nyan-message-${state.selected.chat_id}-${state.period}.csv`;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 
 
-function icon(name){const svg=svgEl('svg',{viewBox:'0 0 256 256',class:'ui-icon','aria-hidden':'true'});const use=svgEl('use',{href:`/icons.svg#${name}`});svg.append(use);return svg;}
+function icon(name){const svg=svgEl('svg',{viewBox:'0 -960 960 960',class:'ui-icon','aria-hidden':'true'});const use=svgEl('use',{href:`/icons.svg#${name}`});svg.append(use);return svg;}
 function iconButton(name,label,action,cls=''){const b=button('',action,`icon-button ${cls}`);b.setAttribute('aria-label',label);b.append(icon(name));return b;}
-function showSheet(id){$(id).showModal();document.body.classList.add('sheet-open');tg?.BackButton.show();}
+const sheetTriggers=new WeakMap();
+function showSheet(id){const dlg=$(id);if(document.activeElement instanceof HTMLElement && !dlg.contains(document.activeElement))sheetTriggers.set(dlg,document.activeElement);dlg.showModal();document.body.classList.add('sheet-open');tg?.BackButton?.show();}
 function closeSheets(){document.querySelectorAll('dialog[open]').forEach(d=>d.close());}
 // Drag the sheet header down; scrolling and form controls keep native gestures.
 function installSheetGestures(){
@@ -598,9 +835,13 @@ function openActions(){
   actionSheet('Этот чат',[pin,csv,share,actionItem('archive','Архив переписки',()=>openArchive(state.selected))]);
 }
 // Avatar requests carry Telegram auth in a header; tokens never enter image URLs.
-const avatarMemory=new Map(),avatarJobs=new Map();
+const avatarMemory=new Map(),avatarJobs=new Map(),avatarRetryTimers=new Map(),avatarRetryRounds=new Map();
+const AVATAR_RETRY_DELAYS=[5000,15000];
 let avatarQueue=[],avatarActive=0;
-let avatarRefreshAt=0,avatarRefreshMessage='';
+let avatarRefreshAt=0,avatarRefreshMessage='',avatarContext='';
+function avatarContextKey(){return [state.screen,state.period,$('account').value].join('|');}
+function clearAvatarRetry(key){const timer=avatarRetryTimers.get(key);if(timer)clearTimeout(timer);avatarRetryTimers.delete(key);avatarRetryRounds.delete(key);}
+function abortAvatarJobs(){avatarJobs.forEach(job=>job.controller.abort());avatarQueue=[];avatarRetryTimers.forEach(timer=>clearTimeout(timer));avatarRetryTimers.clear();avatarRetryRounds.clear();}
 const avatarLabels={ready:'Фото загружено',pending:'Фото загружается',none:'Нет доступной фотографии',forbidden:'Фото недоступно по правам Telegram',retry:'Фото временно недоступно; повтори позже',busy:'Фото ожидает загрузки'};
 function avatarState(job,value){job.targets.forEach(el=>{el.dataset.avatarState=value;el.title=avatarLabels[value]||avatarLabels.retry;el.setAttribute('role','img');el.setAttribute('aria-label',el.title);});}
 function avatarReport(){
@@ -610,16 +851,43 @@ function avatarReport(){
   $('settings-status').textContent=avatarRefreshMessage+(parts.length?' '+parts.join(' · ')+'.':'')+(avatarJobs.size?' Ожидают загрузки: '+avatarJobs.size+'.':'');
 }
 function avatarKey(el){return `${el.dataset.account}:${el.dataset.chat}`;}
+function releaseAvatarEntry(entry){
+  if(entry?.url){URL.revokeObjectURL(entry.url);entry.url=null;}
+  if(entry)entry.image=null;
+}
+function clearAvatarMemory(){
+  avatarMemory.forEach(releaseAvatarEntry);
+  avatarMemory.clear();
+}
+// Keep a decoded image beside the blob. A clone paints in the same frame as the
+// rebuilt list, so cached photos never flash back to initials or gray placeholders.
+function decodedAvatar(blob){
+  return new Promise((resolve,reject)=>{
+    const url=URL.createObjectURL(blob),img=new Image();
+    img.alt='';img.width=48;img.height=48;img.decoding='sync';
+    img.onload=()=>resolve({image:img,url});
+    img.onerror=()=>{URL.revokeObjectURL(url);reject(new Error('avatar image'));};
+    img.src=url;
+  });
+}
 function avatarElement(chat,index=0,extra=''){
   const el=node('span',Array.from(chatName(chat).replace(/^@/,''))[0]?.toUpperCase()||'?',`avatar tone-${index%4} ${extra}`);
-  el.dataset.initial=el.textContent;el.dataset.account=chat.avatar_account_id || chat.account_id;el.dataset.chat=chat.chat_id;return el;
+  el.dataset.initial=el.textContent;el.dataset.account=chat.avatar_account_id || chat.account_id;el.dataset.chat=chat.chat_id;
+  // A combined row may have the same contact under several owned accounts.
+  // The server tries these in order and still verifies every account.
+  el.dataset.accounts=(chat.account_ids || [el.dataset.account]).join(',');
+  const cached=avatarMemory.get(avatarKey(el));
+  if(cached && preferences.avatars)applyCachedAvatar(el,cached);
+  return el;
 }
-function paintAvatar(el,blob){
-  if(!preferences.avatars || !el.isConnected || !blob)return;
+function applyCachedAvatar(el,entry){
+  if(!entry || !preferences.avatars)return false;
+  avatarState({targets:[el]},entry.state);
+  if(!entry.image)return false;
   const revision=Number(el.dataset.imageRevision||0)+1;el.dataset.imageRevision=revision;
-  const url=URL.createObjectURL(blob),img=new Image();img.alt='';img.width=48;img.height=48;
-  img.onload=()=>{URL.revokeObjectURL(url);if(preferences.avatars && el.isConnected && Number(el.dataset.imageRevision)===revision && !['none','forbidden'].includes(el.dataset.avatarState)){el.replaceChildren(img);el.classList.add('has-photo');}};
-  img.onerror=()=>URL.revokeObjectURL(url);img.src=url;
+  const img=entry.image.cloneNode(false);img.alt='';img.width=48;img.height=48;img.decoding='sync';
+  el.replaceChildren(img);el.classList.add('has-photo');
+  return true;
 }
 function avatarVisible(el){const r=el.getBoundingClientRect();return el.isConnected && r.width>0 && r.height>0 && r.bottom>0 && r.top<innerHeight;}
 const avatarObserver=new IntersectionObserver(entries=>{
@@ -628,19 +896,51 @@ const avatarObserver=new IntersectionObserver(entries=>{
 function observeAvatars(){
   avatarObserver.disconnect();
   if(!preferences.avatars)return;
-  document.querySelectorAll('.avatar[data-chat]').forEach(el=>avatarObserver.observe(el));
+  document.querySelectorAll('.avatar[data-chat]').forEach(el=>{
+    const cached=avatarMemory.get(avatarKey(el));
+    if(!el.classList.contains('has-photo') || (cached && cached.until<=Date.now()))avatarObserver.observe(el);
+  });
   // Work for screens that have gone away must not occupy the two browser slots.
   avatarJobs.forEach(job=>{if(!Array.from(job.targets).some(el=>el.isConnected))job.controller.abort();});
+}
+function avatarTargetsForKey(key){
+  return Array.from(document.querySelectorAll('.avatar[data-chat]')).filter(el=>el.isConnected && avatarKey(el)===key);
 }
 function queueAvatar(el){
   if(!preferences.avatars)return;
   const key=avatarKey(el),cached=avatarMemory.get(key);
-  if(cached){avatarState({targets:[el]},cached.state);paintAvatar(el,cached.blob);if(cached.until>Date.now())return;}
+  if(cached){
+    applyCachedAvatar(el,cached);
+    if(cached.until>Date.now()){
+      // A current node can join a retry that was scheduled for the same key
+      // even when the old node has already been replaced by a repaint.
+      if(cached.state==='retry')scheduleAvatarRetry(key,avatarContext);
+      return;
+    }
+  }
   let job=avatarJobs.get(key);
   if(job?.controller.signal.aborted){avatarJobs.delete(key);job=null;}
   if(job){job.targets.add(el);avatarState(job,'pending');return;}
-  job={key,account:el.dataset.account,chat:el.dataset.chat,initial:el.dataset.initial,targets:new Set([el]),controller:new AbortController()};
+  job={key,account:el.dataset.account,chat:el.dataset.chat,accounts:el.dataset.accounts,initial:el.dataset.initial,context:avatarContext,targets:new Set([el]),controller:new AbortController()};
   avatarState(job,'pending');avatarJobs.set(key,job);avatarQueue.push(job);pumpAvatars();
+}
+function scheduleAvatarRetry(key,context){
+  if(context!==avatarContext)return;
+  const round=avatarRetryRounds.get(key)||0;
+  if(round>=AVATAR_RETRY_DELAYS.length || avatarRetryTimers.has(key))return;
+  avatarRetryRounds.set(key,round+1);
+  const timer=setTimeout(()=>{
+    avatarRetryTimers.delete(key);
+    if(context!==avatarContext)return;
+    // Own the retry by key, not by the nodes that existed when it was booked.
+    const targets=avatarTargetsForKey(key);
+    if(!targets.length){avatarRetryRounds.delete(key);return;}
+    const cached=avatarMemory.get(key);if(cached)cached.until=0;
+    const visible=targets.filter(avatarVisible);
+    if(!visible.length){targets.forEach(el=>avatarObserver.observe(el));return;}
+    visible.forEach(el=>queueAvatar(el));
+  },AVATAR_RETRY_DELAYS[round]);
+  avatarRetryTimers.set(key,timer);
 }
 function avatarPause(ms,signal){return new Promise((resolve,reject)=>{
   if(signal.aborted){reject(new DOMException('Aborted','AbortError'));return;}
@@ -651,12 +951,30 @@ function avatarPause(ms,signal){return new Promise((resolve,reject)=>{
 async function downloadAvatar(job){
   const signal=job.controller.signal;
   const started=Date.now();
-  const remember=(state,blob=avatarMemory.get(job.key)?.blob)=>{
+  const remember=async(state,blob=avatarMemory.get(job.key)?.blob)=>{
+    // Never publish a response for an account/period/screen that has already gone away.
+    if(signal.aborted || job.context!==avatarContext || (avatarJobs.has(job.key) && avatarJobs.get(job.key)!==job))return;
     // An explicit absence/access denial removes stale photos; a transient error keeps them.
     if(state==='none' || state==='forbidden')blob=null;
-    avatarMemory.delete(job.key);avatarMemory.set(job.key,{blob,state,until:Date.now()+(state==='pending'?0:state==='ready'?15*60*1000:state==='retry'?30000:60000)});
+    let decoded=null;
+    if(blob && state!=='pending'){
+      try{decoded=await decodedAvatar(blob);}catch{state='retry';blob=null;}
+      if(signal.aborted || job.context!==avatarContext || (avatarJobs.has(job.key) && avatarJobs.get(job.key)!==job)){if(decoded)URL.revokeObjectURL(decoded.url);return;}
+    }
+    const previous=avatarMemory.get(job.key);
+    let image=decoded?.image||null,url=decoded?.url||null;
+    // Keep the last good photo visible while a refresh is pending or transiently
+    // unavailable. Only an explicit none/forbidden response removes it.
+    if(!image && previous?.image && state!=='none' && state!=='forbidden'){
+      image=previous.image;url=previous.url;previous.image=null;previous.url=null;
+    }
+    if(previous && previous.image!==image)releaseAvatarEntry(previous);
+    avatarMemory.delete(job.key);
+    avatarMemory.set(job.key,{blob,state,image,url,until:Date.now()+(state==='pending'?0:state==='ready'?15*60*1000:state==='retry'?30000:60000)});
     avatarState(job,state);
-    if(blob)job.targets.forEach(el=>paintAvatar(el,blob));
+    if(state==='retry')scheduleAvatarRetry(job.key,job.context);
+    else if(state!=='pending')clearAvatarRetry(job.key);
+    if(image)job.targets.forEach(el=>applyCachedAvatar(el,avatarMemory.get(job.key)));
     else if(state==='none' || state==='forbidden')job.targets.forEach(el=>{el.dataset.imageRevision=Number(el.dataset.imageRevision||0)+1;el.querySelector('img')?.remove();el.classList.remove('has-photo');el.textContent=job.initial;});
   };
   for(let attempt=0;attempt<8 && Date.now()-started<30000;attempt++){
@@ -664,24 +982,31 @@ async function downloadAvatar(job){
     const deadline=requestDeadline(signal,6000);
     let response,blob;
     try{
-      response=await fetch(`/api/avatars/${job.chat}?account=${job.account}`,{
-        headers:{Authorization:`tma ${tg?.initData || ''}`},cache:'no-store',signal:deadline.signal});
+      const query=new URLSearchParams({account:job.account});
+      if(job.accounts)query.set('accounts',job.accounts);
+      response=await fetch(`/api/avatars/${job.chat}?${query}`,{
+        credentials:'same-origin',headers:authHeaders('GET'),cache:'no-store',signal:deadline.signal});
       if(response.status===200)blob=await response.blob();
-    }catch(error){if(signal.aborted)throw error;remember('retry');return;}
+    }catch(error){
+      if(signal.aborted)throw error;
+      if(attempt===0){await avatarPause(400,signal);continue;}
+      await remember('retry');return;
+    }
     finally{deadline.clear();}
     const result=response.headers.get('X-Avatar-State');
     if(response.status===200 && /^image\/(jpeg|png|webp)(;|$)/.test(response.headers.get('content-type')||'')){
-      if(!blob.size || blob.size>128*1024){remember('retry');return;}
-      remember(result==='pending'?'pending':result==='retry'?'retry':'ready',blob);
+      if(!blob.size || blob.size>128*1024){await remember('retry');return;}
+      await remember(result==='pending'?'pending':result==='retry'?'retry':'ready',blob);
       if(result!=='pending')return;
-    }else if(response.status===204){remember(result==='forbidden'?'forbidden':'none');return;}
-    else if(response.status===401 || response.status===403){remember('forbidden');return;}
-    else if(response.status!==202 && response.status!==429){remember('retry');return;}
-    if(result==='retry'){remember('retry');return;}
+    }else if(response.status===204){await remember(result==='forbidden'?'forbidden':result==='retry'?'retry':'none');return;}
+    else if(response.status===401 || response.status===403){await remember('forbidden');return;}
+    else if(response.status>=500 && attempt<2){await avatarPause(500*(attempt+1),signal);continue;}
+    else if(response.status!==202 && response.status!==429){await remember('retry');return;}
+    if(result==='retry' && attempt>=2){await remember('retry');return;}
     const delay=Math.min(10,Math.max(1,Number(response.headers.get('retry-after'))||3));
     await avatarPause(delay*1000,signal);
     }
-  remember('retry');
+  await remember('retry');
 }
 function pumpAvatars(){
   while(avatarActive<2 && avatarQueue.length){
@@ -694,7 +1019,7 @@ function pumpAvatars(){
     downloadAvatar(job).catch(()=>{}).finally(()=>{
       job.targets.forEach(el=>{if(el.isConnected && !el.classList.contains('has-photo') && !avatarVisible(el))avatarObserver.observe(el);});
       avatarActive--;if(avatarJobs.get(job.key)===job)avatarJobs.delete(job.key);
-      while(avatarMemory.size>80)avatarMemory.delete(avatarMemory.keys().next().value);
+      while(avatarMemory.size>80){const key=avatarMemory.keys().next().value;releaseAvatarEntry(avatarMemory.get(key));avatarMemory.delete(key);}
       avatarReport();pumpAvatars();
     });
   }
@@ -702,6 +1027,19 @@ function pumpAvatars(){
 
 const periodLabels={today:'Сегодня','7':'7 дней','30':'30 дней',all:'Всё время',month:'Прошлый месяц'};
 function choiceSheet(kind){if(kind!=='period')return;closeSheets();const isPeriod=kind==='period';const select=$(isPeriod?'period-picker':'account');const container=$(isPeriod?'period-options':'account-options');container.replaceChildren();container.setAttribute('role','group');container.setAttribute('aria-label',isPeriod?'Период':'Аккаунт');Array.from(select.options).forEach(option=>{const b=button('',()=>{select.value=option.value;select.dispatchEvent(new Event('change'));});b.className='choice-option';b.setAttribute('aria-pressed',String(option.selected));const copy=node('span');copy.append(node('strong',option.textContent));if(isPeriod)copy.append(node('small',option.value==='all'?'Вся сохранённая история':option.value==='today'?'С начала дня, включая сейчас':option.value==='month'?'Предыдущий календарный месяц':`Последние ${option.value} календарных дней`));b.append(copy,icon(option.selected?'check':'caret-right'));container.append(b);});showSheet(isPeriod?'period-sheet':'account-sheet');document.querySelectorAll('.period-control').forEach(b=>b.setAttribute('aria-expanded','true'));}
+// Keep the focused card field above the pinned export actions, without
+// scrolling the page behind the dialog or rebuilding the form.
+function keepCardFieldVisible(element){
+  const sheet=$('cards-sheet'),scroll=sheet?.querySelector('.cards-scroll'),footer=sheet?.querySelector('.card-export');
+  if(!sheet?.open || !element || !scroll?.contains(element) || !footer)return;
+  requestAnimationFrame(()=>{
+    if(!sheet.open || document.activeElement!==element)return;
+    const scroller=scroll.getBoundingClientRect(),footerBox=footer.getBoundingClientRect(),field=element.getBoundingClientRect();
+    const top=scroller.top+12,bottom=Math.min(footerBox.top,scroller.bottom)-12;
+    if(field.bottom>bottom)scroll.scrollTop+=field.bottom-bottom;
+    else if(field.top<top)scroll.scrollTop-=top-field.top;
+  });
+}
 function setupMobile(){
   const viewport=window.visualViewport;
   function syncViewport(){
@@ -710,18 +1048,20 @@ function setupMobile(){
     document.documentElement.style.setProperty('--keyboard-offset',Math.max(0,innerHeight-height-(viewport?.offsetTop || 0))+'px');
     const editing=/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName);
     document.body.classList.toggle('keyboard-open',editing && innerHeight-height>120 && (viewport?.scale || 1)<1.1);
+    if($('cards-sheet').open && document.activeElement?.closest?.('#cards-sheet'))keepCardFieldVisible(document.activeElement);
   }
   viewport?.addEventListener('resize',syncViewport);viewport?.addEventListener('scroll',syncViewport);
   window.addEventListener('resize',syncViewport);document.addEventListener('focusin',syncViewport);document.addEventListener('focusout',syncViewport);syncViewport();
   new ResizeObserver(entries=>{const height=entries[0].contentRect.height;if(height>0)document.documentElement.style.setProperty('--contact-header-height',height+'px');}).observe($('chat-context'));
+  $('cards-sheet').addEventListener('focusin',event=>{if(event.target.matches('input,select,textarea'))keepCardFieldVisible(event.target);});
   for(const [screen,name,label] of [['chats','chats','Чаты'],['analytics','chart-bar','Аналитика'],['settings','gear','Настройки']]){
     document.querySelector(`#navigation [data-screen=${screen}]`).replaceChildren(Object.assign(node('span',undefined,'nav-indicator'),{}),node('span',label));document.querySelector(`#navigation [data-screen=${screen}] .nav-indicator`).append(icon(name));
   }
   $('refresh').replaceChildren(icon('refresh'));
   $('page-actions').replaceChildren(icon('dots-three'));$('page-actions').onclick=()=>openPageActions();$('period-scope').onclick=()=>choiceSheet('period');
-  $('period-picker').onchange=()=>{closeSheets();state.periodTouched=true;state.periodInitialized=true;state.period=$('period-picker').value;state.wordPage=0;state.overview=null;load();};
+  $('period-picker').onchange=()=>{const anchor=captureViewAnchor(['.side-selector','.hub-segments','.scope-bar']);closeSheets();state.sideRollback=null;state.periodTouched=true;state.periodInitialized=true;state.period=$('period-picker').value;state.visible=50;state.wordPage=0;state.overview=null;load(anchor);};
   document.querySelectorAll('.sheet-close').forEach(b=>{b.replaceChildren(icon('x'));b.onclick=()=>b.closest('dialog').close();});
-  document.querySelectorAll('dialog').forEach(d=>d.addEventListener('close',()=>{if(d.id==='period-sheet')document.querySelectorAll('.period-control').forEach(b=>b.setAttribute('aria-expanded','false'));if(!document.querySelector('dialog[open]')){document.body.classList.remove('sheet-open');syncBackButton();}}));
+  document.querySelectorAll('dialog').forEach(d=>d.addEventListener('close',()=>{if(d.id==='period-sheet')document.querySelectorAll('.period-control').forEach(b=>b.setAttribute('aria-expanded','false'));const trigger=sheetTriggers.get(d);if(trigger && trigger.isConnected){sheetTriggers.delete(d);requestAnimationFrame(()=>{try{trigger.focus({preventScroll:true});}catch{}});}if(!document.querySelector('dialog[open]')){document.body.classList.remove('sheet-open');syncBackButton();}}));
   document.querySelectorAll('dialog').forEach(d=>d.addEventListener('click',e=>{const r=d.getBoundingClientRect();if(e.target===d && (e.clientY<r.top || e.clientX<r.left || e.clientX>r.right))d.close();}));
 }
 setupMobile();
@@ -734,7 +1074,7 @@ for(const key of ['theme','avatarShape','density','motion','avatars']){
     preferences[key]=key==='avatars'?control.checked:control.value;
     savePreferences();applyPreferences();
     if(key==='avatars'){
-      avatarJobs.forEach(job=>job.controller.abort());avatarQueue=[];avatarMemory.clear();
+      abortAvatarJobs();clearAvatarMemory();
       render();
     }
   };
@@ -757,11 +1097,11 @@ $('avatar-refresh').onclick=async()=>{
   const control=$('avatar-refresh');control.disabled=true;$('settings-status').textContent='Обновляем серверный кеш…';
   const deadline=requestDeadline(null,12000);
   try{
-    const response=await fetch('/api/avatars/refresh?'+new URLSearchParams({account:$('account').value}),{method:'POST',headers:{Authorization:`tma ${tg?.initData || ''}`},cache:'no-store',signal:deadline.signal});
-    const data=await response.json();
+    const response=await fetch('/api/avatars/refresh?'+new URLSearchParams({account:$('account').value}),{method:'POST',credentials:'same-origin',headers:authHeaders('POST'),cache:'no-store',signal:deadline.signal});
+    const data=await parseJsonResponse(response,'Не удалось обновить фото.');
     if(!response.ok){if(response.status===429)avatarRefreshAt=Date.now()+1000*(Number(response.headers.get('Retry-After'))||60);throw Error(data.error);}
     avatarRefreshAt=Date.now()+60000;avatarRefreshMessage=data.message;
-    avatarJobs.forEach(job=>job.controller.abort());avatarQueue=[];
+    abortAvatarJobs();
     avatarMemory.forEach(item=>{item.until=0;});render();avatarReport();
   }catch(error){$('settings-status').textContent=deadline.expired()?'Обновление не подтверждено: ответ задерживается. Попробуй позже.':error.message || 'Не удалось обновить фото.';}
   finally{deadline.clear();control.disabled=!preferences.avatars;}
@@ -769,5 +1109,5 @@ $('avatar-refresh').onclick=async()=>{
 
 route();
 
-let backgroundAt=0;document.addEventListener('visibilitychange',()=>{if(document.hidden){backgroundAt=Date.now();return;}if(Date.now()-backgroundAt>20000){state.overviewAt=0;load();}});
+let backgroundAt=0;document.addEventListener('visibilitychange',()=>{if(document.hidden){backgroundAt=Date.now();return;}if(Date.now()-backgroundAt>20000 && state.screen!=='archive'){state.overviewAt=0;load();}});
 for(const [id,command] of [['bot-notifications','notifications'],['bot-connection','connect'],['bot-data','data'],['bot-help','help']]){const el=$(id);if(el)el.onclick=()=>{closeSheets();botAction(command);};}

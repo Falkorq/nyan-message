@@ -1,4 +1,5 @@
 """Public invitation, connection, notification and data flows."""
+from bot_design import premium_button,menu_keyboard,strip_button_icons
 import json
 import logging
 import os
@@ -17,6 +18,7 @@ from public_pages import PROJECT_CHANNEL_URL, public_url, support_contact, suppo
 from ui_text import menu_html, telegram_length, without_custom_emoji, screen, ScreenHTML
 from billing_icons import ICONS as PAYMENT_ICONS
 from mini_app_links import mini_app_url
+from ui_messages import replace_screen
 
 
 class PublicUI:
@@ -28,6 +30,7 @@ class PublicUI:
         self.subscription = None
         self.growth = None
         self.referrals = None
+        self.web_auth = None
         self.button_icons_enabled = True
         self.text_icons_enabled = True
         self.plain_icon_chats = set()
@@ -95,10 +98,14 @@ class PublicUI:
             icon_id = TEXT_EMOJI_IDS['back'][0]
         if self.button_icons_enabled and icon_id:
             kwargs['icon_custom_emoji_id'] = icon_id
-        return types.InlineKeyboardButton(text, **kwargs)
+        return premium_button(text, icons_enabled=self.button_icons_enabled, **kwargs)
 
     async def send(self, actor, text, banner=None, **kwargs):
         self.send_revisions[actor] = self.send_revisions.get(actor, 0) + 1
+        if len(self.send_revisions) > 4096:
+            for old in list(self.send_revisions)[:1024]:
+                self.send_revisions.pop(old, None)
+        if banner!='menu':kwargs['reply_markup']=menu_keyboard(kwargs.get('reply_markup'))
         if isinstance(text, ScreenHTML) and 'parse_mode' not in kwargs:
             kwargs['parse_mode'] = 'HTML'
         elif '\n' in text and 'parse_mode' not in kwargs:
@@ -110,6 +117,14 @@ class PublicUI:
         editable = current is not None and getattr(current, 'message_id', None) is not None
         # Auth checks happen before rendering; never edit a message outside this user's chat.
         editable = editable and getattr(getattr(current, 'chat', None), 'id', None) == actor
+        async def send_current(method,*args,**options):
+            send=lambda:self._send_with_icons(method,*args,**options)
+            if editable:
+                result=await replace_screen(self.bot,actor,current.message_id,send)
+                if result is not None and getattr(result,'message_id',None) is not None:
+                    self.current_message.set(result)
+                return result
+            return await send()
         async def edit(method, *args, **options):
             try:
                 return True, await self._send_with_icons(method, *args, chat_id=actor,
@@ -124,34 +139,30 @@ class PublicUI:
                         'message to edit not found', "message can't be edited", 'message can not be edited', 'message_id_invalid')):
                     return False, None
                 raise
-        if image_path:
+        if image_path and caption_fits:
             async def render(image):
-                if caption_fits:
-                    if editable and getattr(current, 'photo', None):
-                        photos = current.photo
-                        if isinstance(image, str) and image == photos[-1].file_id:
-                            done, result = await edit(self.bot.edit_message_caption, text, **kwargs)
-                        else:
-                            options = dict(kwargs)
-                            mode = options.pop('parse_mode', None)
-                            media = types.InputMediaPhoto(image, caption=text, parse_mode=mode)
-                            done, result = await edit(self.bot.edit_message_media, media, **options)
-                        if done:
-                            return result
-                        if hasattr(image, 'seek'):
-                            image.seek(0)
-                    return await self._send_with_icons(self.bot.send_photo, actor, image, caption=text, **kwargs)
-                # Keep the complete privacy/help text; photo captions have a smaller limit.
-                return await self.bot.send_photo(actor, image)
-            result = await self.banners.use(image_path, render)
-            if caption_fits:
-                return result
-        elif editable and caption_fits:
-            method = self.bot.edit_message_caption if getattr(current, 'photo', None) else self.bot.edit_message_text
-            done, result = await edit(method, text, **kwargs)
+                if editable and getattr(current, 'photo', None):
+                    photos = current.photo
+                    if isinstance(image, str) and image == photos[-1].file_id:
+                        done, result = await edit(self.bot.edit_message_caption, text, **kwargs)
+                    else:
+                        options = dict(kwargs)
+                        mode = options.pop('parse_mode', None)
+                        media = types.InputMediaPhoto(image, caption=text, parse_mode=mode)
+                        done, result = await edit(self.bot.edit_message_media, media, **options)
+                    if done:
+                        return result
+                    if hasattr(image, 'seek'):
+                        image.seek(0)
+                return await send_current(self.bot.send_photo, actor, image, caption=text, **kwargs)
+            return await self.banners.use(image_path, render)
+        elif editable:
+            if getattr(current,'photo',None):
+                return await send_current(self.bot.send_message,actor,text,**kwargs)
+            done, result = await edit(self.bot.edit_message_text, text, **kwargs)
             if done:
                 return result
-        return await self._send_with_icons(self.bot.send_message, actor, text, **kwargs)
+        return await send_current(self.bot.send_message, actor, text, **kwargs)
 
     async def _send_with_icons(self, method, *args, **kwargs):
         actor = kwargs.get('chat_id', args[0] if args and isinstance(args[0], (int, str)) else None)
@@ -178,11 +189,7 @@ class PublicUI:
         has_icons = markup is not None and any(getattr(b, 'icon_custom_emoji_id', None) for row in markup.keyboard for b in row)
         def plain_markup():
             # Copy the keyboard so a failed request never mutates a reused menu.
-            data = markup.to_dict()
-            for row in data['inline_keyboard']:
-                for item in row:
-                    item.pop('icon_custom_emoji_id', None)
-            return types.InlineKeyboardMarkup.de_json(data)
+            return strip_button_icons(markup)
         if has_icons and (not self.button_icons_enabled or actor in self.plain_icon_chats):
             kwargs['reply_markup'] = plain_markup()
             has_icons = False
@@ -198,6 +205,12 @@ class PublicUI:
             if actor is not None:
                 self.plain_icon_chats.add(actor)
                 self.icon_retry_at[actor] = time.monotonic() + 3600
+                if len(self.plain_icon_chats) > 4096:
+                    now_m = time.monotonic()
+                    expired = [cid for cid, until in self.icon_retry_at.items() if until <= now_m]
+                    for cid in expired or list(self.plain_icon_chats)[:1024]:
+                        self.plain_icon_chats.discard(cid)
+                        self.icon_retry_at.pop(cid, None)
             logging.getLogger(__name__).warning('Custom emoji отключены для chat_id=%s после ошибки 400', actor)
             if has_icons:
                 kwargs['reply_markup'] = plain_markup()
@@ -332,6 +345,7 @@ class PublicUI:
             kb.row(self.button('Панель владельца', callback_data='ga:menu'))
         if self.mt_access is not None and self.mt_access.actor(actor):
             kb.row(self.button('Наблюдение за профилями', callback_data='ny:profiles'))
+        text=ScreenHTML(str(text)+'\n\n<b>Навигация</b>\nГлавное меню — /menu. Помощь — /help.')
         await self.send(actor, text, banner='menu', reply_markup=kb)
 
     @staticmethod
@@ -362,7 +376,7 @@ class PublicUI:
             if module.state != 'ready':
                 return await self.send(actor, 'Наблюдение за профилями сейчас недоступно. Уведомления о сообщениях и статистика продолжают работать.', banner='private_profiles', reply_markup=self.back(kb))
             current = self.current_message.get()
-            if current is not None and getattr(current, 'message_id', None) is not None and getattr(current, 'photo', None) and current.chat.id == actor:
+            if current is not None and getattr(current, 'message_id', None) is not None and current.chat.id == actor:
                 try:
                     return await module.ui.render_main(actor, current.message_id)
                 except ApiTelegramException as exc:
@@ -383,7 +397,7 @@ class PublicUI:
             kb.row(self.button('Проверить сообщения', callback_data='ny:check'))
             kb.row(self.button('Не нашёл раздел?', callback_data='ny:connect_missing'))
         elif action == 'connect_missing':
-            banner = 'connect'
+            banner = None
             text = ('Не нашёл раздел?\n\n'
                     '1. Обнови Telegram до последней версии.\n'
                     '2. Посмотри «Изменить профиль» → «Автоматизация чатов» или «Чат-боты».\n'
@@ -393,7 +407,7 @@ class PublicUI:
             self.link(kb, 'Подробная инструкция', 'help#connect')
             kb.row(self.button('К подключению', callback_data='ny:connect'))
         elif action in ('check', 'check_own'):
-            banner = 'connect'
+            banner = None
             states = self.actor_states(actor)
             received = any(r['state']=='connected' for r in states)
             active = any(r['state'] in ('waiting','connected') for r in states)
@@ -480,6 +494,10 @@ class PublicUI:
                 lines.append(label+' · '+('вкл' if enabled else 'выкл'))
                 kb.row(self.button(('Выключить ' if enabled else 'Включить ')+label.lower(),callback_data=f'ny:set:{field}:{0 if enabled else 1}'))
             text='\n'.join(lines)
+            if self.db.execute("SELECT 1 FROM sqlite_master WHERE name='broadcast_optouts'").fetchone():
+                opted_out=self.db.execute('SELECT 1 FROM broadcast_optouts WHERE owner_id=?',(owner,)).fetchone() is not None
+                text+='\n\nНовости бота · '+('выкл' if opted_out else 'вкл')+'\nЭта настройка не меняет уведомления о переписке.'
+                kb.row(self.button('Включить новости бота' if opted_out else 'Отключить новости бота',callback_data='ny:news:'+('on' if opted_out else 'off')))
             kb.row(self.button('Управлять сохранением', callback_data='ny:data'))
             self.link(kb, 'Как работают уведомления', 'help#notifications')
         elif action.startswith('rules'):
@@ -532,10 +550,12 @@ class PublicUI:
                 kb.row(self.button('Мои данные', callback_data='ny:data'))
             self.support_button(kb)
         elif action == 'help':
+            banner = 'help'
             text = ('Помощь\n\n'
                     'Nyan считает статистику сообщений из выбранных чатов. Правки и удалённые сообщения пришлю сюда.\n'
                     'Не приходят уведомления? Проверь сообщения и настройки уведомлений.')
             if allowed:
+                kb.row(self.button('Как подключить бота', callback_data='ny:connect'))
                 kb.row(self.button('Проверить сообщения', callback_data='ny:check'))
                 kb.row(self.button('Настроить уведомления', callback_data='ny:notifications'))
             self.support_button(kb)
@@ -543,10 +563,16 @@ class PublicUI:
             self.link(kb, 'Данные и условия', 'privacy')
             kb.row(self.button('Канал проекта', url=PROJECT_CHANNEL_URL))
         elif action == 'wrapped':
-            text='Карточки пока недоступны. Попробуй позже или напиши в поддержку.'
-            self.support_button(kb)
+            banner = None
+            raw_url = os.getenv('WEBAPP_URL', '').strip()
+            if raw_url:
+                text = 'Карточка с итогами\n\nТоп собеседников или общие итоги в картинке. Выбери период, проверь предпросмотр и отправь в бота.'
+                kb.row(self.button('Создать карточку', web_app=types.WebAppInfo(mini_app_url(raw_url, 'cards'))))
+            else:
+                text = 'Карточки пока недоступны. Попробуй позже или напиши в поддержку.'
+                self.support_button(kb)
         elif action == 'stats':
-            banner = 'menu'
+            banner = None
             text = 'Статистика чатов\n\nПосмотри, с кем и как ты общаешься, или собери карточку с итогами.'
             if os.getenv('WEBAPP_URL'):
                 kb.row(self.button('Открыть статистику', web_app=types.WebAppInfo(mini_app_url(os.environ['WEBAPP_URL']))))
@@ -578,6 +604,21 @@ class PublicUI:
                     'start:'+str(msg.from_user.id)+':'+str(msg.message_id),
                     getattr(msg.from_user,'username',None) or '',getattr(msg.from_user,'first_name',None) or '')
             referral_days = self.referrals.activate_start(msg.from_user.id,start_key) if action=='start' and self.referrals is not None else 0
+            if action == 'start' and len(tail)>1 and tail[1].startswith('weblogin_') and self.web_auth is not None:
+                token = tail[1][len('weblogin_'):].strip()
+                challenge = self.web_auth.describe_challenge(token)
+                kb = types.InlineKeyboardMarkup()
+                if challenge is None:
+                    text = 'Вход в браузере\n\nСсылка для входа устарела или уже использована. Запроси новую на сайте.'
+                else:
+                    text = ('Подтвердить вход в браузере?\n\n'
+                            'Если ты сейчас открывал вход на сайте Nyan message, нажми «Подтвердить вход». '
+                            'Если не запрашивал вход — нажми «Отменить».')
+                    kb.row(self.button('Подтвердить вход', callback_data='ny:weblogin:ok:' + token))
+                    kb.row(self.button('Отменить', callback_data='ny:weblogin:no:' + token))
+                self.back(kb)
+                title, _, body = text.partition('\n')
+                return await self.send(msg.from_user.id, screen(title, body, 'account'), reply_markup=kb)
             if action == 'start' and len(tail)>1 and tail[1] == 'subscription' and self.subscription:
                 return await self.subscription(msg.from_user.id)
             if action == 'start' and len(tail)>1 and tail[1] in ('connect','check','status','notifications','data','help','privacy'):
@@ -586,6 +627,9 @@ class PublicUI:
                 return await self.send(msg.chat.id, f'<b>Твой Telegram ID:</b> <code>{int(msg.from_user.id)}</code>', parse_mode='HTML', reply_markup=self.keyboard(msg.from_user.id in self.routes, msg.from_user.id))
             if action in ('start','menu'):
                 return await self.welcome(msg.from_user.id, start=action=='start', referral_days=referral_days)
+            if action == 'chatstats' and len(tail) > 1:
+                from telebot.asyncio_handler_backends import ContinueHandling
+                return ContinueHandling()
             return await self.page(msg.from_user.id, {'chatstats':'stats'}.get(action,action))
 
         @self.bot.callback_query_handler(func=lambda call: bool(call.data and (call.data.startswith('ny:') or call.data in ('pm:nav:main','pm:nav:tools'))))
@@ -596,9 +640,35 @@ class PublicUI:
                 return
             await self.bot.answer_callback_query(call.id)
             action = 'menu' if call.data.startswith('pm:') else call.data[3:]
+            if action=='menu' and self.profile is not None:
+                module=self.profile()
+                private=getattr(module,'ui',None)
+                if private is not None:private.pending_add.pop(actor,None)
             if actor not in self.routes:
                 return await self.page(actor, action)
             owner = self.routes[actor]
+            if action.startswith('weblogin:') and self.web_auth is not None:
+                parts = action.split(':', 2)
+                decision = parts[1] if len(parts) > 2 else ''
+                token = parts[2] if len(parts) > 2 else ''
+                kb = types.InlineKeyboardMarkup()
+                self.back(kb)
+                if decision == 'ok':
+                    ok = self.web_auth.approve_challenge(token, actor)
+                    text = ('Вход подтверждён\n\nМожешь вернуться в браузер — статистика откроется автоматически.'
+                            if ok else 'Вход в браузере\n\nСсылка для входа уже устарела или использована. Запроси новую на сайте.')
+                else:
+                    self.web_auth.deny_challenge(token)
+                    text = 'Вход отменён\n\nЗапрос входа в браузере отклонён.'
+                title, _, body = text.partition('\n')
+                return await self.send(actor, screen(title, body, 'account'), reply_markup=kb)
+            if action in ('news:on','news:off'):
+                if action=='news:off':
+                    self.db.execute('INSERT OR IGNORE INTO broadcast_optouts(owner_id,reason,created_at) VALUES(?,?,?)',(owner,'user',int(time.time())))
+                else:
+                    self.db.execute('DELETE FROM broadcast_optouts WHERE owner_id=?',(owner,))
+                self.db.commit()
+                return await self.page(actor,'notifications')
             if action == 'test:own':
                 # Explicit, repeatable opt-in for this owner; collection and
                 # other notification filters keep their existing values.

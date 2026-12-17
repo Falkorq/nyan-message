@@ -54,8 +54,9 @@ class ProOnboardingTests(unittest.IsolatedAsyncioTestCase):
         await ui.activated(100)
         call=self.h.bot.send_message.await_args
         self.assertNotIn('Заказ:',call.args[1]);self.assertIn('Pro включён',call.args[1])
-        self.assertEqual(len(call.kwargs['reply_markup'].keyboard),1)
+        self.assertEqual(len(call.kwargs['reply_markup'].keyboard),2)
         self.assertEqual(call.kwargs['reply_markup'].keyboard[0][0].text,'Открыть статистику')
+        self.assertEqual(call.kwargs['reply_markup'].keyboard[-1][0].callback_data,'ny:menu')
 
     async def test_locked_statistics_edits_message_and_does_not_promise_used_trial(self):
         from business_tools.ui import BusinessToolsUI

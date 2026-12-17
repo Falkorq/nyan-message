@@ -45,7 +45,7 @@ def main():
     if args.ux_brief_only:scenarios=[s for s in scenarios if s[0] in ('browser_pro_onboarding.py','browser_import.py')]
     if args.row_height_only:scenarios=[s for s in scenarios if s[0]=='browser_row_height.py']
     for script,fixtures in scenarios:
-        processes=[];logs=[];scenario_env=dict(env,BRAND_ARTIFACT_DIR=str(output.parent/'browser'))
+        processes=[];logs=[];scenario_env=dict(env,BRAND_ARTIFACT_DIR=str(output/'browser'),SMOKE_ARTIFACT_DIR=str(output/'browser'))
         try:
             for name,options in fixtures:
                 selected=port();log=(output/(script+'-'+name+'-server.log')).open('w',encoding='utf-8');logs.append(log)

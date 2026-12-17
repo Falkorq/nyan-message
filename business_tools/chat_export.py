@@ -151,7 +151,9 @@ def positive_id(value):
 
 
 def normalize_message(message):
-    if message.get('type') == 'service':
+    # Telegram exports unsupported media as {id, type: "unsupported"},
+    # without a sender or timestamp. Skip that placeholder, not the chat.
+    if message.get('type') in ('service', 'unsupported'):
         return None
     if message.get('type') != 'message':
         raise ExportError('Неизвестный тип записи в экспорте.')
@@ -196,7 +198,7 @@ def inspect_export(source, account_id):
         counts['entries'] += 1
         normalized = normalize_message(value)
         if normalized is None:
-            counts['service'] += 1
+            counts[value['type']] += 1
             continue
         _, record = normalized
         has_account = has_account or record['sender_id'] == account_id

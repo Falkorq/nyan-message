@@ -37,6 +37,8 @@ class ProfileRepository:
         );
         CREATE INDEX IF NOT EXISTS profile_changes_owner_time
             ON profile_changes(owner_id, created_at DESC, id DESC);
+        CREATE INDEX IF NOT EXISTS profile_changes_created_at
+            ON profile_changes(created_at);
         CREATE TABLE IF NOT EXISTS profile_photos (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             owner_id INTEGER NOT NULL,
@@ -46,6 +48,8 @@ class ProfileRepository:
             created_at INTEGER NOT NULL,
             UNIQUE(owner_id, user_id, photo_id)
         );
+        CREATE INDEX IF NOT EXISTS profile_photos_created_at
+            ON profile_photos(created_at);
         CREATE TABLE IF NOT EXISTS profile_settings (
             owner_id INTEGER PRIMARY KEY,
             interval_seconds INTEGER NOT NULL DEFAULT 900,

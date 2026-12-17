@@ -1,4 +1,5 @@
 """Private referral sharing, balance confirmations and owner withdrawal review."""
+from bot_design import premium_button,menu_keyboard
 from decimal import Decimal
 import secrets
 import time
@@ -20,15 +21,16 @@ class ReferralUI:
         self.wallet, self.db = referrals.wallet, referrals.db
         self.inline_cache = None
 
-    async def send(self, actor, title, body, kb):
-        text = screen(title,body,'saved')
+    async def send(self, actor, title, body, kb, banner=None):
+        kb=menu_keyboard(kb)
+        text = screen(title,body,'gift')
         if self.renderer is not None:
-            return await self.renderer.send(actor,text,banner='menu',reply_markup=kb)
+            return await self.renderer.send(actor,text,banner=banner,reply_markup=kb)
         return await self.bot.send_message(actor,text,parse_mode='HTML',reply_markup=kb)
 
     @staticmethod
     def button(text, action):
-        return types.InlineKeyboardButton(text,callback_data=action)
+        return premium_button(text,callback_data=action)
 
     def back(self, action='ref:menu'):
         kb = types.InlineKeyboardMarkup()
@@ -37,7 +39,7 @@ class ReferralUI:
 
     def support(self, kb):
         if support_url():
-            kb.row(types.InlineKeyboardButton('Написать в поддержку',url=support_url()))
+            kb.row(premium_button('Написать в поддержку',url=support_url()))
 
     async def screen(self, actor):
         data = self.referrals.summary(actor)
@@ -51,10 +53,10 @@ class ReferralUI:
             except Exception:
                 self.inline_cache = (now,False)
         if self.inline_cache[1]:
-            kb.row(types.InlineKeyboardButton('Поделиться',switch_inline_query='ref'))
+            kb.row(premium_button('Поделиться',switch_inline_query='ref'))
         else:
-            kb.row(types.InlineKeyboardButton('Поделиться',url='https://t.me/share/url?'+urlencode({'url':url,'text':'Nyan сохраняет правки и удаления сообщений. По приглашению — 3 дня Pro.'})))
-        kb.row(types.InlineKeyboardButton('Скопировать ссылку',copy_text=types.CopyTextButton(text=url)))
+            kb.row(premium_button('Поделиться',url='https://t.me/share/url?'+urlencode({'url':url,'text':'Nyan сохраняет правки и удаления сообщений. По приглашению — 3 дня Pro.'})))
+        kb.row(premium_button('Скопировать ссылку',copy_text=types.CopyTextButton(text=url)))
         if data['balance_kopecks']>=self.wallet.price_kopecks:
             kb.row(self.button('Оплатить с баланса · '+rub(self.wallet.price_kopecks),'ref:pay'))
         if data['balance_kopecks']>=90000:
@@ -62,14 +64,14 @@ class ReferralUI:
         kb.row(self.button('История баланса','ref:history'))
         terms = public_url('terms#referrals')
         if terms:
-            kb.row(types.InlineKeyboardButton('Правила приглашений',url=terms))
+            kb.row(premium_button('Правила приглашений',url=terms))
         self.support(kb)
         kb.row(self.button('К подписке','bill:menu'))
         kb.row(self.button('Как это работает','ref:how'))
         body = (f"\nОсталось {data['available_days']} дней Pro из 30.\n"
                 f"Приглашено друзей: {data['invited']}.\n"
                 'Баланс: '+rub(data['balance_kopecks'])+'\n\n'+url)
-        return await self.send(actor,'Позови друга — по 3 дня Pro обоим',body,kb)
+        return await self.send(actor,'Позови друга — по 3 дня Pro обоим',body,kb,banner='referrals')
 
     async def how(self, actor):
         data=self.referrals.summary(actor)

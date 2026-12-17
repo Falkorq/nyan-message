@@ -1,4 +1,5 @@
 """One-time channel bonuses and persistent, non-repeating subscription notices."""
+from bot_design import premium_button
 import asyncio
 import logging
 import os
@@ -24,10 +25,10 @@ def statistics_keyboard(subscription=True):
     except ValueError:
         url=None
     if url:
-        kb.row(types.InlineKeyboardButton('Открыть статистику',web_app=types.WebAppInfo(mini_app_url(url)),
+        kb.row(premium_button('Открыть статистику',web_app=types.WebAppInfo(mini_app_url(url)),
             icon_custom_emoji_id=TEXT_EMOJI_IDS['chat_stats'][0]))
     else:
-        kb.row(types.InlineKeyboardButton('Открыть статистику',callback_data='ny:stats',
+        kb.row(premium_button('Открыть статистику',callback_data='ny:stats',
             icon_custom_emoji_id=TEXT_EMOJI_IDS['chat_stats'][0]))
     if subscription:kb.row(payment_button('Подписка','bill:menu'))
     return kb
@@ -58,15 +59,15 @@ class SubscriptionLifecycle:
     def bonus_available(self, owner):
         return bool(self.channel and not self.db.execute('SELECT 1 FROM membership_bonuses WHERE owner_id=?',(owner,)).fetchone())
 
-    async def claim(self, actor):
+    async def claim_result(self, actor):
         owner=self.billing.routes.get(actor)
         if owner is None or actor!=owner or not self.channel:
             raise ValueError('Пробник недоступен для этого аккаунта.')
         if not self.bonus_available(owner):
-            return 'Пробник уже получен. Повторно активировать его нельзя.'
+            return False, 'Пробник уже получен. Повторно активировать его нельзя.'
         now=time.monotonic()
         if now-self.checks.get(actor,-100)<10:
-            return 'Подожди 10 секунд перед повторной проверкой.'
+            return False, 'Подожди 10 секунд перед повторной проверкой.'
         self.checks[actor]=now
         if len(self.checks)>2048:
             self.checks={a:t for a,t in self.checks.items() if now-t<60}
@@ -75,17 +76,23 @@ class SubscriptionLifecycle:
             me=await self.bot.get_me()
             admin=await self.bot.get_chat_member(self.channel,me.id)
             if admin.status not in ('administrator','creator'):
-                return 'Проверка пробника пока недоступна. Попробуй позже.'
+                return False, 'Проверка пробника пока недоступна. Попробуй позже.'
             member=await self.bot.get_chat_member(self.channel,actor)
         except Exception:
-            return 'Не удалось проверить подписку на канал. Попробуй позже.'
+            return False, 'Не удалось проверить подписку на канал. Попробуй позже.'
         if member.status not in ('member','administrator','creator') and not (member.status=='restricted' and getattr(member,'is_member',False)):
-            return 'Подпишись на канал и нажми «Проверить подписку».'
+            return False, 'Подпишись на канал и нажми «Проверить подписку».'
         # Re-check ownership after network awaits. DB uniqueness prevents two grants.
         if self.billing.routes.get(actor)!=owner:
             raise ValueError('Доступ к аккаунту изменился.')
         added=self.billing.memberships.grant_channel_bonus(owner,self.channel)
-        return 'Готово: добавлены 7 дней Pro. Оплаченные дни сохранены.' if added else 'Пробник уже получен.'
+        if added:
+            return True, 'Готово: добавлены 7 дней Pro. Оплаченные дни сохранены.'
+        return False, 'Пробник уже получен.'
+
+    async def claim(self, actor):
+        _, message = await self.claim_result(actor)
+        return message
 
     async def send_once(self, key, owner, kind, text, keyboard, valid):
         now=int(time.time())
@@ -115,7 +122,7 @@ class SubscriptionLifecycle:
     async def tick(self):
         now=int(time.time())
         owners=set(self.billing.routes.values())
-        for order in self.db.execute("SELECT * FROM purchase_orders p WHERE credited_at IS NOT NULL AND provider<>'stars' AND NOT EXISTS("
+        for order in self.db.execute("SELECT * FROM purchase_orders p WHERE credited_at IS NOT NULL AND status='paid' AND NOT EXISTS("
                 "SELECT 1 FROM subscription_notices n WHERE n.notice_key='paid:'||p.id AND (n.state<>'retry' OR n.retry_at>?)) ORDER BY credited_at LIMIT 20",(now,)).fetchall():
             owner=order['owner_id']
             if owner not in owners:continue
@@ -124,12 +131,18 @@ class SubscriptionLifecycle:
                                  statistics_keyboard(False),lambda:owner in self.billing.routes.values())
             if self.retry_after>now:return
         # Only one soon + one expired notice per expiry timestamp, across restarts.
-        rows=self.db.execute('SELECT owner_id FROM memberships WHERE complimentary=0 AND pro_until>? AND pro_until<=? '
+        rows=list(self.db.execute('SELECT owner_id FROM memberships WHERE complimentary=0 AND pro_until>? AND pro_until<=? '
             'UNION SELECT owner_id FROM membership_bonuses WHERE pro_until>? AND pro_until<=? '
             'UNION SELECT owner_id FROM membership_referral_bonuses WHERE pro_until>? AND pro_until<=?',
-            (now-86400,now+3*86400,now-86400,now+3*86400,now-86400,now+3*86400)).fetchall()
+            (now-86400,now+3*86400,now-86400,now+3*86400,now-86400,now+3*86400)).fetchall())
+        if self.db.execute("SELECT 1 FROM sqlite_master WHERE name='membership_manual_terms'").fetchone():
+            rows += list(self.db.execute('SELECT owner_id FROM membership_manual_terms '
+                'WHERE pro_until>? AND pro_until<=?', (now-86400,now+3*86400)).fetchall())
+        seen=set()
         for row in rows:
             owner=row['owner_id']
+            if owner in seen:continue
+            seen.add(owner)
             if owner not in owners:continue
             status=self.billing.memberships.status(owner)
             until=status['pro_until']

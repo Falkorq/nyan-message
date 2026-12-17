@@ -62,6 +62,11 @@ class ProfileTelegramClient:
         self.avatar_lock = asyncio.Lock()
         self.photo_dir = Path(photo_dir)
         self.photo_dir.mkdir(parents=True, exist_ok=True)
+        if os.name != "nt":
+            try:
+                os.chmod(self.photo_dir, 0o700)
+            except OSError:
+                pass
 
     def _check_cooldown(self):
         remaining=int(getattr(self,'cooldown_until',0)-time.time())+1
@@ -87,9 +92,43 @@ class ProfileTelegramClient:
 
     @cooldown_guard
     async def fetch(self, target, access_hash=None, username=None, allow_id_search=True):
+        # Resolve unknown numeric IDs via bounded dialog/contact search outside avatar_lock
+        # so slow lookups never stall concurrent avatar/profile calls.
+        pre_entity = None
+        if isinstance(target, int) and access_hash is None and allow_id_search:
+            self._check_cooldown()
+            try:
+                pre_entity = await self.resolve(target, search_known_id=True)
+            except (ValueError, PeerIdInvalidError, UserIdInvalidError, UserInvalidError):
+                pre_entity = None
         async with self.avatar_lock:
             await self._request_budget()
+            if pre_entity is not None:
+                return await self._fetch_entity(pre_entity, target, getattr(pre_entity, "access_hash", None))
             return await self._fetch(target, access_hash, username, allow_id_search)
+
+    async def _fetch_entity(self, entity, target, access_hash=None):
+        full = await self.client(GetFullUserRequest(entity))
+        refreshed = next((user for user in getattr(full, "users", []) if user.id == entity.id), entity)
+        resolved_hash = (getattr(refreshed, "access_hash", None)
+                         or getattr(entity, "access_hash", None) or access_hash)
+        if resolved_hash is not None:
+            refreshed.access_hash = resolved_hash
+        resolved_username = active_username(refreshed)
+        if not resolved_username and entity is not refreshed:
+            resolved_username = active_username(entity)
+        if not resolved_username and isinstance(target, str):
+            resolved_username = target.lstrip("@")
+        photo = getattr(refreshed, "photo", None)
+        photo_id = str(photo.photo_id) if photo and getattr(photo, "photo_id", None) else None
+        return ProfileSnapshot(
+            user_id=refreshed.id,
+            username=resolved_username,
+            first_name=getattr(refreshed, "first_name", None),
+            last_name=getattr(refreshed, "last_name", None),
+            bio=getattr(full.full_user, "about", None),
+            photo_id=photo_id,
+        ), refreshed
 
     @cooldown_guard
     async def avatar(self, user_id, username=None, access_hash=None):
@@ -184,9 +223,8 @@ class ProfileTelegramClient:
                     "Повторно добавьте пользователя по его текущему @username."
                 ) from original_error
             # Telegram needs an access_hash in addition to a numeric ID. Loading
-            # dialogs and contacts is done only while adding an unknown ID, never
-            # during every scheduled check.
-            dialogs = await self.client.get_dialogs(limit=None)
+            # a bounded set of dialogs/contacts is done only while adding an unknown ID.
+            dialogs = await self.client.get_dialogs(limit=500)
             for dialog in dialogs:
                 entity = getattr(dialog, "entity", None)
                 if getattr(entity, "id", None) == target:
@@ -214,5 +252,17 @@ class ProfileTelegramClient:
         if path.exists():
             return str(path)
         path.parent.mkdir(parents=True, exist_ok=True)
-        result = await self.client.download_profile_photo(entity, file=str(path))
+        if os.name != "nt":
+            try:
+                os.chmod(path.parent, 0o700)
+            except OSError:
+                pass
+        async with self.avatar_lock:
+            await self._request_budget()
+            result = await self.client.download_profile_photo(entity, file=str(path))
+        if result and os.name != "nt":
+            try:
+                os.chmod(result, 0o600)
+            except OSError:
+                pass
         return str(result) if result else None

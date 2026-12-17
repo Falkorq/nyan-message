@@ -5,6 +5,7 @@ from contextlib import closing
 import hashlib
 import json
 import logging
+import os
 from pathlib import Path
 import sqlite3
 import tempfile
@@ -153,9 +154,23 @@ async def backup_loop(bot, db_path, cipher, recipient):
             try:
                 await deliver_once(bot, recipient, db_path, cipher)
                 last = time.time()
-                temporary = state_path.with_suffix('.tmp')
-                temporary.write_text(json.dumps({'recipient': recipient, 'sent_at': last}), encoding='utf-8')
-                temporary.replace(state_path)
+                state_path.parent.mkdir(parents=True, exist_ok=True)
+                fd, temp_name = tempfile.mkstemp(prefix='.offsite-state-', suffix='.tmp', dir=str(state_path.parent))
+                temporary = Path(temp_name)
+                try:
+                    with os.fdopen(fd, 'w', encoding='utf-8') as stream:
+                        json.dump({'recipient': recipient, 'sent_at': last}, stream)
+                        stream.flush()
+                        os.fsync(stream.fileno())
+                    if os.name != 'nt':
+                        try:
+                            os.chmod(temporary, 0o600)
+                        except OSError:
+                            pass
+                    os.replace(temporary, state_path)
+                except BaseException:
+                    temporary.unlink(missing_ok=True)
+                    raise
                 log.info('Зашифрованная резервная копия доставлена в личный чат оператора')
             except Exception as exc:
                 # Never log request URLs, credentials or Telegram response text.

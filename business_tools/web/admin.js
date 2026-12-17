@@ -1,7 +1,23 @@
 'use strict';
 const $=id=>document.getElementById(id),tg=window.Telegram?.WebApp;
 tg?.ready();tg?.expand();if(tg?.colorScheme==='light')document.documentElement.dataset.theme='light';
-const state={view:'overview',offset:0,q:'',plan:'all',attribution:'first',controller:null,sequence:0};
+const state={view:'overview',offset:0,q:'',plan:'all',attribution:'first',controller:null,sequence:0,csrfToken:'',sessionChecked:false,authenticated:false};
+let sheetTrigger=null;
+function authHeaders(method='GET'){
+  const h={'Content-Type':'application/json',Accept:'application/json'};
+  if(tg?.initData)h.Authorization='tma '+tg.initData;
+  else if(method!=='GET' && method!=='HEAD' && state.csrfToken)h['X-CSRF-Token']=state.csrfToken;
+  return h;
+}
+async function ensureAdminSession(signal){
+  if(tg?.initData || (state.sessionChecked && state.authenticated))return true;
+  const res=await fetch('/api/auth/me',{credentials:'same-origin',cache:'no-store',signal});
+  const text=await res.text();
+  const data=text?JSON.parse(text):{};
+  state.sessionChecked=true;
+  if(res.ok && data.authenticated){state.authenticated=true;state.csrfToken=data.csrf_token||'';return true;}
+  state.authenticated=false;return false;
+}
 const names={overview:'Обзор',users:'Пользователи',campaigns:'Закупы',payments:'Оплаты',retention:'Удержание',operations:'Состояние сервиса'};
 const fmt=n=>n==null?'—':Number(n).toLocaleString('ru-RU',{maximumFractionDigits:2});
 const rub=n=>n==null?'—':fmt(n)+' ₽',pct=n=>n==null?'—':fmt(n)+'%',date=n=>n?new Date(n*1000).toLocaleString('ru-RU',{timeZone:'Europe/Moscow',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'неизвестно';
@@ -9,14 +25,20 @@ const currency=k=>k==='XTR'?'⭐':k;
 const gross=v=>Object.entries(v||{}).map(([k,n])=>fmt(n)+' '+currency(k)).join(' · ')||'—';
 function node(tag,text,cls){const el=document.createElement(tag);if(text!=null)el.textContent=text;if(cls)el.className=cls;return el;}
 function button(text,action,cls){const el=node('button',text,cls);el.type='button';el.onclick=action;return el;}
-function status(text,error=false){$('status').hidden=!text;$('status').textContent=text;$('status').dataset.error=String(error);}
+function status(text,error=false){const el=$('status');el.hidden=!text;el.textContent=text;el.dataset.error=String(error);el.setAttribute('role',error?'alert':'status');el.setAttribute('aria-live',error?'assertive':'polite');}
 function query(){return new URLSearchParams({days:$('days').value,internal:$('internal').checked?'1':'0'});}
 async function api(path,method='GET',body=null,params=query(),signal=state.controller?.signal){
-  if(!tg?.initData)throw Error('Открой панель из бота командой /admin.');
   const deadline=new AbortController(),abort=()=>deadline.abort();signal?.addEventListener('abort',abort,{once:true});
   const timer=setTimeout(abort,15000);
-  try{const response=await fetch('/api/admin/'+path+'?'+params,{method,headers:{Authorization:'tma '+tg.initData,'Content-Type':'application/json'},cache:'no-store',body:body==null?undefined:JSON.stringify(body),signal:deadline.signal});
-    const data=await response.json();if(!response.ok)throw Object.assign(Error(data.error||'Не удалось загрузить отчёт.'),{status:response.status});return data;
+  try{
+    if(!tg?.initData){
+      const ok=await ensureAdminSession(deadline.signal);
+      if(!ok)throw Object.assign(Error('Войди на /login или открой панель из бота командой /admin.'),{status:401});
+    }
+    const response=await fetch('/api/admin/'+path+'?'+params,{method,credentials:'same-origin',headers:authHeaders(method),cache:'no-store',body:body==null?undefined:JSON.stringify(body),signal:deadline.signal});
+    const raw=await response.text();
+    let data={};try{data=raw?JSON.parse(raw):{};}catch{throw Object.assign(Error('Сервер вернул некорректный ответ ('+response.status+').'),{status:response.status});}
+    if(!response.ok)throw Object.assign(Error(data.error||'Не удалось загрузить отчёт.'),{status:response.status});return data;
   }catch(error){if(error.name==='AbortError'&&!signal?.aborted)throw Error('Отчёт не ответил за 15 секунд. Попробуй меньший период.');throw error;}
   finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);}
 }
@@ -24,9 +46,43 @@ function panel(title,subtitle){const p=node('article',null,'panel');p.append(nod
 function metrics(items){const box=node('div',null,'metric-grid');for(const [label,value,note]of items){const el=node('article',null,'metric');el.append(node('p',label,'label'),node('strong',value));if(note)el.append(node('small',note));box.append(el);}return box;}
 function table(headers,rows){const box=node('div',null,'table-scroll'),t=node('table'),head=node('thead'),tr=node('tr');headers.forEach(x=>tr.append(node('th',x)));head.append(tr);t.append(head);const body=node('tbody');for(const row of rows){const r=node('tr');for(const value of row){const c=node('td');c.append(value instanceof Node?value:document.createTextNode(String(value??'—')));r.append(c);}body.append(r);}t.append(body);box.append(t);if(!rows.length)box.append(node('div','За выбранный период данных пока нет.','empty'));return box;}
 function kv(label,value){const row=node('div',null,'kv');row.append(node('span',label),node('strong',value));return row;}
-function show(title,content){$('sheet-title').textContent=title;$('sheet-body').replaceChildren(content);if(!$('sheet').open)$('sheet').showModal();}
+function show(title,content){if(document.activeElement instanceof HTMLElement && !$('sheet').contains(document.activeElement))sheetTrigger=document.activeElement;$('sheet-title').textContent=title;$('sheet-body').replaceChildren(content);if(!$('sheet').open)$('sheet').showModal();}
 $('close-sheet').onclick=()=>$('sheet').close();
-function chart(series){const box=node('div'),svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 700 150');svg.classList.add('chart');svg.setAttribute('role','img');svg.setAttribute('aria-label','Динамика ежедневной активности');const max=Math.max(1,...series.map(r=>r.ui_users||0));const line=document.createElementNS(svg.namespaceURI,'polyline');line.setAttribute('points',series.map((r,i)=>`${10+i*680/Math.max(1,series.length-1)},${140-(r.ui_users||0)*130/max}`).join(' '));svg.append(line);box.append(svg);return box;}
+$('sheet').addEventListener('close',()=>{if(sheetTrigger && sheetTrigger.isConnected){const target=sheetTrigger;sheetTrigger=null;requestAnimationFrame(()=>{try{target.focus({preventScroll:true});}catch{}});}else sheetTrigger=null;});
+function chart(series){
+  const box=node('div',null,'chart-wrap');
+  if(!series.length){box.append(node('p','Нет данных для графика.','note'));return box;}
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('viewBox','0 0 700 180');svg.classList.add('chart');svg.setAttribute('role','img');svg.setAttribute('aria-label','Динамика ежедневной активности с осями и подписями дат');
+  const max=Math.max(1,...series.map(r=>r.ui_users||0)),left=44,right=688,top=14,bottom=156;
+  const x=i=>left+(series.length===1?(right-left)/2:i*(right-left)/(series.length-1));
+  const y=v=>bottom-(v||0)*(bottom-top)/max;
+  for(const frac of [0,0.5,1]){
+    const val=Math.round(max*frac),py=y(val);
+    const grid=document.createElementNS(svg.namespaceURI,'line');
+    grid.setAttribute('x1',String(left));grid.setAttribute('x2',String(right));grid.setAttribute('y1',String(py));grid.setAttribute('y2',String(py));svg.append(grid);
+    const lbl=document.createElementNS(svg.namespaceURI,'text');
+    lbl.setAttribute('x','0');lbl.setAttribute('y',String(py+4));lbl.textContent=fmt(val);svg.append(lbl);
+  }
+  const line=document.createElementNS(svg.namespaceURI,'polyline');
+  line.setAttribute('points',series.map((r,i)=>`${x(i)},${y(r.ui_users||0)}`).join(' '));
+  svg.append(line);
+  const caption=node('p',`Последний день (${series.at(-1).day}): ${fmt(series.at(-1).ui_users||0)} активных`,'chart-caption');
+  const step=Math.max(1,Math.ceil(series.length/24));
+  series.forEach((r,i)=>{
+    if(i%step!==0 && i!==series.length-1)return;
+    const dot=document.createElementNS(svg.namespaceURI,'circle');
+    dot.setAttribute('cx',String(x(i)));dot.setAttribute('cy',String(y(r.ui_users||0)));dot.setAttribute('r','3.5');
+    const tip=document.createElementNS(svg.namespaceURI,'title');
+    tip.textContent=`${r.day}: ${fmt(r.ui_users||0)} с действиями`;
+    dot.append(tip);
+    dot.addEventListener('pointerenter',()=>{caption.textContent=`${r.day}: ${fmt(r.ui_users||0)} с действиями · ${fmt(r.new_users||0)} новых`;});
+    svg.append(dot);
+  });
+  const axis=node('div',null,'chart-axis');
+  axis.append(node('span',series[0].day),node('span',series[Math.floor(series.length/2)].day),node('span',series.at(-1).day));
+  box.append(svg,axis,caption);return box;
+}
 function funnel(values){const box=node('div'),max=Math.max(1,values[0][1]);for(const[label,value]of values){const row=node('div',null,'funnel-row'),bar=node('progress');bar.max=max;bar.value=value;bar.setAttribute('aria-label',label);row.append(node('span',label),bar,node('strong',fmt(value)));box.append(row);}return box;}
 async function load(){const seq=++state.sequence;state.controller?.abort();state.controller=new AbortController();$('title').textContent=names[state.view];$('days').closest('label').hidden=['users','retention','operations'].includes(state.view);$('internal').closest('label').hidden=state.view==='operations';document.querySelectorAll('#tabs button').forEach(b=>b.dataset.view===state.view?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));$('content').setAttribute('aria-busy','true');status('Загружаем показатели…');
   try{const target={overview:overview,users:users,campaigns:campaigns,payments:payments,retention:retention,operations:operations}[state.view];const content=await target();if(seq!==state.sequence)return;$('content').replaceChildren(content);status('');$('updated').textContent='Обновлено '+new Date().toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});}
@@ -42,13 +98,40 @@ async function overview(){const d=await api('overview'),a=d.audience,p=d.payment
   const revenue=panel('Оплаты и поступления','Чистую сумму после конвертации и комиссий оператор фиксирует в разделе «Оплаты».');revenue.append(kv('Валовая выручка',gross(p.gross)),kv('Чистые поступления, учтено',rub(p.net_rub)),kv('Заполнено чистых поступлений',`${p.net_recorded} / ${p.count} оплат`),kv('На плательщика, по валютам',gross(p.arppu)),kv('На активного получателя сервиса',gross(p.arpu)),kv('Истекают за 7 дней',fmt(p.expiring_7d)),kv('Истекли за период',fmt(p.lapsed_period)),kv('Отток платной базы',pct(p.churn_pct)));
   const spend=panel('Закупы','Финансовый результат предварительный, пока не учтены все чистые поступления.');spend.append(kv('Расходы за период',rub(d.acquisition.spend_rub)),kv('Результат по учтённым поступлениям',rub(d.acquisition.net_profit_recorded_rub)),kv('ROAS по учтённым поступлениям',fmt(d.acquisition.roas_recorded)),kv('ROMI по учтённым поступлениям',pct(d.acquisition.romi_recorded_pct)),kv('Счета: попытки / ошибки',`${p.attempts} / ${p.failed}`),kv('Ожидают / не подтверждены за час',`${p.pending} / ${p.abandoned}`),kv('Конверсия попыток в оплату',pct(p.order_conversion_pct)));
   fun.append(kv('До первой оплаты · медиана',f.first_purchase_median_seconds==null?'—':fmt(f.first_purchase_median_seconds/3600)+' ч'));spend.append(kv('Смотрели подписку / способы / создавали счёт',`${d.payment_interest.subscription_view} / ${d.payment_interest.checkout_open} / ${d.payment_interest.payment_attempt}`));grid.append(aud,fun,revenue,spend);box.append(panel('Платёжные провайдеры','Попытки создания за период; оплаты — по дате зачисления. Конверсия считается по попыткам периода.'));box.lastChild.append(table(['Провайдер','Попытки','Выданы','Ошибки','Оплаты','Конверсия','Валовая выручка'],d.providers.map(p=>[p.provider,p.attempts,p.issued,p.failed,p.paid,pct(p.conversion_pct),gross(p.gross)])));box.append(grid);const activity=panel('Активность по дням','График — пользователи с действиями в боте или Mini App.');activity.append(chart(d.series));const detail=node('details');detail.append(node('summary','Таблица по дням'),table(['День','С действиями','Получали сервис','Новые','Сообщений'],d.series.map(r=>[r.day,r.ui_users||0,r.service_users||0,r.new_users||0,r.messages||0])));activity.append(detail);box.append(activity,metrics([['Сообщений',fmt(d.usage.messages)],['Правок',fmt(d.usage.edits)],['Удалений',fmt(d.usage.deletions)],['Пользователей Mini App',fmt(d.usage.miniapp_users)]]));return box;}
-function exportButton(kind){return button('CSV · до 10 000 строк',async()=>{try{const q=query();q.set('kind',kind);q.set('q',state.q);q.set('plan',state.plan);q.set('attribution',state.attribution);const response=await fetch('/api/admin/export?'+q,{headers:{Authorization:'tma '+(tg?.initData||'')},cache:'no-store'});if(!response.ok)throw Error('Экспорт недоступен.');const url=URL.createObjectURL(await response.blob()),a=node('a');a.href=url;a.download='nyan-'+kind+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){status(e.message,true);}});}
-function paginate(box,total){const row=node('div',null,'pagination');row.append(button('Назад',()=>{state.offset=Math.max(0,state.offset-50);load();}),node('span',`${state.offset+1}–${Math.min(total,state.offset+50)} из ${total}`),button('Далее',()=>{state.offset+=50;load();}));row.firstChild.disabled=state.offset===0;row.lastChild.disabled=state.offset+50>=total;box.append(row);}
-async function users(){const q=query();q.set('q',state.q);q.set('plan',state.plan);q.set('offset',state.offset);const d=await api('users','GET',null,q),box=node('div'),toolbar=node('div',null,'toolbar'),search=node('input');search.type='search';search.placeholder='ID, имя или username';search.setAttribute('aria-label','Поиск пользователей');search.value=state.q;let timer;search.oninput=()=>{clearTimeout(timer);timer=setTimeout(()=>{state.q=search.value;state.offset=0;load();},400);};const filter=node('select');filter.setAttribute('aria-label','Сегмент');for(const[key,label]of [['all','Все'],['free','Free'],['pro','Pro'],['paid','Были оплаты'],['unactivated','Без активации'],['inactive','Неактивны 7 дней']]){const o=node('option',label);o.value=key;filter.append(o);}filter.value=state.plan;filter.onchange=()=>{state.plan=filter.value;state.offset=0;load();};toolbar.append(search,filter,exportButton('users'));box.append(toolbar,table(['Пользователь','Тариф','Регистрация','Последнее действие','Business-активность','Источник','Покупки'],d.users.map(u=>[button(u.display_name||u.username||String(u.user_id),()=>userDetail(u.user_id)),u.plan+(u.test_mode?' · тест':u.complimentary?' · приглашение':''),date(u.registered_at),date(u.last_ui),date(u.last_business),u.first_campaign||'—',u.purchases])));if(d.total)paginate(box,d.total);return box;}
+function exportButton(kind){return button('CSV · до 10 000 строк',async()=>{try{const q=query();q.set('kind',kind);q.set('q',state.q);q.set('plan',state.plan);q.set('attribution',state.attribution);const response=await fetch('/api/admin/export?'+q,{credentials:'same-origin',headers:authHeaders('GET'),cache:'no-store'});if(!response.ok)throw Error('Экспорт недоступен.');const url=URL.createObjectURL(await response.blob()),a=node('a');a.href=url;a.download='nyan-'+kind+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){status(e.message,true);}});}
+function paginate(box,total,onPage=load){const row=node('div',null,'pagination');row.append(button('Назад',()=>{state.offset=Math.max(0,state.offset-50);onPage();}),node('span',`${state.offset+1}–${Math.min(total,state.offset+50)} из ${total}`),button('Далее',()=>{state.offset+=50;onPage();}));row.firstChild.disabled=state.offset===0;row.lastChild.disabled=state.offset+50>=total;box.append(row);}
+async function users(){
+  const box=node('div'),toolbar=node('div',null,'toolbar'),results=node('div');
+  const search=node('input');search.type='search';search.placeholder='ID, имя или username';search.setAttribute('aria-label','Поиск пользователей');search.value=state.q;
+  const filter=node('select');filter.setAttribute('aria-label','Сегмент');
+  for(const[key,label]of [['all','Все'],['free','Free'],['pro','Pro'],['paid','Были оплаты'],['unactivated','Без активации'],['inactive','Неактивны 7 дней']]){const o=node('option',label);o.value=key;filter.append(o);}
+  filter.value=state.plan;
+  toolbar.append(search,filter,exportButton('users'));
+  box.append(toolbar,results);
+  let userSeq=0,userCtrl=null,timer=0;
+  async function refreshUsers(){
+    const seq=++userSeq;userCtrl?.abort();userCtrl=new AbortController();
+    const q=query();q.set('q',state.q);q.set('plan',state.plan);q.set('offset',state.offset);
+    results.setAttribute('aria-busy','true');
+    try{
+      const d=await api('users','GET',null,q,userCtrl.signal);
+      if(seq!==userSeq)return;
+      const frag=document.createDocumentFragment();
+      frag.append(table(['Пользователь','Тариф','Регистрация','Последнее действие','Business-активность','Источник','Покупки'],d.users.map(u=>[button(u.display_name||u.username||String(u.user_id),()=>userDetail(u.user_id)),u.plan+(u.test_mode?' · тест':u.complimentary?' · приглашение':''),date(u.registered_at),date(u.last_ui),date(u.last_business),u.first_campaign||'—',u.purchases])));
+      if(d.total)paginate(frag,d.total,refreshUsers);
+      results.replaceChildren(frag);status('');
+    }catch(error){if(error.name!=='AbortError' && seq===userSeq)status(error.message,true);}
+    finally{if(seq===userSeq)results.setAttribute('aria-busy','false');}
+  }
+  search.oninput=()=>{clearTimeout(timer);timer=setTimeout(()=>{state.q=search.value;state.offset=0;refreshUsers();},350);};
+  filter.onchange=()=>{state.plan=filter.value;state.offset=0;refreshUsers();};
+  await refreshUsers();
+  return box;
+}
 async function userDetail(id){try{const u=await api('users/'+id),box=node('div');box.append(kv('ID',String(u.user_id)),kv('Username',u.username?'@'+u.username:'—'),kv('Тариф',u.plan),kv('Дата регистрации',date(u.registered_at)),kv('Первый известный контакт',date(u.first_seen||u.known_since)),kv('Первое подключение',date(u.connected_at)),kv('Первое сообщение',date(u.activated_at)),kv('Последнее действие',date(u.last_ui)),kv('Последнее Business-событие',date(u.last_business)),kv('Срок Pro',date(u.pro_until)),kv('Источник привлечения',u.first_campaign||'—'),kv('Валовая выручка',gross(u.gross)),kv('Сообщения / правки / удаления',`${u.business_messages} / ${u.edits} / ${u.deletions}`),node('h3','Покупки'),table(['Дата','Провайдер','Сумма','Чистыми'],u.payments.map(p=>[date(p.credited_at),p.provider,p.amount+' '+currency(p.currency),rub(p.net_rub)])),node('h3','Последние действия'),table(['Дата','Событие'],u.events.map(e=>[date(e.at),eventName(e.kind)])));show(u.display_name||'Пользователь '+id,box);}catch(e){status(e.message,true);}}
 function eventName(key){return ({start:'Запуск бота',command:'Команда',callback:'Кнопка',subscription_view:'Экран подписки',checkout_open:'Выбор оплаты',payment_attempt:'Создание счёта',payment_success:'Оплата подтверждена',ref_start:'Первый реферальный запуск',ref_activate:'Реферальная пара активирована',ref_purchase:'Покупка приглашённого',notification_delivered:'Уведомление доставлено',business_message:'Сообщение',edited_business_message:'Правка',delete:'Удаление',business_connected:'Business подключён',business_disconnected:'Business отключён',import_started:'Импорт начат',import_done:'Импорт завершён'})[key]||key;}
 async function campaigns(){const q=query();q.set('attribution',state.attribution);const d=await api('campaigns','GET',null,q),box=node('div'),toolbar=node('div',null,'toolbar'),attribution=node('select');attribution.setAttribute('aria-label','Атрибуция оплат');for(const[k,v]of [['first','Первое привлечение'],['last30','Последний рекламный заход · 30 дней']]){const o=node('option',v);o.value=k;attribution.append(o);}attribution.value=state.attribution;attribution.onchange=()=>{state.attribution=attribution.value;load();};toolbar.append(button('Новая кампания',()=>campaignForm(), 'primary'),attribution,exportButton('campaigns'));box.append(toolbar,node('p','Starts — запуски бота по рекламной ссылке. Показы и клики заполняются из отчёта площадки. Воронка — когорта регистраций периода; выручка — оплаты периода по выбранной атрибуции.','notice'),table(['Кампания','Расход','Новые / активация','Покупатели / повтор','CAC','Чистыми / оплат','ROMI'],d.campaigns.map(c=>[button(c.name,()=>campaignDetail(c)),rub(c.spend_rub),`${c.new_users} / ${c.activated}`,`${c.buyers} / ${c.renewed}`,rub(c.cac_rub),`${rub(c.net_rub)} · ${c.net_recorded}/${c.paid_orders}`,pct(c.romi_recorded_pct)])));return box;}
-function form(fields,onSubmit,label='Сохранить',values={}){const f=node('form',null,'form');for(const field of fields){const l=node('label',field.label,field.wide?'wide':'');let input;if(field.type==='select'){input=node('select');for(const[k,v]of field.options){const o=node('option',v);o.value=k;input.append(o);}}else input=node(field.type==='textarea'?'textarea':'input');if(input.tagName==='INPUT'){input.type=field.type||'text';if(field.type==='number'){input.step=field.step||'1';input.min='0';}}input.name=field.key;input.value=values[field.key]??field.value??'';input.required=Boolean(field.required);if(field.max)input.maxLength=field.max;l.append(input);f.append(l);}const error=node('p','', 'form-status'),submit=node('button',label,'primary');submit.type='submit';f.append(error,submit);f.onsubmit=async e=>{e.preventDefault();submit.disabled=true;error.textContent='Сохраняем…';try{await onSubmit(Object.fromEntries(new FormData(f)));$('sheet').close();await load();}catch(e){error.textContent=e.message;}finally{submit.disabled=false;}};return f;}
+function form(fields,onSubmit,label='Сохранить',values={}){const f=node('form',null,'form');for(const field of fields){const l=node('label',field.label,field.wide?'wide':'');let input;if(field.type==='select'){input=node('select');for(const[k,v]of field.options){const o=node('option',v);o.value=k;input.append(o);}}else input=node(field.type==='textarea'?'textarea':'input');if(input.tagName==='INPUT'){input.type=field.type||'text';if(field.type==='number'){input.step=field.step||'1';input.min='0';}}input.name=field.key;input.value=values[field.key]??field.value??'';input.required=Boolean(field.required);if(field.max)input.maxLength=field.max;l.append(input);f.append(l);}const error=node('p','', 'form-status'),submit=node('button',label,'primary');error.setAttribute('role','alert');submit.type='submit';f.append(error,submit);f.onsubmit=async e=>{e.preventDefault();submit.disabled=true;error.textContent='Сохраняем…';try{await onSubmit(Object.fromEntries(new FormData(f)));$('sheet').close();await load();}catch(e){error.textContent=e.message;}finally{submit.disabled=false;}};return f;}
 function campaignForm(c={}){show(c.id?'Редактировать кампанию':'Новая кампания',form([{key:'name',label:'Название размещения',required:true,max:100,value:c.name},{key:'source',label:'Источник / канал',max:100,value:c.source},{key:'budget_rub',label:'Плановый бюджет, ₽',type:'number',step:'.01',value:c.budget_rub||0},{key:'status',label:'Статус',type:'select',value:c.status||'active',options:[['active','Активна'],['paused','На паузе'],['completed','Завершена']]},{key:'post_url',label:'Ссылка на рекламный пост',type:'url',wide:true,value:c.post_url},{key:'notes',label:'Примечание',type:'textarea',max:1000,wide:true,value:c.notes}],data=>api(c.id?'campaigns/'+c.id:'campaigns',c.id?'PATCH':'POST',data)));}
 async function campaignDetail(c){try{const full=await api('campaigns/'+c.id),box=node('div');box.append(node('p',full.source||'Источник не указан','note'));if(full.link){const l=node('p',full.link,'mono');box.append(node('h3','Рекламная ссылка'),l,button('Копировать ссылку',async()=>{try{await navigator.clipboard.writeText(full.link);}catch{show('Скопируйте ссылку',node('p',full.link,'mono'));}}));}else box.append(node('p','Для ссылки задайте BOT_USERNAME на сервере.','notice'));box.append(kv('Статус',full.status),kv('Бюджет',rub(full.budget_rub)),kv('Создана',date(full.created_at)),funnel([['Starts',c.unique_starts],['Регистрация',c.new_users],['Активация',c.activated],['Покупка',c.buyers],['Повторная покупка',c.renewed]]));for(const[label,value]of [['Показы',fmt(c.impressions)],['Клики',fmt(c.clicks)],['CTR',pct(c.ctr_pct)],['CPC',rub(c.cpc_rub)],['CPM',rub(c.cpm_rub)],['CPA за start',rub(c.cpa_start_rub)],['CPA за регистрацию',rub(c.cpa_registered_rub)],['CPA за активацию',rub(c.cpa_activated_rub)],['CAC',rub(c.cac_rub)],['Валовая выручка',gross(c.gross)],['Учтено чистыми',rub(c.net_rub)],['Покрытие чистых поступлений',`${c.net_recorded}/${c.paid_orders}`],['ROAS по учтённым поступлениям',fmt(c.roas_recorded)],['ROMI по учтённым поступлениям',pct(c.romi_recorded_pct)]])box.append(kv(label,value));const actions=node('div',null,'toolbar');actions.append(button('Добавить расход',()=>expenseForm(c.id),'primary'),button('Изменить кампанию',()=>campaignForm(full)));box.append(actions,table(['Дата','Расход','Показы','Клики','Примечание',''],full.expenses.map(e=>[date(e.at),rub(e.amount_rub),fmt(e.impressions),fmt(e.clicks),e.note,button('Изменить',()=>expenseForm(c.id,e))])));const l=c.lifetime,life=panel('Когорта за всё время','Первый источник привлечения; наблюдаемая выручка, без прогноза будущих оплат.');for(const [label,value]of [['Привлечено / покупателей',`${l.users} / ${l.buyers}`],['Расходы за всё время',rub(l.spend_rub)],['CAC за всё время',rub(l.cac_rub)],['Валовая выручка когорты',gross(l.gross)],['На привлечённого пользователя',gross(l.observed_ltv)],['Учтено чистыми на пользователя',rub(l.net_ltv_rub)],['Покрытие чистых поступлений',`${l.net_recorded}/${l.paid_orders}`],['ROMI когорты',pct(l.romi_recorded_pct)],['Удержание D7',pct(l.retention_d7_pct)+' · зрелая база '+l.retention_d7_mature]])life.append(kv(label,value));box.append(life);show(c.name,box);}catch(e){status(e.message,true);}}
 function expenseForm(id,expense=null){show('Расход по кампании',form([{key:'amount_rub',label:'Фактически потрачено, ₽',required:true,type:'number',step:'.01'},{key:'at',label:'Дата расхода',type:'date',required:true,value:new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Moscow'})},{key:'impressions',label:'Показы из отчёта площадки',type:'number'},{key:'clicks',label:'Клики из отчёта площадки',type:'number'},{key:'note',label:'Примечание',wide:true,max:500}],data=>{data.at=Math.floor(new Date(data.at+'T00:00:00+03:00').getTime()/1000);for(const k of ['clicks','impressions'])data[k]=data[k]===''?null:Number(data[k]);return api('campaigns/'+id+'/expenses'+(expense?'/'+expense.id:''),expense?'PATCH':'POST',data);},'Сохранить',expense?{...expense,at:new Date(expense.at*1000).toLocaleDateString('sv-SE',{timeZone:'Europe/Moscow'})}:{}));}

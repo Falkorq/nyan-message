@@ -20,7 +20,10 @@ from .service import STAT_VIEWS
 from .web_metrics import enrich_overview, enrich_detail, web_chats, period_totals
 from .avatars import AvatarCache
 from public_pages import render_public_page
+from site_pages import render_landing_page, render_login_page, render_pay_page, render_robots, render_sitemap
 from ui_banners import banner_for
+from web_auth import WebAuth, SESSION_COOKIE, register_web_auth
+from .web_keys import ACTOR_KEY, OWNER_KEY, REQUIRED_PRO_KEY, CACHE_VARIANT_KEY, AUTH_METHOD_KEY
 from .export_web import register_import
 from .chat_export import MAX_BYTES
 from .combined_chats import combine_chat_rows, combined_detail, chat_pin_keys
@@ -68,7 +71,7 @@ def validate_url(url):
     return url
 
 
-def create_app(token, repository, service, routes, avatars=None, product=None, inbox=None, profile_module=None, memberships=None, billing=None, growth_admin=None):
+def create_app(token, repository, service, routes, avatars=None, product=None, inbox=None, profile_module=None, memberships=None, billing=None, growth_admin=None, web_auth=None):
     assets = Path(__file__).with_name('web')
     bootstrap = re.search(r'<script id="appearance-bootstrap">(.*?)</script>',
                           (assets / 'index.html').read_text(encoding='utf-8'), re.S)
@@ -76,6 +79,8 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
         bootstrap.group(1).encode('utf-8')).digest()).decode('ascii')) if bootstrap else ''
     avatars = avatars or AvatarCache(service.bot, repository.db)
     cache_revision.install(repository.db)
+    if web_auth is None:
+        web_auth = WebAuth(repository.db, routes, token)
 
     pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix='statistics')
     slots = asyncio.Semaphore(2)
@@ -84,11 +89,13 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
     database = next((r[2] for r in repository.db.execute('PRAGMA database_list') if r[1]=='main'), '')
 
     async def calculate(request, function, *args):
-        owner = request['owner']
+        owner = request[OWNER_KEY]
         permitted = tuple(sorted(repository.check_account(owner)))
         repository.check_account(owner, args[1] if len(args)>1 else None)
-        key = (owner, function.__name__, request.path_qs, request.get('cache_variant'),
-               memberships.status(owner)['plan'] if memberships else 'pro',
+        membership = memberships.status(owner) if memberships else None
+        key = (owner, function.__name__, request.path_qs, request.get(CACHE_VARIANT_KEY),
+               membership['plan'] if membership else 'pro',
+               membership['pro_until'] if membership else 0,
                cache_revision.current(repository.db), tuple(routes.items()))
         erase_row=repository.db.execute("SELECT 1 FROM sqlite_master WHERE name='account_state'").fetchone()
         erase_before=repository.db.execute('SELECT MAX(erased_through) FROM account_state WHERE owner_id=?',(owner,)).fetchone()[0] if erase_row else None
@@ -129,9 +136,9 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
             else:data=run()
         finally:
             if not deferred:slots.release()
-        if routes.get(request['actor'])!=owner:
+        if routes.get(request[ACTOR_KEY])!=owner:
             raise web.HTTPForbidden(text='Приглашение больше не действует.')
-        if request.get('required_pro') and memberships is not None and not memberships.pro(owner):
+        if request.get(REQUIRED_PRO_KEY) and memberships is not None and not memberships.pro(owner):
             raise web.HTTPForbidden(text='Для этой функции нужен Pro.')
         if tuple(sorted(repository.check_account(owner))) != permitted:
             raise web.HTTPConflict(text='Список доступных аккаунтов изменился. Обновите экран.')
@@ -146,61 +153,125 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
         while len(cache)>64: cache.popitem(last=False)
         return data
 
+    PUBLIC_API_PATHS = frozenset({
+        '/api/auth/me', '/api/auth/telegram/widget', '/api/auth/telegram/start',
+        '/api/auth/telegram/poll', '/api/auth/email/login/start',
+        '/api/auth/email/login/verify', '/api/auth/logout',
+    })
+
+    def _authenticate_request(request, optional=False):
+        raw = request.headers.get('Authorization', '')
+        if raw.startswith('tma '):
+            actor = validate_init_data(raw[4:], token)
+            if actor not in routes:
+                if optional:
+                    return None
+                raise web.HTTPForbidden(text='Нет доступа к статистике.')
+            return actor, routes[actor], 'miniapp', None
+        cookie_token = request.cookies.get(SESSION_COOKIE)
+        if cookie_token:
+            session = web_auth.resolve_session(cookie_token)
+            if session is not None and routes.get(session['actor_id']) == session['owner_id']:
+                if not optional and request.method not in ('GET', 'HEAD', 'OPTIONS'):
+                    csrf = request.headers.get('X-CSRF-Token', '')
+                    if not csrf or not hmac.compare_digest(csrf, session['csrf_token']):
+                        raise web.HTTPForbidden(reason='csrf_required', text='Обнови страницу и повтори действие.')
+                return session['actor_id'], session['owner_id'], session['auth_method'], session
+        if optional:
+            return None
+        raise web.HTTPUnauthorized(text='Войди через Telegram или открой приложение из бота.')
+
     @web.middleware
     async def protect(request, handler):
+        is_api = request.path.startswith('/api/')
         try:
-            if request.path.startswith('/api/'):
-                raw = request.headers.get('Authorization', '')
-                if not raw.startswith('tma '):
-                    raise web.HTTPUnauthorized(text='Открой приложение из Telegram.')
-                actor = validate_init_data(raw[4:], token)
-                if actor not in routes:
-                    raise web.HTTPForbidden(text='Нет доступа к статистике.')
-                request['actor'] = actor
-                request['owner'] = routes[actor]
-                admin_path=request.path.startswith('/api/admin/')
-                if admin_path and (growth_admin is None or not growth_admin.growth.authorized(actor)):
-                    raise web.HTTPForbidden(text='Панель доступна только владельцу.')
-                if memberships is not None:
-                    is_pro = memberships.pro(request['owner'])
-                    basic_paths = ('/api/overview', '/api/preferences', '/api/health', '/api/engagement')
-                    if request.path not in basic_paths and not admin_path and not is_pro:
-                        raise web.HTTPForbidden(reason='pro_required', text='Эта функция доступна в Pro.')
-                    request['required_pro'] = request.path not in basic_paths
-                group = ('admin' if admin_path else 'archive' if request.path.startswith('/api/archive') else 'avatars' if request.path.startswith('/api/avatars/') else
-                         'cards' if request.path.startswith('/api/cards/') else
-                         'preferences' if request.path in ('/api/preferences','/api/engagement') else 'stats')
-                bucket = (request['owner'], group)
-                recent = limits[bucket]
-                now = time.monotonic()
-                while recent and recent[0] < now-60: recent.popleft()
-                if len(recent) >= {'archive':240,'admin':120,'avatars':120,'cards':60,'preferences':60,'stats':40}[group]:
-                    raise web.HTTPTooManyRequests(text='Слишком много запросов. Подожди минуту.', headers={'Retry-After':'60'})
-                recent.append(now)
-                if len(limits)>2048:
-                    for old in list(limits):
-                        if not limits[old] or limits[old][-1]<now-60: del limits[old]
+            if is_api:
+                if request.path in PUBLIC_API_PATHS:
+                    if request.path == '/api/auth/me':
+                        resolved = _authenticate_request(request, optional=True)
+                        if resolved is not None:
+                            request[ACTOR_KEY], request[OWNER_KEY], request[AUTH_METHOD_KEY] = resolved[0], resolved[1], resolved[2]
+                else:
+                    actor, owner, auth_method, _ = _authenticate_request(request, optional=False)
+                    request[ACTOR_KEY] = actor
+                    request[OWNER_KEY] = owner
+                    request[AUTH_METHOD_KEY] = auth_method
+                    admin_path = request.path.startswith('/api/admin/')
+                    if admin_path and (growth_admin is None or not growth_admin.growth.authorized(actor)):
+                        raise web.HTTPForbidden(text='Панель доступна только владельцу.')
+                    if memberships is not None:
+                        is_pro = memberships.pro(owner)
+                        basic_paths = (
+                            '/api/overview', '/api/preferences', '/api/health', '/api/engagement',
+                            '/api/billing/status', '/api/billing/orders',
+                            '/api/auth/email/bind/start', '/api/auth/email/bind/verify',
+                            '/api/auth/email', '/api/auth/logout_all',
+                        )
+                        is_basic = request.path in basic_paths or request.path.startswith('/api/billing/orders/')
+                        if not is_basic and not admin_path and not is_pro:
+                            raise web.HTTPForbidden(reason='pro_required', text='Эта функция доступна в Pro.')
+                        request[REQUIRED_PRO_KEY] = not is_basic
+                    group = (
+                        'admin' if admin_path else
+                        'billing' if request.path.startswith('/api/billing/') else
+                        'auth' if request.path.startswith('/api/auth/') else
+                        'archive' if request.path.startswith('/api/archive') else
+                        'avatars' if request.path.startswith('/api/avatars/') else
+                        'cards' if request.path.startswith('/api/cards/') else
+                        'preferences' if request.path in ('/api/preferences','/api/engagement') else 'stats'
+                    )
+                    bucket = (owner, group)
+                    recent = limits[bucket]
+                    now = time.monotonic()
+                    while recent and recent[0] < now-60: recent.popleft()
+                    if len(recent) >= {'archive':240,'admin':120,'avatars':120,'cards':60,'preferences':60,'auth':60,'billing':30,'stats':40}[group]:
+                        raise web.HTTPTooManyRequests(text='Слишком много запросов. Подожди минуту.', headers={'Retry-After':'60'})
+                    recent.append(now)
+                    if len(limits)>2048:
+                        for old in list(limits):
+                            if not limits[old] or limits[old][-1]<now-60: del limits[old]
             response = await handler(request)
             tracker=getattr(product,'growth',None)
-            if tracker is not None and request.path.startswith('/api/') and not request.path.startswith('/api/admin/') and request.path!='/api/health' and request.method=='GET' and response.status==200:
-                tracker.api(request['owner'])
+            if tracker is not None and is_api and OWNER_KEY in request and not request.path.startswith(('/api/admin/','/api/auth/','/api/billing/')) and request.path!='/api/health' and request.method=='GET' and response.status==200:
+                tracker.api(request[OWNER_KEY])
         except web.HTTPException as exc:
-            response = web.json_response({'error': exc.text, 'code': {401:'auth_expired',403:'pro_required' if exc.reason=='pro_required' else 'invitation_required',404:'chat_unavailable',429:'rate_limit'}.get(exc.status,'request_error')}, status=exc.status, headers={'Retry-After':exc.headers['Retry-After']} if 'Retry-After' in exc.headers else None)
+            headers = {}
+            if 'Retry-After' in exc.headers:
+                headers['Retry-After'] = exc.headers['Retry-After']
+            if 'Allow' in exc.headers:
+                headers['Allow'] = exc.headers['Allow']
+            if is_api:
+                code = {
+                    401: 'auth_expired',
+                    403: 'pro_required' if exc.reason=='pro_required' else 'csrf_required' if exc.reason=='csrf_required' else 'invitation_required',
+                    404: 'chat_unavailable',
+                    405: 'method_not_allowed',
+                    429: 'rate_limit',
+                }.get(exc.status, 'request_error')
+                response = web.json_response({'error': exc.text, 'code': code}, status=exc.status, headers=headers or None)
+            else:
+                response = web.Response(text=exc.text or exc.reason, status=exc.status, headers=headers or None)
         except (ValueError, LookupError, OverflowError):
-            response = web.json_response({'error': 'Недоступный чат или неверные параметры.','code':'chat_unavailable'}, status=400)
+            if is_api:
+                response = web.json_response({'error': 'Недоступный чат или неверные параметры.','code':'chat_unavailable'}, status=400)
+            else:
+                response = web.Response(text='Bad Request', status=400)
         except Exception:
-            response = web.json_response({'error':'Сервис временно недоступен. Попробуй позже или напиши в поддержку.', 'code':'server_error'}, status=500)
+            if is_api:
+                response = web.json_response({'error':'Сервис временно недоступен. Попробуй позже или напиши в поддержку.', 'code':'server_error'}, status=500)
+            else:
+                response = web.Response(text='Internal Server Error', status=500)
         # Only authorized avatar responses may be kept privately by the browser.
         # Every reuse revalidates through the ownership checks above.
-        if request.path.startswith('/api/'):
+        if is_api:
             if not (request.path.startswith('/api/avatars/') and response.status in (200, 304)):
                 response.headers['Cache-Control'] = 'no-store'
         elif isinstance(response, web.FileResponse) and response.status in (200, 304) and Path(request.path).suffix in ('.js', '.css', '.woff2', '.jpg', '.webp', '.svg'):
             response.headers['Cache-Control'] = ('public, max-age=31536000, immutable'
                 if request.query.get('v') else 'public, max-age=0, must-revalidate')
-        elif request.path.startswith('/payments/') or response.status >= 400:
+        elif request.path.startswith('/payments/') or request.path in ('/login', '/pay') or response.status >= 400:
             response.headers['Cache-Control'] = 'no-store'
-        elif request.path in ('/','/index.html','/admin','/admin.html'):
+        elif request.path in ('/','/app','/index.html','/admin','/admin.html'):
             response.headers['Cache-Control'] = 'no-store, max-age=0, must-revalidate'
             response.headers['Pragma'] = 'no-cache'
             response.headers['Expires'] = '0'
@@ -208,7 +279,21 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
             response.headers['Cache-Control'] = 'no-cache'
         response.headers['X-Content-Type-Options'] = 'nosniff'
         response.headers['Referrer-Policy'] = 'no-referrer'
-        response.headers['Content-Security-Policy'] = "default-src 'self'; script-src 'self' https://telegram.org '" + bootstrap_hash + "'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; frame-ancestors 'self' https://web.telegram.org https://*.telegram.org"
+        if request.path in ('/login', '/pay'):
+            response.headers['Content-Security-Policy'] = (
+                "default-src 'self'; script-src 'self' https://telegram.org; "
+                "style-src 'self' 'unsafe-inline'; connect-src 'self'; "
+                "img-src 'self' data: blob: https://t.me https://*.telegram.org; "
+                "frame-src 'self' https://oauth.telegram.org https://telegram.org; "
+                "media-src 'self' blob:; frame-ancestors 'self' https://web.telegram.org https://*.telegram.org"
+            )
+        else:
+            response.headers['Content-Security-Policy'] = (
+                "default-src 'self'; script-src 'self' https://telegram.org '" + bootstrap_hash + "'; "
+                "style-src 'self' 'unsafe-inline'; connect-src 'self'; "
+                "img-src 'self' data: blob:; media-src 'self' blob:; "
+                "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org"
+            )
         return response
 
     def filters(request):
@@ -220,7 +305,8 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
 
     def overview_data(repository, owner, account, period, offset, search, sort, pins, favorites, ranking=False, chat_filter=None):
         now = int(time.time())
-        rows = web_chats(repository, owner, account, period, now, include_empty=account is None)
+        base_rows = repository.filtered_chats(owner, account, 'all', now) if ranking else None
+        rows = web_chats(repository, owner, account, period, now, include_empty=account is None, base_rows=base_rows)
         contacts = combine_chat_rows(rows) if account is None else rows
         contacts = [row for row in contacts if period=='all' or row['total_messages']]
         if chat_filter is not None:
@@ -246,7 +332,7 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
                                   'peer': sum(r['peer_messages'] for r in rows), 'chats': len(chats)}}
 
         if ranking:
-            result['rank_comparison'] = enrich_rankings(repository, owner, account, period, now, chats)
+            result['rank_comparison'] = enrich_rankings(repository, owner, account, period, now, chats, base_rows=base_rows)
         matches = [c for c in chats if search in (str(c['display_name'] or '')+' '+str(c['username'] or '')+' '+str(c['chat_id'])).casefold()]
         if favorites: matches=[c for c in matches if chat_pin_keys(c).intersection(pins)]
         metric={'messages':'total_messages','peer_messages':'peer_messages','voice':'voice','voice_seconds':'voice_seconds','deleted':'deleted','own_deleted':'own_deleted'}.get(sort,'last_at')
@@ -258,19 +344,37 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
         result['generated_at'] = now
         return result
 
+    def _pricing_meta(owner):
+        trial_available = False
+        if memberships is not None:
+            st = memberships.status(owner)
+            channel = os.getenv('PRO_BONUS_CHANNEL', '@nyanPJ').strip()
+            if channel and not st.get('complimentary'):
+                row = repository.db.execute('SELECT 1 FROM membership_bonuses WHERE owner_id=?', (owner,)).fetchone()
+                trial_available = row is None
+        return {
+            'price_rub': billing.amount if billing is not None else os.getenv('PRO_PRICE_RUB', '149'),
+            'price_stars': int(os.getenv('PRO_PRICE_STARS', '199') or '199'),
+            'trial_available': trial_available,
+            'payment_bot_username': os.getenv('PAYMENT_BOT_USERNAME', '').strip().lstrip('@'),
+            'web_checkout_enabled': bool(billing is not None and billing.providers),
+        }
+
     async def overview(request):
-        if memberships is not None and not memberships.pro(request['owner']):
+        owner = request[OWNER_KEY]
+        if memberships is not None and not memberships.pro(owner):
             from basic_stats import basic_statistics
             account_value = request.query.get('account')
             account = int(account_value) if account_value and account_value != 'all' else None
-            data = dict(await calculate(request, basic_statistics, request['owner'], account))
-            data.update(membership=memberships.status(request['owner']),
+            data = dict(await calculate(request, basic_statistics, owner, account))
+            data.update(membership=memberships.status(owner),
+                pricing=_pricing_meta(owner),
                 bot_username=os.getenv('BOT_USERNAME', '').lstrip('@'),
                 accounts=[{'id': a, 'name': service.account_labels.get(a, str(a))}
-                          for a in repository.check_account(request['owner'])],
-                connection_states=product.states(request['owner']) if product else [])
+                          for a in repository.check_account(owner)],
+                connection_states=product.states(owner) if product else [])
             return web.json_response(data)
-        request['required_pro'] = memberships is not None
+        request[REQUIRED_PRO_KEY] = memberships is not None
         period, account = filters(request)
         offset = int(request.query.get('offset','0'))
         if not 0<=offset<=100000: raise ValueError('offset')
@@ -278,13 +382,14 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
         if len(search)>100: raise ValueError('search')
         pins=request.query.get('pins','').split(',') if request.query.get('pins') else []
         if len(pins)>200 or any(not __import__('re').fullmatch(r'\d+:-?\d+',value) for value in pins):raise ValueError('pins')
-        data = dict(await calculate(request, overview_data, request['owner'], account, period, offset, search, request.query.get('sort','recent'),pins,request.query.get('favorites')=='1',request.query.get('ranking')=='1'))
+        data = dict(await calculate(request, overview_data, owner, account, period, offset, search, request.query.get('sort','recent'),pins,request.query.get('favorites')=='1',request.query.get('ranking')=='1'))
         data['bot_username'] = os.getenv('BOT_USERNAME','').lstrip('@')
+        data['pricing'] = _pricing_meta(owner)
         if memberships is not None:
-            data['membership'] = memberships.status(request['owner'])
+            data['membership'] = memberships.status(owner)
             from .web_onboarding import needed
-            data['pro_onboarding_needed'] = needed(repository.db,request['owner'])
-        data['connection_states'] = product.states(request['owner']) if product else []
+            data['pro_onboarding_needed'] = needed(repository.db,owner)
+        data['connection_states'] = product.states(owner) if product else []
         starts=[row['since'] for row in data['connection_states'] if account is None or row['account_id']==account]
         if starts:data['coverage']=dict(data['coverage'],since=min(starts))
         return web.json_response(data)
@@ -304,7 +409,7 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
         choices = STAT_VIEWS.get(section, {})
         if view and view not in choices:
             raise ValueError('view')
-        data = await calculate(request, detail_data, request['owner'], account, chat, period, now, side, page, section)
+        data = await calculate(request, detail_data, request[OWNER_KEY], account, chat, period, now, side, page, section)
         return web.json_response(data)
 
     def detail_data(repository, owner, account, chat, period, now, side, page, section, analytics_data=None):
@@ -347,6 +452,31 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
                         lambda match:match[1]+'&reload='+fresh,html)
         return web.Response(text=html,content_type='text/html')
 
+    def _request_origin(request):
+        proto = request.headers.get('X-Forwarded-Proto') or request.scheme or 'https'
+        host = request.headers.get('Host') or request.host or ''
+        return f'{proto}://{host}' if host else ''
+
+    async def landing_or_app(request):
+        if any(k in request.query for k in ('app_version', '_reload', 'tgWebAppPlatform', 'tgWebAppStartParam')):
+            return html_document(request, 'index.html')
+        return web.Response(text=render_landing_page(_request_origin(request)), content_type='text/html')
+
+    async def app_page(request):
+        return html_document(request, 'index.html')
+
+    async def login_page(request):
+        return web.Response(text=render_login_page(_request_origin(request)), content_type='text/html')
+
+    async def pay_page(request):
+        return web.Response(text=render_pay_page(_request_origin(request)), content_type='text/html')
+
+    async def robots_txt(request):
+        return web.Response(text=render_robots(_request_origin(request)), content_type='text/plain')
+
+    async def sitemap_xml(request):
+        return web.Response(text=render_sitemap(_request_origin(request)), content_type='application/xml')
+
     async def asset(request):
         page = {'/privacy':'privacy', '/privacy.html':'privacy', '/help':'help', '/terms':'terms'}.get(request.path)
         if page:
@@ -357,9 +487,9 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
             if image is None:
                 raise web.HTTPNotFound()
             return web.FileResponse(image)
-        if filename not in ('lottie_light.min.js','lottie-LICENSE.txt','archive.js','archive.css','admin.html','admin.js','admin.css','index.html', 'app.js', 'import.js', 'cards.js', 'choices.js', 'pages.js', 'material.js', 'hubs.js', 'demo.js', 'm3-palettes.css', 'redesign.css', 'inter-400.ttf', 'inter-600.ttf', 'inter-700.ttf', 'style.css', 'public.css', 'nyan-icon.jpg', 'icons.svg',
+        if filename not in ('lottie_light.min.js','lottie-LICENSE.txt','archive.js','archive.css','admin.html','admin.js','admin.css','index.html', 'app.js', 'import.js', 'cards.js', 'choices.js', 'pages.js', 'material.js', 'hubs.js', 'demo.js', 'm3-palettes.css', 'redesign.css', 'polish.css', 'style.css', 'public.css', 'landing.css', 'landing.js', 'site_app.js', 'icons.svg',
                             'inter-400.woff2', 'inter-600.woff2', 'inter-700.woff2', 'nyan-icon.webp',
-                            'nyan-message-logo.svg','nyan-message-logo-light.svg','nyan-message-splash-mobile.svg','nyan-message-splash-desktop.svg'):
+                            'nyan-message-logo.svg','nyan-message-logo-light.svg'):
             raise web.HTTPNotFound()
         if filename in ('index.html','admin.html'):
             # Always send the document, including requests carrying stale
@@ -368,31 +498,44 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
         return web.FileResponse(assets / filename)
 
     async def avatar(request):
+        owner = request[OWNER_KEY]
         account = int(request.query.get('account', '0'))
         chat = int(request.match_info['chat'])
-        repository.check_account(request['owner'], account)
-        known = repository.db.execute('SELECT username FROM business_chat_stats WHERE owner_id=? AND account_id=? AND chat_id=?',(request['owner'],account,chat)).fetchone()
+        repository.check_account(owner, account)
+        known = repository.db.execute('SELECT username FROM business_chat_stats WHERE owner_id=? AND account_id=? AND chat_id=?',(owner,account,chat)).fetchone()
         if known is None:
             raise web.HTTPNotFound(text='Чат не найден.')
-        result, image, mime = avatars.request(request['owner'], account, chat, known['username'])
+        alternates = []
+        raw_accounts = request.query.get('accounts', '')
+        for value in raw_accounts.split(','):
+            value = value.strip()
+            if not value:
+                continue
+            alternate = int(value)
+            repository.check_account(owner, alternate)
+            if alternate != account and alternate not in alternates:
+                alternates.append(alternate)
+        result, image, mime, header_state = avatars.request_any(
+            owner, account, chat, known['username'], alternates)
         if result == 'ready':
             etag = '"' + hashlib.sha256(image).hexdigest() + '"'
-            headers = {'ETag': etag, 'Cache-Control': 'private, no-cache', 'Vary': 'Authorization',
-                       'X-Avatar-State': avatars.state(account, chat)}
+            headers = {'ETag': etag, 'Cache-Control': 'private, no-cache', 'Vary': 'Authorization, Cookie',
+                       'X-Avatar-State': header_state}
             tags = request.headers.get('If-None-Match', '').split(',')
             if any(tag.strip().removeprefix('W/') in (etag, '*') for tag in tags):
                 return web.Response(status=304, headers=headers)
             return web.Response(body=image, content_type=mime, headers=headers)
         if result in ('none','forbidden'):
-            return web.Response(status=204, headers={'X-Avatar-State':result})
+            return web.Response(status=204, headers={'Cache-Control':'no-store','Vary':'Authorization, Cookie','X-Avatar-State':result})
         return web.Response(status=202 if result == 'pending' else 429,
-                            headers={'Retry-After': '3' if result == 'pending' else '10','X-Avatar-State':result})
+                            headers={'Cache-Control':'no-store','Vary':'Authorization, Cookie','Retry-After': '3' if result == 'pending' else '10','X-Avatar-State':result})
 
     async def refresh_avatars(request):
+        owner = request[OWNER_KEY]
         raw=request.query.get('account','')
         account=int(raw) if raw else None
-        repository.check_account(request['owner'],account)
-        retry=avatars.refresh(request['owner'],account)
+        repository.check_account(owner,account)
+        retry=avatars.refresh(owner,account)
         if retry:
             raise web.HTTPTooManyRequests(text='Фото уже обновляются. Повтори через минуту.', headers={'Retry-After':str(retry)})
         return web.json_response({'status':'refreshing','retry_after':60,
@@ -413,6 +556,7 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
     register_onboarding(app, repository, memberships)
     register_archive(app, repository, calculate, service.bot)
     register_import(app,repository,routes,product,cache.clear)
+    register_web_auth(app, web_auth, memberships=memberships)
     if billing is not None:
         from billing_web import register_billing
         register_billing(app, billing)
@@ -441,7 +585,7 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
         ready = not incoming.get('quarantined',0) and out[0]<20000 and (not out[1] or time.time()-out[1]<300) and (maintenance is not None and time.time()-maintenance[0]<180) and incoming.get('poll_age') is not None and incoming['poll_age']<90 and incoming.get('attempts',0)<5 and incoming.get('oldest_seconds',0)<300
         if request.path == '/healthz':
             return web.json_response({'ready':ready},status=200 if ready else 503)
-        if not profile_module or request['owner'] not in getattr(profile_module.access_policy,'operator_ids',set()):
+        if not profile_module or request[OWNER_KEY] not in getattr(profile_module.access_policy,'operator_ids',set()):
             raise web.HTTPForbidden(text='Диагностика доступна владельцу.')
         return web.json_response(state)
     app.router.add_get('/healthz', health)
@@ -450,7 +594,12 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
     app.router.add_get('/api/chats/{chat}', detail)
     app.router.add_get('/api/avatars/{chat}', avatar)
     app.router.add_post('/api/avatars/refresh', refresh_avatars)
-    app.router.add_get('/', asset)
+    app.router.add_get('/', landing_or_app)
+    app.router.add_get('/app', app_page)
+    app.router.add_get('/login', login_page)
+    app.router.add_get('/pay', pay_page)
+    app.router.add_get('/robots.txt', robots_txt)
+    app.router.add_get('/sitemap.xml', sitemap_xml)
     app.router.add_get('/{file}', asset)
     return app
 
@@ -466,10 +615,10 @@ def server_ssl_context(cert=None, key=None):
     return context
 
 
-async def start_server(token, repository, service, routes, host, port, cert=None, key=None, profile_module=None, product=None, inbox=None, memberships=None, billing=None, growth_admin=None):
+async def start_server(token, repository, service, routes, host, port, cert=None, key=None, profile_module=None, product=None, inbox=None, memberships=None, billing=None, growth_admin=None, web_auth=None):
     context = server_ssl_context(cert, key)
     avatars = AvatarCache(service.bot, repository.db, profile_module)
-    runner = web.AppRunner(create_app(token, repository, service, routes, avatars, product, inbox, profile_module, memberships, billing, growth_admin))
+    runner = web.AppRunner(create_app(token, repository, service, routes, avatars, product, inbox, profile_module, memberships, billing, growth_admin, web_auth=web_auth))
     await runner.setup()
     try:
         await web.TCPSite(runner, host, port, ssl_context=context).start()

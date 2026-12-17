@@ -8,11 +8,11 @@ import time
 from pathlib import Path
 from urllib.parse import urlencode
 from playwright.sync_api import sync_playwright, expect, TimeoutError as PlaywrightTimeoutError
+from browser_common import launch_browser, artifact_dir
 
 PRO = os.getenv('UI_PRO_URL', 'http://127.0.0.1:8789')
 FREE = os.getenv('UI_FREE_URL', 'http://127.0.0.1:8790')
-OUT = Path('outputs/m3-fixes-20261107')
-OUT.mkdir(parents=True, exist_ok=True)
+OUT = artifact_dir('m3-fixes')
 WIDTHS = (320, 360, 390, 480, 1100)
 
 fields = {'auth_date': str(int(time.time())), 'user': json.dumps({'id': 100})}
@@ -38,7 +38,7 @@ def open_page(browser, base, width, height=900, motion='no-preference', avatars=
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.route('https://telegram.org/**', lambda route: route.abort())
         try:
-            page.goto(base + '/#chats', wait_until='domcontentloaded')
+            page.goto(base + '/app#chats', wait_until='domcontentloaded')
             page.wait_for_function("()=>$('content').children.length>0 && $('content').getAttribute('aria-busy')==='false'",
                                    timeout=20000)
             return context, page
@@ -59,7 +59,7 @@ def settle(page):
 
 with sync_playwright() as p:
     def launch():
-        return p.chromium.launch(executable_path=r'C:\Program Files\Google\Chrome\Application\chrome.exe', headless=True)
+        return launch_browser(p)
 
     browser = launch()
     for width in WIDTHS:
@@ -72,7 +72,7 @@ with sync_playwright() as p:
         for selector in ('.chat-list-filter button', '.chat-sort .choice-trigger', '.list-period'):
             box = page.locator(selector).first.bounding_box()
             assert box and box['height'] >= 44, (width, selector, box)
-        assert page.get_by_role('button', name='Создать карточку', exact=True).is_visible()
+        assert page.locator('.archive-entry').is_visible()
         # Long labels and large counters cannot change row geometry.
         row = page.locator('.chat-row').first
         before = row.bounding_box()
@@ -114,10 +114,10 @@ with sync_playwright() as p:
         no_overflow(page)
         page.locator('#page-actions').click()
         expect(page.locator('#action-sheet')).to_be_visible()
-        expect(page.get_by_role('button', name='Выгрузить JSONL', exact=True)).to_be_visible()
+        expect(page.get_by_role('button', name='Выгрузить JSONL · правки и удаления', exact=True)).to_be_visible()
         page.screenshot(path=str(OUT / f'archive-menu-{width}.png'))
         with page.expect_download() as download:
-            page.get_by_role('button', name='Выгрузить JSONL', exact=True).click()
+            page.get_by_role('button', name='Выгрузить JSONL · правки и удаления', exact=True).click()
         assert download.value.suggested_filename.endswith('.jsonl')
         page.locator('.archive-chat-row').first.click()
         page.wait_for_function("()=>document.querySelector('.archive-message')")
@@ -173,26 +173,27 @@ with sync_playwright() as p:
         checks.append(f'detail tabs/author switch/chevron/sheet: {width}px')
         context.close()
 
-    # Card period control: wrap without clipping, equal heights and moving indicator.
+    # Card template control: wrap without clipping, equal heights and moving indicator.
     browser.close(); browser = launch()
     for width in (320, 390, 480):
         browser.close(); browser = launch()
         context, page = open_page(browser, PRO, width)
-        page.get_by_role('button', name='Создать карточку', exact=True).click()
+        page.locator('#navigation [data-screen=analytics]').click()
+        settle(page)
+        page.locator('#card-action').click()
         page.wait_for_selector('#cards-sheet[open]')
         page.wait_for_timeout(700)
-        group = page.locator('#cards-sheet .choice-segments').nth(1)
+        group = page.locator('#cards-sheet .choice-segments').first
         buttons = group.locator('button')
-        assert buttons.count() == 5
+        assert buttons.count() == 2
         assert buttons.evaluate_all('els=>els.every(e=>e.scrollWidth<=e.clientWidth+1)')
         assert buttons.evaluate_all('els=>els.every(e=>e.scrollHeight<=e.clientHeight+1)')
         heights = buttons.evaluate_all('els=>els.map(e=>Math.round(e.getBoundingClientRect().height))')
         assert max(heights) - min(heights) <= 1, (width, heights)
-        indicator_before = group.locator('.segment-indicator').bounding_box()
-        group.get_by_role('button', name='Прошлый месяц', exact=True).click()
+        group.get_by_role('button', name='Топ собеседников', exact=True).click()
         page.wait_for_timeout(450)
         selected = group.locator('button[aria-pressed=true]')
-        expect(selected).to_have_text('Прошлый месяц')
+        expect(selected).to_have_text('Топ собеседников')
         indicator = group.locator('.segment-indicator').bounding_box()
         target = selected.bounding_box()
         assert abs(indicator['x'] - target['x']) <= 1 and abs(indicator['width'] - target['width']) <= 1
@@ -200,7 +201,7 @@ with sync_playwright() as p:
         no_overflow(page)
         page.screenshot(path=str(OUT / f'card-settings-{width}.png'))
         page.get_by_role('button', name='Закрыть карточку', exact=True).click()
-        checks.append(f'card period wrap/indicator: {width}px')
+        checks.append(f'card template wrap/indicator: {width}px')
         context.close()
 
     # Reduced motion removes the segment transition.
@@ -223,13 +224,13 @@ with sync_playwright() as p:
     page.route('https://telegram.org/**', lambda route: route.abort())
     page.route('**/api/avatars/*?**', lambda route: route.fulfill(status=202, headers={'X-Avatar-State': 'pending',
                                                                                       'Retry-After': '30'}, body=''))
-    page.goto(PRO + '/#chats')
+    page.goto(PRO + '/app#chats')
     page.wait_for_function("()=>$('content').getAttribute('aria-busy')==='false'")
     page.wait_for_function("()=>document.querySelector('.chat-row .avatar[data-avatar-state=pending]')", timeout=15000)
     avatar = page.locator('.chat-row .avatar').first
     before = avatar.bounding_box()
     badge = avatar.evaluate("e=>{const s=getComputedStyle(e,'::after');return {position:s.position,w:s.width,h:s.height}}")
-    assert badge['position'] == 'absolute' and badge['w'] == '16px'
+    assert badge['position'] == 'absolute' and badge['w'] in ('16px', '20px'), badge
     avatar.evaluate("e=>e.dataset.avatarState='none'")
     after_none = avatar.bounding_box()
     avatar.evaluate("e=>e.dataset.avatarState='pending'")

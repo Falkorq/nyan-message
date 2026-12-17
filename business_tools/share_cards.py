@@ -1,5 +1,6 @@
 """Local PNG templates. Never send statistics or avatars to an image service."""
 from io import BytesIO
+from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageOps
 from .card_text import CardText
@@ -8,6 +9,11 @@ from .m3_palette import CARD_COLORS
 WIDTH, HEIGHT = 1080, 1440
 # One radius for data containers; circles are reserved for photos and rank badges.
 CONTAINER_RADIUS = 32
+# The card-only wordmark is wide and earless, so its compact footer band stays
+# shallow and centred instead of leaving a long empty strip to the right.
+WORDMARK_HEIGHT = 72
+WORDMARK_BOTTOM = 22
+WORDMARK_ALIGN = 'center'
 PALETTES = tuple(CARD_COLORS)
 METRICS = {
     'messages': ('total_messages', 'сообщений'),
@@ -156,9 +162,11 @@ def render_card(data, config, photos):
             text_y=y+(metric_height-124)//2
             label(value,(x+32,text_y+16,x+448,text_y+80),54,accent if dark else ink,True,min_size=30,baseline=text_y+68)
             label(caption,(x+32,text_y+88,x+448,text_y+124),25,muted,min_size=25,baseline=text_y+116)
-    for x,h in ((52,28),(70,44),(88,20)):
-        shape((x,1392-h,x+10,1392),5,accent if dark else ink)
-    label('Nyan message',(120,1348,600,1396),30,bold=True)
+    logo_path=Path(__file__).resolve().parents[1]/'assets'/'branding'/('nyan-message-wordmark-card-dark.png' if dark else 'nyan-message-wordmark-card-light.png')
+    with Image.open(logo_path) as source:
+        logo=ImageOps.contain(source.convert('RGBA'),(320,WORDMARK_HEIGHT),Image.Resampling.LANCZOS)
+        x=48 if WORDMARK_ALIGN=='left' else (WIDTH-logo.width)//2
+        image.paste(logo,(x,HEIGHT-WORDMARK_BOTTOM-logo.height),logo)
     out=BytesIO()
     image.save(out,format='PNG',optimize=False)
     return out.getvalue()

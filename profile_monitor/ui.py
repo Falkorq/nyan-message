@@ -1,6 +1,8 @@
+from bot_design import premium_button,menu_keyboard
 import base64
 import functools
 import logging
+import time
 from datetime import datetime, timezone, timedelta
 from html import escape
 from pathlib import Path
@@ -8,6 +10,7 @@ from pathlib import Path
 from telebot import types
 from telebot.asyncio_helper import ApiTelegramException
 from ui_banners import banner_for, banner_cache
+from ui_messages import edit_text_screen,edit_photo_screen,call_ui
 
 from .service import FIELD_NAMES, display_value
 from .style import icon, styled_button, truncate_html, split_html, TEXT_EMOJI_IDS
@@ -34,8 +37,8 @@ def button(text, data):
                'watch_disabled' if data.startswith('pm:askoff:') else None)
         if key:
             icon_id = TEXT_EMOJI_IDS[key][0]
-    return types.InlineKeyboardButton(
-        label, callback_data=data, icon_custom_emoji_id=icon_id
+    return premium_button(
+        label, callback_data=data, icon_custom_emoji_id=icon_id,preserve_user_label=data.startswith('pm:user:')
     )
 
 
@@ -43,7 +46,7 @@ def keyboard(*rows):
     markup = types.InlineKeyboardMarkup()
     for row in rows:
         markup.row(*row)
-    return markup
+    return menu_keyboard(markup)
 
 
 def guarded_callback(bot):
@@ -55,10 +58,10 @@ def guarded_callback(bot):
             try:
                 return await handler(call)
             except (ValueError, IndexError, KeyError):
-                text = "⚠️ Некорректные данные кнопки. Открой раздел заново через /menu"
+                text = "Некорректные данные кнопки. Открой раздел заново через /menu"
             except Exception:
                 log.exception("Ошибка обработки кнопки %r", call.data)
-                text = "⚠️ Не удалось обновить экран. Открой раздел заново через /menu"
+                text = "Не удалось обновить экран. Открой раздел заново через /menu"
             finally:
                 if not getattr(call, "_answered", False):
                     call._answered = True
@@ -100,6 +103,8 @@ class ProfileUI:
 
         @bot.message_handler(commands=["menu"])
         async def menu_command(msg):
+            if msg.from_user:
+                self.pending_add.pop(msg.from_user.id, None)
             if self.authorized_message(msg):
                 await self.send_main(msg.chat.id)
 
@@ -111,21 +116,31 @@ class ProfileUI:
                 else:
                     await self.send_html(msg.chat.id, "Мониторинг профилей доступен только выбранным пользователям.")
 
+        def _active_pending(user_id):
+            state = self.pending_add.get(user_id)
+            if not state:
+                return False
+            if time.monotonic() - state.get("at", 0) > 300:
+                self.pending_add.pop(user_id, None)
+                return False
+            return True
+
         # Commands must fall through to handlers registered later (e.g. /mute in
         # business_tools), so this handler never matches messages starting with "/".
-        @bot.message_handler(func=lambda m: m.from_user and m.from_user.id in self.pending_add
+        @bot.message_handler(func=lambda m: m.from_user and _active_pending(m.from_user.id)
                                      and not (m.text or "").startswith("/"),
                              content_types=["text"])
         async def add_input(msg):
             state = self.pending_add.pop(msg.from_user.id, None)
-            if not state or not self.authorized_message(msg) or not self.profile_access(msg.from_user.id):
+            if not state or time.monotonic() - state.get("at", 0) > 300 or not self.authorized_message(msg) or not self.profile_access(msg.from_user.id):
                 return
             try:
                 snapshot, added = await self.service.watch(self.owner(msg.from_user.id), msg.text)
                 result = "добавлен.\nБудем сообщать об изменениях с этого момента." if added else "уже отслеживается."
                 result_icon = icon("success" if added else "add")
+                label = f"@{escape(snapshot.username)}" if snapshot.username else f"ID <code>{snapshot.user_id}</code>"
                 await self.render_watch(state["chat_id"], state["message_id"],
-                                        f"{result_icon} @{escape(str(snapshot.username or snapshot.user_id))} {result}")
+                                        f"{result_icon} {label} {result}")
             except Exception as exc:
                 await self.render_watch(state["chat_id"], state["message_id"], f"{icon('error')} Не удалось добавить профиль. Проверь @username и повтори позже.")
 
@@ -154,7 +169,14 @@ class ProfileUI:
         @guard
         async def add_callback(call):
             if not await self.authorized_callback(call): return
-            self.pending_add[call.from_user.id] = {"chat_id": call.message.chat.id, "message_id": call.message.message_id}
+            self.pending_add[call.from_user.id] = {
+                "chat_id": call.message.chat.id,
+                "message_id": call.message.message_id,
+                "at": time.monotonic(),
+            }
+            if len(self.pending_add) > 512:
+                now = time.monotonic()
+                self.pending_add = {k: v for k, v in self.pending_add.items() if now - v.get("at", 0) <= 300}
             await self.edit_text(call.message.chat.id, call.message.message_id,
                 f"{icon('add')} <b>Добавление профиля</b>\n\n{icon('info')} Отправь следующим сообщением "
                 "<code>@username</code> или числовой ID.",
@@ -249,7 +271,7 @@ class ProfileUI:
             self.service.unwatch(self.owner(call.from_user.id), user_id)
             await self.render_list(call.message.chat.id, call.message.message_id, int(page), source)
             call._answered = True
-            await bot.answer_callback_query(call.id, "👁 Отслеживание отключено")
+            await bot.answer_callback_query(call.id, "Отслеживание отключено")
 
         @bot.callback_query_handler(func=lambda c: c.data and c.data.startswith("pm:set:"))
         @guard
@@ -273,19 +295,28 @@ class ProfileUI:
                 self.repo.set_setting(owner_id, "notification_format", value)
             await self.render_setting(call.message.chat.id, call.message.message_id, field)
             call._answered = True
-            await bot.answer_callback_query(call.id, "📄 Сохранено")
+            await bot.answer_callback_query(call.id, "Сохранено")
+
+    def _resolve_owner(self, actor_id):
+        if actor_id in self.owner_routes:
+            return self.owner_routes[actor_id]
+        if self.access_policy is not None and hasattr(self.access_policy, "owner_for"):
+            return self.access_policy.owner_for(actor_id)
+        return None
 
     def authorized_message(self, msg):
-        return msg.chat.type == "private" and msg.from_user and msg.from_user.id in self.owner_routes
+        return msg.chat.type == "private" and msg.from_user and self._resolve_owner(msg.from_user.id) is not None
 
     async def authorized_callback(self, call):
-        public_navigation = call.data in ("pm:nav:main", "pm:nav:tools")
-        if (call.from_user.id in self.owner_routes and call.message.chat.id == call.from_user.id
+        public_navigation = call.data in ("ny:menu", "pm:nav:main", "pm:nav:tools")
+        if (self._resolve_owner(call.from_user.id) is not None and call.message.chat.id == call.from_user.id
                 and (public_navigation or self.profile_access(call.from_user.id))):
+            if not (call.data and call.data.startswith("pm:add")):
+                self.pending_add.pop(call.from_user.id, None)
             return True
         call._answered = True
         try:
-            await self.bot.answer_callback_query(call.id, "⚠️ Нет доступа", show_alert=True)
+            await self.bot.answer_callback_query(call.id, "Нет доступа", show_alert=True)
         except Exception:
             log.exception("Не удалось ответить на callback %s", call.id)
         return False
@@ -306,7 +337,8 @@ class ProfileUI:
                 snapshot, added = await self.service.watch(owner_id, args[0])
                 result = "добавлен. Будем сообщать об изменениях с этого момента." if added else "уже отслеживается."
                 result_icon = icon("success" if added else "add")
-                await self.send_html(msg.chat.id, f"{result_icon} Профиль @{escape(str(snapshot.username or snapshot.user_id))} {result}")
+                label = f"@{escape(snapshot.username)}" if snapshot.username else f"ID <code>{snapshot.user_id}</code>"
+                await self.send_html(msg.chat.id, f"{result_icon} Профиль {label} {result}")
             except Exception as exc:
                 await self.send_html(msg.chat.id, f"{icon('error')} Не удалось добавить профиль. Проверь @username и повтори позже.")
         elif command == "/unwatch":
@@ -324,22 +356,22 @@ class ProfileUI:
             await self.send_html(msg.chat.id, self.history_text(rows) or f"{icon('empty_history')} История пуста")
 
     async def send_main(self, chat_id):
-        async def send(image):
-            return await self.bot.send_photo(chat_id, image, caption=f"{icon('profiles')} <b>Наблюдение за профилями</b>\n\nСледи за изменениями имени, username, описания и фото выбранных людей. Начни с добавления профиля.", parse_mode="HTML", reply_markup=self.main_keyboard(chat_id))
-        return await self.banners.use(banner_for('private_profiles') or self.placeholder, send)
+        text=f"{icon('profiles')} <b>Профили</b>\n\nИмя, username, описание и фото — изменения выбранных людей собраны здесь.\n\n<b>Начни с добавления профиля.</b>"
+        return await call_ui(self.bot,chat_id,self.bot.send_message,chat_id,text,parse_mode='HTML',reply_markup=self.main_keyboard(chat_id))
 
     async def render_main(self, chat_id, message_id):
-        await self.edit_text(chat_id, message_id, f"{icon('profiles')} <b>Наблюдение за профилями</b>\n\nСледи за изменениями имени, username, описания и фото выбранных людей. Начни с добавления профиля.", self.main_keyboard(chat_id), banner='private_profiles')
+        text=f"{icon('profiles')} <b>Профили</b>\n\nИмя, username, описание и фото — изменения выбранных людей собраны здесь.\n\n<b>Начни с добавления профиля.</b>"
+        return await edit_text_screen(self.bot,chat_id,message_id,text,self.main_keyboard(chat_id))
 
     def main_keyboard(self, actor_id=None):
         if not self.profile_access(actor_id):
-            return keyboard([button("В меню", "pm:nav:main")])
+            return keyboard([button("В меню", "ny:menu")])
         return keyboard(
             [button("Мои профили", "pm:nav:profiles"), button("Добавить профиль", "pm:add")],
             [button("Управление наблюдением", "pm:nav:watch")],
             [button("Последние изменения", "pm:nav:events")],
             [button("Настройки наблюдения", "pm:nav:settings")],
-            [button("В меню", "pm:nav:main")],
+            [button("В меню", "ny:menu")],
         )
 
     async def render_watch(self, chat_id, message_id, notice=None):
@@ -352,7 +384,7 @@ class ProfileUI:
         if notice: text += "\n\n" + notice
         await self.edit_text(chat_id, message_id, text, keyboard(
             [button("Добавить профиль", "pm:add"), button("Открыть список", "pm:list:0:watch")],
-            [button("🕘 Последние изменения", "pm:recent:0:watch")], [button("К разделу профилей", "pm:nav:home")]), banner='watch')
+            [button("Последние изменения", "pm:recent:0:watch")], [button("К разделу профилей", "pm:nav:home")]))
 
     async def render_list(self, chat_id, message_id, page, source="watch"):
         owner_id = self.owner(chat_id)
@@ -391,7 +423,7 @@ class ProfileUI:
         if notice: text += "\n\n" + notice
         await self.edit_text(chat_id, message_id, text, keyboard(
             [button("История изменений", f"pm:hist:{user_id}:0:{page}:{source}"), button("Сохранённые фото", f"pm:photos:{user_id}:0:{page}:{source}")],
-            [button("🔄 Проверить сейчас", f"pm:check:{user_id}:{page}:{source}")],
+            [button("Проверить сейчас", f"pm:check:{user_id}:{page}:{source}")],
             [button("Остановить наблюдение", f"pm:askoff:{user_id}:{page}:{source}")], [button("◀ Назад", f"pm:list:{page}:{source}")]))
 
     async def render_history(self, chat_id, message_id, user_id, page, list_page=0, source="watch"):
@@ -424,22 +456,28 @@ class ProfileUI:
         caption = (f"{icon('photos')} <b>Аватарки</b>\n{icon('info')} Версия {index+1} из {len(photos)}"
                    f"\n{icon('time')} Обнаружена: {stamp(row['created_at'], True)}")
         nav = []
-        if index: nav.append(button("◀", f"pm:photos:{user_id}:{index-1}:{list_page}:{source}"))
-        if index+1 < len(photos): nav.append(button("▶", f"pm:photos:{user_id}:{index+1}:{list_page}:{source}"))
+        if index: nav.append(button("Предыдущее фото", f"pm:photos:{user_id}:{index-1}:{list_page}:{source}"))
+        if index+1 < len(photos): nav.append(button("Следующее фото", f"pm:photos:{user_id}:{index+1}:{list_page}:{source}"))
         buttons = [nav] if nav else []
-        buttons.append([button("◀ Назад", f"pm:user:{user_id}:{list_page}:{source}")])
+        buttons.append([button("◀ К профилю", f"pm:user:{user_id}:{list_page}:{source}")])
         path = row["local_path"]
         if path and Path(path).exists():
             with open(path, "rb") as image:
                 media = types.InputMediaPhoto(image, caption=caption, parse_mode="HTML")
-                await self.bot.edit_message_media(media, chat_id, message_id, reply_markup=keyboard(*buttons))
+                await edit_photo_screen(self.bot,chat_id,message_id,media,keyboard(*buttons))
         else:
             await self.edit_text(chat_id, message_id, caption + f"\n{icon('warning')} Файл недоступен.", keyboard(*buttons))
 
     async def render_settings(self, chat_id, message_id):
         row = self.repo.settings(self.owner(chat_id))
-        mins = row['interval_seconds'] // 60
-        interval = f'{mins} мин' if mins < 60 else '1 час'
+        mins = max(1, row['interval_seconds'] // 60)
+        if mins < 60:
+            interval = f'{mins} мин'
+        elif mins % 60 == 0:
+            hours = mins // 60
+            interval = '1 час' if hours == 1 else f'{hours} ч'
+        else:
+            interval = f'{mins // 60} ч {mins % 60} мин'
         format_name = 'кратко' if row['notification_format']=='compact' else 'подробно'
         text = (f"{icon('settings')} <b>Настройки наблюдения</b>\n\n"
                 f"<b>Уведомления о профилях:</b> {'включены' if row['notifications'] else 'выключены'}\n"
@@ -485,12 +523,12 @@ class ProfileUI:
             rows = self.repo.list(self.owner(chat_id)); errors = sum(bool(r["last_error"]) for r in rows)
             text += f"\n\n{icon('list')} Профилей: {len(rows)}\n{icon('warning')} Ошибок проверки: {errors}"
         await self.edit_text(chat_id, message_id, text, keyboard(
-                                 [button("Старые правила автоудаления", "bt:mutes:0"), button("📊 Статистика", "bt:stats:0")],
-                                 [button("К разделу профилей", "pm:nav:home")]), banner='data')
+                                 [button("Статистика", "bt:stats:0")],
+                                 [button("К разделу профилей", "pm:nav:home")]))
 
     async def send_html(self, chat_id, text):
         for part in split_html(text,4096):
-            await self.bot.send_message(chat_id, part, parse_mode="HTML")
+            await call_ui(self.bot,chat_id,self.bot.send_message,chat_id,part,parse_mode='HTML',reply_markup=menu_keyboard(None))
 
     def history_caption_page(self, owner, user_id, page, budget):
         # Stream one batch at a time, retaining every field. An oversized batch
@@ -508,16 +546,8 @@ class ProfileUI:
                 else:current=combined
         return (current,False) if index==page else ('',False)
 
-    async def edit_text(self, chat_id, message_id, text, markup, banner='profiles'):
-        # The UI message always remains a photo, allowing avatar versions to replace its media.
-        async def update(image):
-            media = types.InputMediaPhoto(image, caption=truncate_html(text, 900), parse_mode="HTML")
-            try:
-                return await self.bot.edit_message_media(media, chat_id, message_id, reply_markup=markup)
-            except ApiTelegramException as exc:
-                if exc.error_code != 400 or "message is not modified" not in str(exc).lower():
-                    raise
-        return await self.banners.use(banner_for(banner) or self.placeholder, update)
+    async def edit_text(self, chat_id, message_id, text, markup, banner=None):
+        return await edit_text_screen(self.bot,chat_id,message_id,truncate_html(text,3800),markup)
 
     @staticmethod
     def row_name(row):
@@ -525,7 +555,10 @@ class ProfileUI:
         return "@" + row["username"] if row["username"] else (name or str(row["user_id"]))
 
     def owner(self, actor_id):
-        return self.owner_routes[actor_id]
+        owner_id = self._resolve_owner(actor_id)
+        if owner_id is None:
+            raise KeyError(actor_id)
+        return owner_id
 
     @staticmethod
     def history_text(rows):

@@ -186,7 +186,7 @@ class EndpointTests(unittest.IsolatedAsyncioTestCase):
             reused=await client.get(path,headers=conditional)
             self.assertEqual(reused.status,304)
             self.assertEqual(await reused.read(),b'')
-            self.assertEqual(reused.headers['Vary'],'Authorization')
+            self.assertEqual(reused.headers['Vary'],'Authorization, Cookie')
             cache._save((100,200),JPEG+b'changed',86400)
             changed=await client.get(path,headers=conditional)
             self.assertEqual(changed.status,200)

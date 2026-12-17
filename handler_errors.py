@@ -1,4 +1,5 @@
 """Recoverable errors in interactive handlers; receipt processing stays separate."""
+from bot_design import premium_button
 from functools import wraps
 import logging
 import re
@@ -6,6 +7,7 @@ import re
 from telebot import types
 from telebot.async_telebot import AsyncTeleBot
 from public_pages import support_contact
+from ui_messages import call_ui
 
 log = logging.getLogger(__name__)
 
@@ -33,11 +35,11 @@ async def notify_handler_error(bot, event, callback=False):
     markup = None
     if url:
         markup = types.InlineKeyboardMarkup()
-        markup.add(types.InlineKeyboardButton('Поддержка', url=url))
+        markup.add(premium_button('Поддержка', url=url))
     else:
         text += '\nПоддержка: ' + contact
     try:
-        await bot.send_message(actor, text, reply_markup=markup)
+        await call_ui(bot,actor,bot.send_message,actor,text,reply_markup=markup)
     except Exception:
         log.warning('Не удалось доставить сообщение об ошибке', exc_info=True)
 

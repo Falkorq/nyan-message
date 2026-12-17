@@ -34,8 +34,8 @@ class OwnNotificationDefaultsTests(unittest.IsolatedAsyncioTestCase):
         metrics = h.repo.analytics(1,100,200)['metrics']
         self.assertEqual((metrics['o_n'],metrics['o_edits'],metrics['o_deleted']),(1,1,1))
         await self.ui.page(100,'notifications')
-        rows = h.bot.send_photo.await_args.kwargs['reply_markup'].to_dict()['inline_keyboard']
-        self.assertIn('Мои сообщения · выкл',h.bot.send_photo.await_args.kwargs['caption'])
+        rows = h.bot.send_message.await_args.kwargs['reply_markup'].to_dict()['inline_keyboard']
+        self.assertIn('Мои сообщения · выкл',h.bot.send_message.await_args.args[1])
         self.assertIn('Включить мои сообщения',str(rows))
         self.assertIn('ny:set:own:1', str(rows))
         self.assertNotIn('Выключить мои сообщения',str(rows))
@@ -50,8 +50,8 @@ class OwnNotificationDefaultsTests(unittest.IsolatedAsyncioTestCase):
         await self.own_events()
         self.assertEqual(h.db.execute('SELECT COUNT(*) FROM outbox').fetchone()[0],2)
         await self.ui.page(100,'notifications')
-        rows = h.bot.send_photo.await_args.kwargs['reply_markup'].to_dict()['inline_keyboard']
-        self.assertIn('Мои сообщения · вкл',h.bot.send_photo.await_args.kwargs['caption'])
+        rows = h.bot.send_message.await_args.kwargs['reply_markup'].to_dict()['inline_keyboard']
+        self.assertIn('Мои сообщения · вкл',h.bot.send_message.await_args.args[1])
         self.assertIn('Выключить мои сообщения',str(rows))
 
     async def test_previously_queued_own_event_is_discarded_by_default(self):

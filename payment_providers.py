@@ -245,9 +245,13 @@ class CryptoPay:
             raise PaymentError('invalid_invoice_response')
         if data.get('currency_type') != 'fiat':
             raise PaymentError('unexpected_currency_type')
-        return Invoice(str(data['invoice_id']), data.get('payload', ''), str(data['amount']),
-                       data.get('fiat', ''), data.get('status', ''),
-                       data.get('bot_invoice_url', ''))
+        invoice_id = data.get('invoice_id')
+        if invoice_id is None or not str(invoice_id).strip():
+            raise PaymentError('invalid_invoice_response')
+        payload = data.get('payload')
+        return Invoice(str(invoice_id).strip(), str(payload) if payload is not None else '', str(data['amount']),
+                       str(data.get('fiat') or ''), str(data.get('status') or ''),
+                       str(data.get('bot_invoice_url') or ''))
 
     async def create(self, order, callback_url):
         result = await self.request('createInvoice', currency_type='fiat', fiat=order['currency'],
@@ -333,9 +337,14 @@ class XRocket:
     def parse(self, data):
         if not isinstance(data, dict) or not all(k in data for k in ('id', 'priceAmount', 'priceCurrency')):
             raise PaymentError('invalid_invoice_response')
-        return Invoice(str(data['id']), data.get('clientInvoiceId', ''), str(data['priceAmount']),
-                       data['priceCurrency'], data.get('status', ''),
-                       data.get('links', {}).get('telegramBotLink', ''))
+        invoice_id = data.get('id')
+        if invoice_id is None or not str(invoice_id).strip():
+            raise PaymentError('invalid_invoice_response')
+        client_id = data.get('clientInvoiceId')
+        links = data.get('links') if isinstance(data.get('links'), dict) else {}
+        return Invoice(str(invoice_id).strip(), str(client_id) if client_id is not None else '', str(data['priceAmount']),
+                       str(data['priceCurrency']), str(data.get('status') or ''),
+                       str(links.get('telegramBotLink') or ''))
 
     async def create(self, order, callback_url):
         result = await self.request('POST', '/api/v1/invoices', priceAmount=order['amount'],

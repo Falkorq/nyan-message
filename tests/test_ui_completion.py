@@ -67,21 +67,23 @@ class AvatarRefreshTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.headers['Cache-Control'],'no-store')
 
     async def test_served_resources_match_current_files_and_share_version(self):
-        response=await self.client.get('/')
-        self.assertEqual(response.headers['Cache-Control'],'no-store, max-age=0, must-revalidate')
-        html=await response.text()
-        resources=re.findall(r'(?:src|href)="(/[^"?]+\.(?:js|css)\?v=[^"]+)"',html)
-        self.assertTrue(resources)
-        self.assertEqual(resources,re.findall(r'(?:src|href)="(/[^"?]+\.(?:js|css)(?:\?[^\"]*)?)"',html))
-        self.assertEqual({url.split('?v=')[1] for url in resources},{'20261108-rowheight1'})
-        self.assertIn('/material.js?v=20261108-rowheight1',resources)
-        assets=Path(__file__).resolve().parents[1]/'business_tools'/'web'
-        resources+=['/'+name+'?v=20261108-rowheight1' for name in ('nyan-message-logo.svg','nyan-message-logo-light.svg','nyan-message-splash-mobile.svg','nyan-message-splash-desktop.svg','nyan-icon.webp')]
-        for url in resources:
-            served=await self.client.get(url)
-            self.assertEqual(served.status,200,url)
-            self.assertEqual(served.headers['Cache-Control'],'public, max-age=31536000, immutable')
-            self.assertEqual(await served.read(),(assets/url.split('?')[0].lstrip('/')).read_bytes(),url)
+        for doc_path in ('/app', '/'):
+            response=await self.client.get(doc_path)
+            self.assertEqual(response.headers['Cache-Control'],'no-store, max-age=0, must-revalidate')
+            html=await response.text()
+            resources=re.findall(r'(?:src|href)="(/[^"?]+\.(?:js|css)\?v=[^"]+)"',html)
+            self.assertTrue(resources, doc_path)
+            self.assertEqual(resources,re.findall(r'(?:src|href)="(/[^"?]+\.(?:js|css)(?:\?[^\"]*)?)"',html))
+            self.assertEqual({url.split('?v=')[1] for url in resources},{'20261217-v1'})
+            if doc_path=='/app':
+                self.assertIn('/material.js?v=20261217-v1',resources)
+            assets=Path(__file__).resolve().parents[1]/'business_tools'/'web'
+            check=list(resources)+['/'+name+'?v=20261217-v1' for name in ('nyan-message-logo.svg','nyan-message-logo-light.svg','nyan-icon.webp')]
+            for url in check:
+                served=await self.client.get(url)
+                self.assertEqual(served.status,200,url)
+                self.assertEqual(served.headers['Cache-Control'],'public, max-age=31536000, immutable')
+                self.assertEqual(await served.read(),(assets/url.split('?')[0].lstrip('/')).read_bytes(),url)
 
     async def test_erasure_removes_only_owners_refresh_limit(self):
         self.cache.refresh(1);self.cache.refresh(3)

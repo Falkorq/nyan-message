@@ -2,13 +2,14 @@
 import json
 import asyncio
 from aiohttp import web
+from .web_keys import OWNER_KEY
 
 
 def register_preferences(app, repository, product):
     async def preferences(request):
         if product is None:
             raise web.HTTPServiceUnavailable(text='Настройки уведомлений сейчас недоступны.')
-        owner=request['owner']
+        owner=request[OWNER_KEY]
         data=None
         if request.method=='PATCH':
             try:raw=await request.content.readexactly(1025)

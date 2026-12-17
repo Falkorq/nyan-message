@@ -20,6 +20,12 @@ class ConnectionOnboardingTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self.env.stop)
         self.ui = PublicUI(self.h.bot, self.h.db, self.h.routes, {}, self.h.product, self.h.inbox,
                            lambda:SimpleNamespace(repo=self.h.repo), lambda:None, MTProtoAccess(self.h.routes,{100}))
+        original=self.ui.send
+        async def capture(actor,text,**kwargs):
+            result=await original(actor,text,**kwargs)
+            self.latest=(text,kwargs['reply_markup'].to_dict()['inline_keyboard'])
+            return result
+        self.ui.send=capture
         self.handlers = {}
         def capture(name):
             def register(**kwargs):
@@ -42,8 +48,7 @@ class ConnectionOnboardingTests(unittest.IsolatedAsyncioTestCase):
             chat=SimpleNamespace(id=actor,type='private'),from_user=SimpleNamespace(id=actor)))
 
     def page(self):
-        args = self.h.bot.send_photo.await_args.kwargs
-        return args['caption'], args['reply_markup'].to_dict()['inline_keyboard']
+        return self.latest
 
     async def test_connect_before_start_restores_route_coverage_and_test_actions(self):
         await self.connect()

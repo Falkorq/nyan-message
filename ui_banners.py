@@ -6,8 +6,7 @@ BANNER_DIR = Path(__file__).resolve().parent / 'assets' / 'banners'
 
 
 def banner_for(section):
-    names = {'menu', 'invite', 'connect', 'status', 'notifications', 'data', 'help',
-             'erase', 'rules', 'private_profiles', 'profiles', 'watch', 'events', 'settings'}
+    names = {'menu', 'pro', 'referrals', 'help', 'connect'}
     if section not in names:
         return None
     path = BANNER_DIR / (section + ('.jpg' if section == 'connect' else '.png'))

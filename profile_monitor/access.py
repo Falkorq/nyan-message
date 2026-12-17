@@ -13,9 +13,17 @@ class MTProtoAccess:
         self.operator_ids = set(owner_ids)
         self.allowed_ids = set(owner_ids) | extra
 
+    def owner_for(self, actor_id):
+        if actor_id in self.routes:
+            return self.routes[actor_id]
+        if actor_id in self.operator_ids and actor_id in self.routes.values():
+            return actor_id
+        return None
+
     def actor(self, actor_id):
-        return (actor_id in self.allowed_ids and actor_id in self.routes
-                and self.owner(self.routes[actor_id]))
+        owner_id = self.owner_for(actor_id)
+        return (actor_id in self.allowed_ids and owner_id is not None
+                and self.owner(owner_id))
 
     def owner(self, owner_id):
         return (owner_id in self.allowed_ids and owner_id in self.routes.values()

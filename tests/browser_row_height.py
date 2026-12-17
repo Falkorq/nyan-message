@@ -5,12 +5,12 @@ import re
 from pathlib import Path
 from playwright.sync_api import sync_playwright,expect
 from test_webapp import signed
+from browser_common import launch_browser, artifact_dir
 
 BASE=os.environ['UX_TEST_URL']
-OUT=Path(os.getenv('BRAND_ARTIFACT_DIR','outputs/row-height-fix-20261108/browser'))
-OUT.mkdir(parents=True,exist_ok=True)
+OUT=artifact_dir('row-height-fix')
 checks=[];errors=[]
-PHOTO=Path('business_tools/web/nyan-icon.jpg').read_bytes()
+PHOTO=Path('business_tools/web/nyan-icon.webp').read_bytes()
 
 
 def snapshot(page,row):
@@ -48,15 +48,15 @@ def hold(page,row,touch,label):
 
 
 with sync_playwright() as p:
-    browser=p.chromium.launch(executable_path=r'C:\Program Files\Google\Chrome\Application\chrome.exe',headless=True)
+    browser=launch_browser(p)
     for width in (320,390,1100):
         ctx=browser.new_context(viewport={'width':width,'height':1000},has_touch=True,reduced_motion='no-preference')
         prefs=json.dumps({'avatars':True,'theme':'dark','density':'comfortable','motion':'auto'})
         ctx.add_init_script('localStorage.setItem("nyan-interface",'+json.dumps(prefs)+');window.Telegram={WebApp:{initData:'+json.dumps(signed())+',ready(){},expand(){},BackButton:{onClick(){},show(){},hide(){}},isVersionAtLeast(){return false;}}};')
         page=ctx.new_page();page.on('pageerror',lambda error:errors.append(str(error)))
         page.route('https://telegram.org/**',lambda route:route.abort())
-        page.route('**/api/avatars/**',lambda route:route.fulfill(body=PHOTO,content_type='image/jpeg'))
-        page.goto(BASE+'/#chats');page.wait_for_function("()=>$('content').getAttribute('aria-busy')==='false'")
+        page.route('**/api/avatars/**',lambda route:route.fulfill(body=PHOTO,content_type='image/webp'))
+        page.goto(BASE+'/app#chats');page.wait_for_function("()=>$('content').getAttribute('aria-busy')==='false'")
         page.evaluate('document.fonts.ready');page.wait_for_timeout(400)
         rows=page.locator('.mobile-list>.list>.chat-row');assert rows.count()>3
         # A clone within the real list class exercises :only-child separately.
@@ -73,7 +73,7 @@ with sync_playwright() as p:
                     row.scroll_into_view_if_needed();page.wait_for_timeout(150)
                     if not row.locator('.avatar img').count():
                         row.locator('.avatar').evaluate('''e=>{const img=document.createElement('img');
-                          img.src='/nyan-icon.jpg';img.alt='';e.replaceChildren(img);e.classList.add('has-photo');}''')
+                          img.src='/nyan-icon.webp';img.alt='';e.replaceChildren(img);e.classList.add('has-photo');}''')
                     page.wait_for_function('()=>Array.from(document.querySelectorAll(".avatar img")).every(e=>e.complete)')
                     for touch in (False,True):
                         label=f'{width}-{density}-{theme}-{name}-'+('touch' if touch else 'mouse')

@@ -1,4 +1,5 @@
 """Shared user copy. See UX_VOICE.md before adding product terminology."""
+from bot_design import premium_button
 PRO_ACTIVATED = ('Pro включён\n\nАрхив сохранённых удалённых сообщений, статистика по каждому чату, карточки и импорт — всё доступно. Открой статистику и выбери, с чего начать.')
 PRO_FEATURES = 'Архив удалённых сообщений, подробная статистика по каждому чату, карточки и импорт.'
 FIRST_DELETE_NOTE = 'Кстати, это первое удаление, которое я увидел. Дальше буду присылать все.'
@@ -31,6 +32,6 @@ def free_statistics(data):
 def free_keyboard():
     from telebot import types
     kb=types.InlineKeyboardMarkup()
-    kb.row(types.InlineKeyboardButton('Что откроет Pro',callback_data='bill:features'))
-    kb.row(types.InlineKeyboardButton('В меню',callback_data='ny:menu'))
+    kb.row(premium_button('Что откроет Pro',callback_data='bill:features'))
+    kb.row(premium_button('В меню',callback_data='ny:menu'))
     return kb

@@ -76,6 +76,7 @@ class ProfileMonitorService:
         return snapshot, True
 
     def unwatch(self, owner_id, target):
+        self.require_access(owner_id)
         row = self.repo.find(owner_id, target)
         if not row:
             return False

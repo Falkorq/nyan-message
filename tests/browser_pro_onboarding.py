@@ -2,13 +2,14 @@
 import hashlib,hmac,json,time,os
 from urllib.parse import urlencode
 from playwright.sync_api import sync_playwright,expect
+from browser_common import launch_browser
 
 fields={'auth_date':str(int(time.time())),'user':json.dumps({'id':100})}
 secret=hmac.new(b'WebAppData',b'test-token',hashlib.sha256).digest()
 fields['hash']=hmac.new(secret,'\n'.join(f'{k}={v}' for k,v in sorted(fields.items())).encode(),hashlib.sha256).hexdigest()
 base=os.environ['UX_TEST_URL']
 with sync_playwright() as p:
-    browser=p.chromium.launch(executable_path=r'C:\Program Files\Google\Chrome\Application\chrome.exe',headless=True)
+    browser=launch_browser(p)
     for choice in ['Найти удалённые','Собрать карточку','Обзор статистики']:
         ctx=browser.new_context(viewport={'width':390,'height':844},reduced_motion='reduce')
         ctx.add_init_script('localStorage.setItem("nyan-interface",\'{"avatars":false}\');window.Telegram={WebApp:{initData:'+json.dumps(urlencode(fields))+',initDataUnsafe:{user:{id:100}},ready(){},expand(){},BackButton:{onClick(){},show(){},hide(){}},isVersionAtLeast(){return false;}}};')
@@ -18,7 +19,7 @@ with sync_playwright() as p:
             route.fulfill(response=response,json=data)
         page.route('**/api/overview?*',overview)
         page.route('**/api/pro-onboarding',lambda r:r.fulfill(json={'show':True}))
-        page.goto(base+'/#chats')
+        page.goto(base+'/app#chats')
         expect(page.get_by_role('heading',name='Pro включён',exact=True)).to_be_visible()
         page.get_by_role('button',name=choice,exact=True).click()
         if choice=='Найти удалённые':

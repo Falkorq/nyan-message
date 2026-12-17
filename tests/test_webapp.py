@@ -74,7 +74,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.get('/api/overview')).status, 403)
 
     async def test_static_cache_does_not_cache_api_or_html(self):
-        for path in ('/style.css?v=20261107-storage2', '/inter-400.woff2?v=20261107-storage2', '/nyan-icon.webp?v=20261107-storage2'):
+        for path in ('/style.css?v=20261217-v1', '/inter-400.woff2?v=20261217-v1', '/nyan-icon.webp?v=20261217-v1'):
             response = await self.client.get(path)
             self.assertEqual(response.status, 200)
             self.assertEqual(response.headers['Cache-Control'], 'public, max-age=31536000, immutable')
@@ -82,7 +82,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         response = await self.client.get('/app.js')
         self.assertIn('must-revalidate', response.headers['Cache-Control'])
         await response.read()
-        for path in ('/', '/index.html?v=old', '/help'):
+        for path in ('/', '/app', '/index.html?v=old', '/help'):
             response = await self.client.get(path)
             self.assertEqual(response.headers['Cache-Control'], 'no-cache' if path=='/help' else 'no-store, max-age=0, must-revalidate')
             await response.read()
@@ -94,7 +94,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
     async def test_only_bootstrap_inline_script_is_allowed_by_csp(self):
         import base64
         import re
-        response = await self.client.get('/')
+        response = await self.client.get('/app')
         source = await response.text()
         script = re.search(r'<script id="appearance-bootstrap">(.*?)</script>', source, re.S).group(1)
         # HTML parsing normalizes CRLF in script text to LF.
@@ -102,6 +102,10 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         csp = response.headers['Content-Security-Policy'].split('script-src ', 1)[1].split(';', 1)[0]
         self.assertIn("'sha256-" + digest + "'", csp)
         self.assertNotIn('unsafe-inline', csp)
+        landing = await self.client.get('/')
+        self.assertEqual(landing.status, 200)
+        landing_csp = landing.headers['Content-Security-Policy'].split('script-src ', 1)[1].split(';', 1)[0]
+        self.assertNotIn('unsafe-inline', landing_csp)
 
     async def test_scoped_totals_and_cross_owner_denied(self):
         response = await self.get('/api/overview?period=all')

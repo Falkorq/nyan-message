@@ -33,7 +33,8 @@ class PublicMenuIconTests(unittest.IsolatedAsyncioTestCase):
         ui = self.ui()
         error = ApiTelegramException('sendMessage', None, {'error_code': 400, 'description': 'Bad Request: PREMIUM_ACCOUNT_REQUIRED'})
         ui.bot.send_message.side_effect = [error, 'sent', 'next', 'other']
-        keyboard = ui.keyboard()
+        from bot_design import menu_keyboard
+        keyboard = menu_keyboard(ui.keyboard())
         original = keyboard.to_dict()
         self.assertEqual(await ui.send(100, 'Menu', reply_markup=keyboard), 'sent')
         retry = ui.bot.send_message.await_args.kwargs['reply_markup'].to_dict()
@@ -79,11 +80,12 @@ class PublicMenuIconTests(unittest.IsolatedAsyncioTestCase):
     async def test_long_privacy_text_is_not_truncated_into_photo_caption(self):
         ui = self.ui()
         text = 'Privacy details. ' * 200
-        keyboard = ui.keyboard()
+        from bot_design import menu_keyboard
+        keyboard = menu_keyboard(ui.keyboard())
         await ui.send(100, text, banner='data', reply_markup=keyboard)
-        self.assertNotIn('caption', ui.bot.send_photo.await_args.kwargs)
+        ui.bot.send_photo.assert_not_awaited()
         self.assertEqual(ui.bot.send_message.await_args.args, (100, text))
-        self.assertIs(ui.bot.send_message.await_args.kwargs['reply_markup'], keyboard)
+        self.assertEqual(ui.bot.send_message.await_args.kwargs['reply_markup'].to_dict(),keyboard.to_dict())
 
     async def test_photo_retry_rewinds_stream_after_rejected_icons(self):
         ui = self.ui()
@@ -98,10 +100,12 @@ class PublicMenuIconTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(attempts, [banner_for('menu').read_bytes()] * 2)
 
     async def test_all_section_assets_exist_and_unknown_paths_are_rejected(self):
-        for section in ('menu', 'invite', 'connect', 'status', 'notifications', 'data', 'help', 'erase', 'rules', 'private_profiles', 'profiles', 'watch', 'events', 'settings'):
+        for section in ('menu', 'pro', 'referrals', 'help', 'connect'):
             signature = b'\xff\xd8\xff' if section == 'connect' else b'\x89PNG\r\n\x1a\n'
             self.assertTrue(banner_for(section).read_bytes().startswith(signature))
         self.assertIsNone(banner_for('../.env'))
+        for section in ('invite','status','notifications','data','profiles','erase','rules','private_profiles','watch','events','settings'):
+            self.assertIsNone(banner_for(section),section)
 
 
 if __name__ == '__main__':

@@ -4,10 +4,10 @@ import os
 from pathlib import Path
 from playwright.sync_api import sync_playwright,expect
 from test_webapp import signed
+from browser_common import launch_browser, artifact_dir
 
 BASE=os.environ['UX_TEST_URL']
-OUT=Path(os.getenv('BRAND_ARTIFACT_DIR','outputs/ui-followup-20261108/browser'))
-OUT.mkdir(parents=True,exist_ok=True)
+OUT=artifact_dir('ui-followup')
 checks=[];errors=[]
 
 
@@ -62,7 +62,7 @@ def single_layer(page,group):
 
 
 with sync_playwright() as p:
-    browser=p.chromium.launch(executable_path=r'C:\Program Files\Google\Chrome\Application\chrome.exe',headless=True)
+    browser=launch_browser(p)
     for width in (320,390,1100):
         for motion in ('normal','reduced','off'):
             ctx=browser.new_context(viewport={'width':width,'height':1000},has_touch=True,
@@ -71,7 +71,7 @@ with sync_playwright() as p:
             ctx.add_init_script('localStorage.setItem("nyan-interface",'+json.dumps(prefs)+');window.Telegram={WebApp:{initData:'+json.dumps(signed())+',ready(){},expand(){},BackButton:{onClick(){},show(){},hide(){}},isVersionAtLeast(){return false;}}};')
             page=ctx.new_page();page.on('pageerror',lambda error:errors.append(str(error)))
             page.route('https://telegram.org/**',lambda route:route.abort())
-            page.goto(BASE+'/#chats');ready(page)
+            page.goto(BASE+'/app#chats');ready(page)
             page.evaluate("document.documentElement.dataset.motion='off'" if motion=='off' else "delete document.documentElement.dataset.motion")
             row=page.locator('.chat-row').nth(1)
             samples=[hold(page,row),hold(page,row,True)]
@@ -89,13 +89,13 @@ with sync_playwright() as p:
     ctx.add_init_script('localStorage.setItem("nyan-interface",\'{"avatars":false,"theme":"dark"}\');window.Telegram={WebApp:{initData:'+json.dumps(signed())+',ready(){},expand(){},BackButton:{onClick(){},show(){},hide(){}},isVersionAtLeast(){return false;}}};')
     page=ctx.new_page();page.on('pageerror',lambda error:errors.append(str(error)))
     page.route('https://telegram.org/**',lambda route:route.abort())
-    page.goto(BASE+'/#analytics');ready(page)
+    page.goto(BASE+'/app#analytics');ready(page)
     expect(page.locator('.page-actions-group #period-scope')).to_be_visible()
     assert page.locator('.scope-bar').is_hidden()
     single_layer(page,page.locator('#content .hub-segments'))
     page.screenshot(path=str(OUT/'analytics-390.png'))
     page.locator('#card-action').click();expect(page.locator('#cards-sheet')).to_be_visible()
-    single_layer(page,page.locator('#cards-sheet .choice-segments').nth(1))
+    single_layer(page,page.locator('#cards-sheet .choice-segments').first)
     page.screenshot(path=str(OUT/'card-period-390.png'))
     page.get_by_role('button',name='Закрыть карточку',exact=True).click()
     # Desktop and narrow heading must never leave a standalone period row.

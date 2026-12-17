@@ -18,7 +18,7 @@ def positions(rows, metric):
     return result
 
 
-def enrich_rankings(repository, owner, account, period, now, chats):
+def enrich_rankings(repository, owner, account, period, now, chats, base_rows=None):
     start, end = period_bounds(period, now)
     available = False
     previous_rows = []
@@ -31,7 +31,7 @@ def enrich_rankings(repository, owner, account, period, now, chats):
             day_is_known(windows, stamp, now) for stamp in range(start-(end-start), end, 86400))
         # Receiver uptime is coverage metadata, not a prerequisite for using
         # dated counters already saved before a restart or imported from history.
-        previous_rows = web_chats(repository, owner, account, period, start if period=='month' else start-1)
+        previous_rows = web_chats(repository, owner, account, period, start if period=='month' else start-1, base_rows=base_rows)
         if account is None:
             previous_rows = combine_chat_rows(previous_rows)
         for row in previous_rows:

@@ -63,6 +63,7 @@ def import_batch(repository, owner, account, batch):
     """
     repository.check_account(owner,account)
     db = repository.db
+    outer_transaction = db.in_transaction
     added = skipped = 0
     db.execute('SAVEPOINT export_batch')
     repository._import_metrics = {}
@@ -89,9 +90,13 @@ def import_batch(repository, owner, account, batch):
         for (account_id,chat_id,day),values in pending.items():
             repository._daily_add(account_id,chat_id,day,values)
         db.execute('RELEASE SAVEPOINT export_batch')
+        if not outer_transaction:
+            db.commit()
     except BaseException:
         db.execute('ROLLBACK TO SAVEPOINT export_batch')
         db.execute('RELEASE SAVEPOINT export_batch')
+        if not outer_transaction and db.in_transaction:
+            db.rollback()
         raise
     finally:
         repository._import_metrics = None

@@ -128,7 +128,7 @@ class StarsTests(unittest.IsolatedAsyncioTestCase):
             self.assertLessEqual(len(summary), 3)
             await ui.payment_choices(100)
         text = self.bot.send_message.await_args.args[1]
-        self.assertIn('199 ⭐', text)
+        self.assertIn('199 Stars', text)
         keyboard = self.bot.send_message.await_args.kwargs['reply_markup'].to_dict()['inline_keyboard']
         callbacks = [b.get('callback_data') for row in keyboard for b in row]
         self.assertIn('bill:stars:'+TERMS_VERSION, callbacks)

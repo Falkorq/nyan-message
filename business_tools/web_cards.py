@@ -13,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from aiohttp import web
 from .analytics import MOSCOW, PERIODS, period_bounds
 from .share_cards import METRICS, options, render_card
+from .web_keys import ACTOR_KEY, OWNER_KEY, CACHE_VARIANT_KEY
 
 
 def register_cards(app, repository, service, avatars, calculate, overview_data, filters):
@@ -86,7 +87,7 @@ def register_cards(app, repository, service, avatars, calculate, overview_data, 
 
     async def preview(request):
         prune()
-        actor, owner = request['actor'], request['owner']
+        actor, owner = request[ACTOR_KEY], request[OWNER_KEY]
         period, account = filters(request)
         metric = request.query.get('metric', 'messages')
         chat_filter = request.query.get('chat')
@@ -105,7 +106,7 @@ def register_cards(app, repository, service, avatars, calculate, overview_data, 
         before = policy(owner)
         try:
             # calculate's cache also distinguishes body-dependent template choices.
-            request['cache_variant'] = ('card', metric, chat_filter)
+            request[CACHE_VARIANT_KEY] = ('card', metric, chat_filter)
             data = dict(await calculate(request, overview_data, owner, account, period, 0, '', metric, [], False, True, chat_filter))
             key = METRICS[metric][0]
             contacts = [dict(row) for row in data['chats'] if row[key] > 0 and (chat_filter is None or row['chat_id']==chat_filter)][:3 if config['template']=='summary' else 10]
@@ -113,7 +114,7 @@ def register_cards(app, repository, service, avatars, calculate, overview_data, 
                 if not contacts:
                     raise web.HTTPNotFound(text='Для этого чата нет данных выбранного периода.')
             photos = {}
-            missing = 0
+            missing = failed = 0
             if not config['hide_names'] and not config['hide_avatars']:
                 photos, waiting, missing, failed = await avatars.collect(owner, contacts)
                 if policy(owner) != before or repository.routes.get(actor) != owner:
@@ -124,7 +125,9 @@ def register_cards(app, repository, service, avatars, calculate, overview_data, 
                 if waiting:
                     return web.json_response({'state':'loading_avatars', 'loaded':len(photos)+missing,
                                               'total':len(contacts)}, status=202, headers={'Retry-After':'2'})
-                missing += failed
+                # A transient download failure is not the same as Telegram
+                # withholding a photo.  Keep the counts separate so the client
+                # never tells the user that a retryable failure is final.
             now = int(time.time())
             start, end = period_bounds(period, now)
             label = PERIODS[period]
@@ -152,7 +155,9 @@ def register_cards(app, repository, service, avatars, calculate, overview_data, 
             previews[token] = dict(actor=actor,owner=owner,policy=before,image=image,
                                    created=time.monotonic(),state='ready')
             return web.Response(body=image, content_type='image/png',
-                                headers={'X-Card-Token':token, 'X-Card-Missing-Avatars':str(missing)})
+                                headers={'X-Card-Token':token,
+                                         'X-Card-Missing-Avatars':str(missing),
+                                         'X-Card-Failed-Avatars':str(failed)})
         finally:
             pending.discard(actor)
 
@@ -162,9 +167,9 @@ def register_cards(app, repository, service, avatars, calculate, overview_data, 
         if not isinstance(token, str) or len(token)>100:
             raise ValueError('card token')
         card = previews.get(token)
-        if not card or card['actor']!=request['actor'] or card['owner']!=request['owner']:
+        if not card or card['actor']!=request[ACTOR_KEY] or card['owner']!=request[OWNER_KEY]:
             raise web.HTTPNotFound(text='Предпросмотр устарел. Создайте карточку заново.')
-        if policy(request['owner']) != card['policy']:
+        if policy(request[OWNER_KEY]) != card['policy']:
             del previews[token]
             raise web.HTTPConflict(text='Доступ или данные изменились. Создайте карточку заново.')
         if card['state']=='sent':
@@ -175,7 +180,7 @@ def register_cards(app, repository, service, avatars, calculate, overview_data, 
             raise web.HTTPServiceUnavailable(text='Отправка через бота временно недоступна. Сохраните PNG.')
         caption=await card_caption()
         # Identity lookup may yield: revalidate permissions and token state afterwards.
-        if previews.get(token) is not card or policy(request['owner']) != card['policy'] or repository.routes.get(request['actor']) != card['owner']:
+        if previews.get(token) is not card or policy(request[OWNER_KEY]) != card['policy'] or repository.routes.get(request[ACTOR_KEY]) != card['owner']:
             raise web.HTTPConflict(text='Доступ или данные изменились. Создайте карточку заново.')
         if card['state']=='sent':return web.json_response({'sent':True})
         if card['state']!='ready':raise web.HTTPConflict(text='Отправка уже началась. Проверь чат с ботом.')
@@ -184,7 +189,7 @@ def register_cards(app, repository, service, avatars, calculate, overview_data, 
         file = BytesIO(card['image'])
         file.name='nyan-message.png'
         try:
-            await asyncio.wait_for(service.bot.send_photo(request['actor'],file,
+            await asyncio.wait_for(service.bot.send_photo(request[ACTOR_KEY],file,
                 caption=caption,parse_mode='HTML'), timeout=30)
         except Exception:
             card['state']='uncertain'

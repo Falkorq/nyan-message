@@ -126,7 +126,9 @@ db.row_factory = sqlite3.Row
 db.execute("PRAGMA synchronous=FULL")
 db.execute("PRAGMA secure_delete=ON")
 try:
-    os.chmod(db_path, 0o600)
+    from startup_config import tighten_permissions
+    tighten_permissions(db_path, Path(str(db_path) + "-wal"), Path(str(db_path) + "-shm"),
+                        Path(__file__).with_name(".env"))
 except OSError:
     pass
 try:
@@ -189,6 +191,7 @@ CREATE TABLE IF NOT EXISTS unseen_deletions (
     owner_id INTEGER NOT NULL, account_id INTEGER NOT NULL, chat_id INTEGER NOT NULL,
     last_at INTEGER NOT NULL, pending_id INTEGER, PRIMARY KEY(owner_id,account_id,chat_id)
 );
+CREATE INDEX IF NOT EXISTS unseen_deletions_last_at ON unseen_deletions(last_at);
 CREATE TABLE IF NOT EXISTS notification_unseen_stats (
     owner_id INTEGER PRIMARY KEY, count INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL
 );
@@ -245,9 +248,9 @@ legacy_accounts = set(access.protected_ids) | {row['user_id'] for row in access.
 memberships = Memberships(db, {routes[a] for a in legacy_accounts if a in routes})
 product.memberships = memberships
 billing = Billing.from_env(memberships, routes)
-stars_payments = StarsPayments(bot, billing)
 from subscription_lifecycle import SubscriptionLifecycle
 subscription_notices = SubscriptionLifecycle(bot, billing)
+stars_payments = StarsPayments(bot, billing, notices=subscription_notices)
 from growth import Growth
 growth = Growth(db, routes, admin_ids,
     {int(os.getenv('SUBSCRIPTION_TEST_USER_ID') or '0')}, os.getenv('BOT_USERNAME',''))
@@ -268,7 +271,9 @@ current_delivery = ContextVar('current_delivery', default=None)
 
 def paced_send(method):
     async def send(recipient, *args, **kwargs):
-        return await limited_send(method, recipient, *args, **kwargs)
+        from ui_messages import with_icon_keyboard
+        async def deliver(*values,**options):return await limited_send(method,*values,**options)
+        return await with_icon_keyboard(deliver,recipient,*args,**kwargs)
     send._nyan_paced = True
     return send
 
@@ -318,6 +323,23 @@ def notification_target(payload):
     return routes.get(payload.get("account_id"))
 
 
+def route_target(payload):
+    """Resolve destination based strictly on active access/route/source (ignoring temporary pauses)."""
+    if payload.get('digest'):
+        return next((target for item in payload['digest'] if (target := route_target(item)) is not None), None)
+    if payload.get('event') not in ('edit', 'delete', 'profile_change', 'text_notification'):
+        return None
+    if payload.get('event') == 'text_notification' and payload.get('source') != 'business_tools':
+        return None
+    if payload.get('event') == 'profile_change':
+        owner_id = payload.get('owner_id')
+        return owner_id if mtproto_access.owner(owner_id) and owner_id in routes.values() else None
+    if payload.get('event') == 'text_notification':
+        owner_id = payload.get('owner_id')
+        return owner_id if owner_id in routes.values() else None
+    return routes.get(payload.get('account_id'))
+
+
 def refresh_saved_routes():
     """Apply the current allowlist to connections and queued notifications."""
     for row in db.execute("SELECT connection_id, account_id FROM connections").fetchall():
@@ -331,7 +353,7 @@ def refresh_saved_routes():
             payload = json.loads(row["data"])
         except (ValueError, KeyError, TypeError):
             payload = {}
-        recipient_id = notification_target(payload)
+        recipient_id = route_target(payload)
         if recipient_id is None:
             db.execute("UPDATE outbox SET failed=1, last_error=? WHERE id=?", ("Доступ или источник уведомления не подтверждён", row["id"]))
         else:
@@ -566,6 +588,9 @@ def register_public_user(actor):
 public_ui.join = register_public_user
 public_ui.growth = growth
 public_ui.referrals = referrals
+from web_auth import WebAuth
+web_auth = WebAuth(db, routes, TOKEN, join_callback=register_public_user)
+public_ui.web_auth = web_auth
 subscription_ui = BillingUI(bot, billing, stars_payments if os.getenv('STARS_PAYMENTS_ENABLED', '1') == '1' else None)
 from test_subscription_ui import TestSubscriptionUI, DEFAULT_TEST_ACCOUNT
 test_subscriptions = TestSubscriptionUI(bot, billing, admin_ids,
@@ -574,6 +599,12 @@ subscription_ui.test_controls = test_subscriptions
 subscription_ui.renderer = public_ui
 subscription_ui.lifecycle = subscription_notices
 subscription_ui.referrals = referrals
+# Register before every other callback/message module: the cancel handlers
+# must run first and return ContinueHandling so a pending admin text input
+# never survives /menu, /admin or a navigation callback.
+from admin_console import AdminConsole
+admin_console = AdminConsole(bot, db, routes, memberships, billing, growth, access, inbox, public_ui)
+admin_console.register()
 from referral_ui import ReferralUI
 referral_ui = ReferralUI(bot,referrals,public_ui)
 referral_ui.register()
@@ -586,6 +617,7 @@ test_subscriptions.register()
 from growth_admin import GrowthAdmin
 growth_admin = GrowthAdmin(growth,bot,public_ui)
 growth_admin.register()
+growth_admin.admin = admin_console
 
 
 @bot.message_handler(commands=["grant", "revoke", "access"])
@@ -642,10 +674,12 @@ async def on_control(msg):
     if msg.chat.type != "private" or msg.chat.id != msg.from_user.id:
         return
     recipient_id = routes.get(msg.from_user.id)
-    if recipient_id is None:
-        return
     command, *args = (msg.text or "").split()
     command = command.split("@")[0]
+    if command == "/status":
+        return await public_ui.page(msg.from_user.id,"status")
+    if recipient_id is None:
+        return
     if command == "/retry_failed":
         retried = 0
         for row in db.execute(
@@ -711,30 +745,6 @@ async def on_control(msg):
             "Уведомления о своих сообщениях выключены" if enabled else "Уведомления о своих сообщениях включены",
         )
         return
-    account_lines = []
-    for account_id, destination in routes.items():
-        if destination != recipient_id:
-            continue
-        rows = db.execute(
-            "SELECT enabled FROM connections WHERE account_id=? ORDER BY enabled DESC", (account_id,)
-        ).fetchall()
-        state = "активно" if any(row["enabled"] for row in rows) else "отключено" if rows else "ещё не обнаружено"
-        account_lines.append(f"• {account_labels[account_id]} ({account_id}): {state}")
-    queue_count = db.execute(
-        "SELECT COUNT(*) FROM outbox WHERE recipient_id=? AND failed=0", (recipient_id,)
-    ).fetchone()[0]
-    failed_count = db.execute(
-        "SELECT COUNT(*) FROM outbox WHERE recipient_id=? AND failed=1", (recipient_id,)
-    ).fetchone()[0]
-    db_files = [db_path, Path(str(db_path) + "-wal"), Path(str(db_path) + "-shm")]
-    db_size = sum(path.stat().st_size for path in db_files if path.exists())
-    mode = "только чужие" if only_others_enabled(recipient_id) else "все сообщения"
-    await bot.send_message(
-        msg.chat.id,
-        "Состояние бота:\n" + "\n".join(account_lines)
-        + f"\nФильтр: {mode}\nОчередь уведомлений: {queue_count}"
-        + f"\nТребуют внимания: {failed_count}\nБаза: {db_size / 1024 / 1024:.2f} МБ",
-    )
 
 
 def enqueue_html_notification(recipient_id, text):
@@ -891,6 +901,8 @@ async def dispatch_incoming(uid, payload):
             # Do not let the SDK swallow a receipt-processing exception: the
             # durable worker must retry it before advancing its checkpoint.
             await stars_payments.successful(types.Message.de_json(raw['message']))
+        elif (raw.get('message') or {}).get('refunded_payment'):
+            stars_payments.refunded(types.Message.de_json(raw['message']))
         elif raw.get('subscription'):
             stars_payments.subscription_changed(types.BotSubscriptionUpdated.de_json(raw['subscription']), uid)
         elif 'business_connection' in raw:
@@ -967,9 +979,9 @@ async def send_rich_text(
         rich, plain = legacy_notification(event,record,body,after)
     chosen=saved_emoji(recipient_id,event)
     if chosen:
-        symbol='🗑' if event=='delete' else '✏️'
-        rich=rich.replace(escape(symbol),emoji_html(chosen['emoji_id'],chosen['alt']),1)
-        plain=plain.replace(symbol,chosen['alt'],1)
+        import re as emoji_pattern
+        rich=emoji_pattern.sub(r'^<tg-emoji\b[^>]*>.*?</tg-emoji>',
+            lambda _:emoji_html(chosen['emoji_id'],chosen['alt']),rich,count=1)
     after_text = after or ""
     if record.get('_first_delete'):
         from product_copy import FIRST_DELETE_NOTE
@@ -1245,6 +1257,10 @@ async def maintain_storage():
                 ('data_confirmations','expires_at<?',(now,)),
                 ('referral_ui_requests','expires_at<?',(now-86400,)),
                 ('referral_day_grants','granted_at<?',(now-90*86400,)),
+                ('web_sessions','expires_at<?',(now,)),
+                ('web_login_challenges','expires_at<?',(now-3600,)),
+                ('email_otp_codes','expires_at<?',(now-3600,)),
+                ('subscription_notices',"kind IN ('d1','quiet7','soon3','expired') AND attempted_at<?",(now-365*86400,)),
             ]
             for table,where,args in policies:
                 if db.execute('SELECT 1 FROM sqlite_master WHERE name=?',(table,)).fetchone():
@@ -1262,8 +1278,9 @@ async def maintain_storage():
             db.execute("INSERT OR REPLACE INTO business_stats_progress VALUES('maintenance_at',?)",(int(time.time()),))
             db.commit()
         except Exception as exc:
+            log.error('Очистка хранилища отложена (%s)',
+                      getattr(exc, 'sqlite_errorname', type(exc).__name__))
             db.rollback()
-            log.error('Очистка хранилища отложена (%s)',type(exc).__name__)
         await asyncio.sleep(60)
 
 
@@ -1277,7 +1294,10 @@ async def main():
     maintenance = asyncio.create_task(maintain_storage())
     payment_worker = asyncio.create_task(billing.reconcile())
     subscription_worker = asyncio.create_task(subscription_notices.run())
+    admin_worker = asyncio.create_task(admin_console.run())
     web_runner = None
+    payment_bot_app = None
+    payment_bot_task = None
     try:
         await profile_monitor.start()
         if os.getenv('WEBAPP_URL'):
@@ -1288,32 +1308,48 @@ async def main():
                                             int(os.getenv('WEBAPP_PORT', '8080')),
                                             os.getenv('WEBAPP_SSL_CERT'), os.getenv('WEBAPP_SSL_KEY'),
                                             profile_module=profile_monitor, product=product, inbox=inbox,
-                                            memberships=memberships, billing=billing,growth_admin=growth_admin)
+                                            memberships=memberships, billing=billing, growth_admin=growth_admin,
+                                            web_auth=web_auth)
             log.info('Mini App запущен на порту %s', os.getenv('WEBAPP_PORT', '8080'))
+        if os.getenv('PAYMENT_BOT_TOKEN') and os.getenv('PAYMENT_BOT_EMBEDDED') == '1':
+            from payment_bot import PaymentBotApp
+            payment_bot_app = PaymentBotApp(
+                os.environ['PAYMENT_BOT_TOKEN'], db, routes, memberships, billing,
+                access=access, product=product, admin_ids=admin_ids,
+                test_user_id=int(os.getenv('SUBSCRIPTION_TEST_USER_ID') or '0'),
+                stars_enabled=os.getenv('STARS_PAYMENTS_ENABLED') != '0',
+                main_bot_username=os.getenv('BOT_USERNAME') or '',
+            )
+            payment_bot_task = asyncio.create_task(payment_bot_app.poll(), name='payment-bot')
         # The name is managed in BotFather. Reapplying it on each restart can
         # hit Telegram's long setMyName flood limit and must not stop polling.
         try:
-            await bot.set_my_commands([
-                types.BotCommand("check", "Проверить сообщения"),
-                types.BotCommand("status", "Состояние подключения"),
-                types.BotCommand("chatstats", "Открыть статистику"),
-                types.BotCommand("wrapped", "Карточки с итогами переписок"),
-                types.BotCommand("subscription", "Подписка и Пробник Pro"),
-                types.BotCommand("paysupport", "Помощь с оплатой"),
-            ])
+            from bot_design import command_menu
+            await bot.set_my_commands(command_menu())
+            await bot.set_my_commands(command_menu(),scope=types.BotCommandScopeAllPrivateChats())
+            await bot.set_my_commands(command_menu(),scope=types.BotCommandScopeAllPrivateChats(),language_code='ru')
         except Exception as exc:
             log.warning('Меню команд не обновлено (%s); продолжаю запуск', type(exc).__name__)
         log.info("Бот запущен")
         await durable_polling()
     finally:
+        if payment_bot_task is not None:
+            payment_bot_task.cancel()
         worker.cancel()
         recovery.cancel()
         maintenance.cancel()
         offsite.cancel()
         payment_worker.cancel()
         subscription_worker.cancel()
-        await asyncio.gather(worker, recovery, maintenance, offsite, payment_worker, subscription_worker, return_exceptions=True)
+        admin_worker.cancel()
+        tasks_to_await = [worker, recovery, maintenance, offsite, payment_worker, subscription_worker, admin_worker]
+        if payment_bot_task is not None:
+            tasks_to_await.append(payment_bot_task)
+        await asyncio.gather(*tasks_to_await, return_exceptions=True)
+        if payment_bot_app is not None:
+            await payment_bot_app.close()
         await subscription_ui.close()
+        await admin_console.close()
         try:
             if web_runner:
                 await web_runner.cleanup()
@@ -1330,4 +1366,9 @@ async def main():
 
 if __name__ == "__main__":
     from shutdown_signals import run_with_signals
-    asyncio.run(run_with_signals(main))
+    from startup_config import InstanceLock
+    instance_lock = InstanceLock(db_path.with_name(db_path.name + ".lock")).acquire()
+    try:
+        asyncio.run(run_with_signals(main))
+    finally:
+        instance_lock.release()

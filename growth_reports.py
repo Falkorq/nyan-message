@@ -35,15 +35,28 @@ class GrowthReport:
         bonuses = {r['owner_id']:r['pro_until'] for r in self.db.execute('SELECT owner_id,pro_until FROM membership_bonuses')}
         referrals = {r['owner_id']:r['pro_until'] for r in self.db.execute('SELECT owner_id,pro_until FROM membership_referral_bonuses')}
         overrides = {r['owner_id']:dict(r) for r in self.db.execute('SELECT * FROM membership_test_overrides')}
+        manual = ({r['owner_id']:dict(r) for r in self.db.execute('SELECT * FROM membership_manual_terms')}
+                  if self.db.execute("SELECT 1 FROM sqlite_master WHERE name='membership_manual_terms'").fetchone()
+                  else {})
         for u in users.values():
             m = memberships.get(u['user_id'],{})
             test = overrides.get(u['user_id'])
+            term = manual.get(u['user_id'])
             u['internal'] = u['user_id'] in self.internal_ids
-            u['pro_until'] = test['pro_until'] if test else max(m.get('pro_until',0),bonuses.get(u['user_id'],0),referrals.get(u['user_id'],0))
-            u['complimentary'] = bool(m.get('complimentary')) and not test
+            base = max(m.get('pro_until',0),bonuses.get(u['user_id'],0),referrals.get(u['user_id'],0))
+            if test:
+                u['pro_until'] = test['pro_until']
+            elif term and term['mode']=='exact':
+                u['pro_until'] = term['pro_until']
+            else:
+                u['pro_until'] = max(base, term['pro_until'] if term else 0)
+            u['gift'] = bool(m.get('complimentary')) and not test
+            u['complimentary'] = u['gift'] and not (term and term['mode'] == 'exact')
             u['test_mode'] = test is not None
+            u['manual_until'] = term['pro_until'] if term else 0
+            u['manual_mode'] = term['mode'] if term else None
             u['plan'] = ('pro' if test['mode']=='pro' and test['pro_until']>self.now else 'free') if test else (
-                'pro' if m.get('complimentary') or u['pro_until']>self.now else 'free')
+                'pro' if (m.get('complimentary') and not (term and term['mode']=='exact')) or u['pro_until']>self.now else 'free')
         by_user = defaultdict(list)
         for order in paid:
             by_user[order['owner_id']].append(order)

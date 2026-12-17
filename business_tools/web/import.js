@@ -4,12 +4,16 @@
   const progress=$('import-progress'), preview=$('import-preview'), error=$('import-error');
   let job=null, busy=false, timer=null;
   const importDate=value=>new Date(value*1000).toLocaleDateString('ru-RU',{timeZone:'Europe/Moscow',day:'numeric',month:'short',year:'numeric'});
-  function message(text){error.textContent=text || '';error.hidden=!text;}
+  function message(text){
+    error.textContent=text || '';error.hidden=!text;
+    if(text){file.setAttribute('aria-invalid','true');file.setAttribute('aria-describedby','import-error');}
+    else{file.removeAttribute('aria-invalid');file.removeAttribute('aria-describedby');}
+  }
   async function request(path,method='GET'){
     const deadline=requestDeadline(null,20000);
     try{
-      const response=await fetch(path,{method,headers:{Authorization:`tma ${tg?.initData || ''}`},cache:'no-store',signal:deadline.signal});
-      let data;try{data=await response.json();}catch{throw Error('Сервис временно недоступен. Повтори позже.');}
+      const response=await fetch(path,{method,credentials:'same-origin',headers:authHeaders(method),cache:'no-store',signal:deadline.signal});
+      const data=await parseJsonResponse(response,'Сервис временно недоступен. Повтори позже.');
       if(!response.ok && data.code==='pro_required')window.nyanProGate?.();
       if(!response.ok)throw Error(data.error || 'Не удалось выполнить запрос.');
       return data;
@@ -31,6 +35,7 @@
     const p=job.preview;
     if(p){
       preview.append(node('h3',p.name),rows([['Сообщений',fmt(p.messages)],['От тебя',fmt(p.own)],['От собеседника',fmt(p.peer)],['Период',`${importDate(p.first_at)} — ${importDate(p.last_at)}`]]));
+      if(p.unsupported)preview.append(node('p',`Пропущено записей: ${fmt(p.unsupported)}. Telegram не сохранил их содержимое в экспорте, поэтому они не войдут в статистику.`));
     }
     if(job.state==='reading')progress.textContent='Проверяем экспорт…';
     if(job.state==='preview')progress.textContent='Файл проверен. Подтверди добавление в статистику.';
@@ -48,6 +53,8 @@
     closeSheets();showSheet('import-sheet');message('');
     const accounts=state.overview?.accounts || [];
     account.replaceChildren(...accounts.map(a=>{const o=node('option',a.name);o.value=a.id;return o;}));
+    account.hidden=accounts.length<=1;
+    if(accounts.length>1)account.removeAttribute('aria-hidden');else account.setAttribute('aria-hidden','true');
     const selected=$('account').value;if(selected)account.value=selected;
     if(!accounts.length){message('Дождись загрузки подключения.');$('import-upload').disabled=true;return;}
     if(!busy)await poll();
@@ -61,12 +68,15 @@
     if(!account.value){message('Для импорта нужно подключение к боту.');return;}
     busy=true;message('');$('import-upload').disabled=true;progress.textContent='Загружаем файл…';
     const xhr=new XMLHttpRequest();xhr.open('POST',`/api/import/preview?account=${encodeURIComponent(account.value)}`);
-    xhr.setRequestHeader('Authorization',`tma ${tg?.initData || ''}`);xhr.timeout=180000;
+    xhr.withCredentials=true;
+    if(tg?.initData)xhr.setRequestHeader('Authorization',`tma ${tg.initData}`);
+    else if(state.auth?.csrfToken)xhr.setRequestHeader('X-CSRF-Token',state.auth.csrfToken);
+    xhr.timeout=180000;
     xhr.upload.onprogress=e=>{progress.textContent=e.lengthComputable?(e.loaded===e.total?'Проверяем экспорт…':`Загружаем файл: ${Math.round(100*e.loaded/e.total)}%`):'Загружаем файл…';};
     const fail=text=>{busy=false;job=null;paint();message(text);};
     xhr.onload=()=>{
       let data;try{data=JSON.parse(xhr.responseText);}catch{fail('Сервис не принял файл. Проверь соединение и попробуй ещё раз.');return;}
-      if(xhr.status<200 || xhr.status>=300){fail(data.error || 'Не удалось проверить экспорт.');return;}
+      if(xhr.status<200 || xhr.status>=300){if(data?.code==='pro_required')window.nyanProGate?.();fail(data.error || 'Не удалось проверить экспорт.');return;}
       busy=false;job=data;paint();
     };
     xhr.onerror=()=>fail('Не удалось загрузить файл. Проверь соединение и открой импорт ещё раз.');

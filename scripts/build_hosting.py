@@ -12,7 +12,7 @@ from urllib.parse import urlsplit, unquote, parse_qs
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 ROOT=Path(__file__).resolve().parents[1]
-ASSET_EXTENSIONS={'.py','.js','.css','.html','.svg','.ttf','.otf','.woff','.woff2','.png','.jpg','.jpeg','.webp','.txt'}
+ASSET_EXTENSIONS={'.py','.js','.css','.html','.svg','.ttf','.otf','.woff','.woff2','.png','.jpg','.jpeg','.webp','.txt','.json'}
 
 
 class References(HTMLParser):
@@ -34,7 +34,34 @@ def instruction(archive,release_date,static_version):
 приложения: `app.py` лежит в корне, папки модулей и ресурсов сохранены.
 Версия статических CSS/JS: `{static_version}`.
 
+Включено исправление импорта истории от 13 ноября 2026: записи
+`unsupported`, для которых Telegram не сохранил автора, время и содержимое,
+пропускаются при проверке и импорте. Остальные сообщения добавляются,
+а число пропущенных записей видно до подтверждения и после завершения.
+После обновления нажми «Настройки → Оформление → Перезагрузить приложение»,
+чтобы обновить кеш import.js. Повторная загрузка не считает сообщения дважды.
+
 Минимум: Python 3.11. Проверены Python 3.11.16 и 3.14.4.
+Полировка Mini App: архив читает все доступные сохранённые сообщения,
+включая обычные, и показывает их лентой с правками/удалениями и историей.
+Это чтение существующих зашифрованных данных, не восстановление уже удалённых
+retention записей и не импорт текстов из статистики. Старый JSONL экспорт
+остаётся журналом событий. Для поиска используются продолжаемые страницы
+с общим бюджетом расшифровок. Исправлена первая загрузка доступных аватарок.
+В статистике сохранены переключатели и кеш соответствующего чата/периода/
+автора, чтобы повторное открытие не очищало весь экран. Сетка метрик,
+главное число и контраст упорядочены; обычная строка счётчика под «Чаты»
+удалена. Период экспорта выбирается списком, PNG содержит фирменный логотип.
+Для этой версии обязательны polish.css, archive_feed.py и оба PNG логотипа.
+В /admin добавлены пользователи, ручное управление сроком Pro и рассылки.
+Доступ — только настроенным администраторам в личном чате. Ручной отзыв
+Pro не отменяет автосписание Stars. Новая оплата снимает exact-ограничение,
+после чего учитываются сохранённые бонусы и пожизненный доступ.
+Рассылка: обычный текст, предпросмотр, подтверждение версии, аудитория,
+пауза/отмена и прогресс. Неопределённый результат не повторяется автоматически.
+Отказ от новостей доступен пользователю в /notifications и не влияет на
+уведомления о переписке. Запускай один экземпляр приложения с этой БД.
+Служебные таблицы создаются автоматически; SQL вручную применять не нужно.
 Исправлены область аккаунта, поиск, фильтры, страницы и экспорт архива,
 гонки профилей, копирование частичных дней, восстановление worker оплаты,
 порционная очистка/backfill и адресное удаление входящей очереди.
@@ -65,6 +92,23 @@ WEBAPP_URL в .env оставь корневым адресом без query-п�
 Это не меняет фото самого Telegram-бота: его при необходимости установи
 отдельно через BotFather. Сборка не обращается к Telegram.
 
+Баннеры меню, возможностей Pro, приглашений и помощи целиком созданы imagegen
+по образцу пользователя, включая шрифты и композицию. Арты Ваниллы
+использованы как входные изображения. Готовые PNG установлены без SVG-сборки
+и без наложения текста после генерации. Статусы, настройки, оплата, данные, списки профилей и
+служебные экраны работают текстом. Старая декоративная картинка удаляется
+при переходе к текстовому экрану после успешной отправки нового сообщения.
+Реальные версии фото профилей и вложения уведомлений сохранены.
+connect.jpg остаётся отдельной инструкцией со скриншотами Telegram.
+Оформление бота использует только TgAndroidIcons: общий конструктор
+кнопок и публичный каталог ID включены в релиз. При отказе Telegram
+иконки убираются целиком, обычные декоративные эмодзи не подставляются.
+Команда /menu — первая в новом меню; /help открывает помощь. Внутренние
+разделы имеют возврат в меню, заголовки и важные статусы выделены жирным.
+Список команд обновится при обычном запуске после установки этого архива:
+общий список, список личных чатов и его русская локализация. Ограничения
+setMyCommands не останавливают бот. /status открывает пользовательский экран.
+
 В архиве нет `.env`, баз SQLite, WAL/SHM, ключей, Telegram-сессий,
 пользовательских фото, резервных копий и локальных тестов/отчётов.
 `test_subscription_ui.py` включён намеренно: приложение импортирует эту
@@ -81,9 +125,9 @@ WEBAPP_URL в .env оставь корневым адресом без query-п�
    это однократная синхронная миграция ДО включения приёма. При повреждённом
    payload запуск остановится; нужно сохранить базу и устранить ошибку,
    не очищать очередь и не помечать миграцию успешно завершённой вручную.
-   Если хостинг ещё не перешёл на storage v2, его миграцию нужно выполнить
-   отдельно по инструкции именно для исходной версии; этот ZIP не содержит
-   инструментов офлайн-миграции и не запускает её автоматически.
+   Если хостинг ещё не перешёл на storage v2, выполни миграцию отдельно по
+   инструкции; сам процесс запуска `app.py` не запускает офлайн-миграцию
+   автоматически (корневые утилиты входят в пакет, но вызываются вручную).
 3. Обнови зависимости штатным способом панели или командой
    `python -m pip install -r requirements.txt -c requirements-tested-311.txt`.
    В constraints записаны версии полного прогона на Python 3.11.16.
@@ -147,13 +191,18 @@ def main():
                 raise ValueError('Credential pattern in '+name)
         if path.suffix=='.py':ast.parse(data.decode('utf-8-sig'),filename=name,feature_version=(3,11))
         content[name]=data;source_hashes[name]=digest(data)
-    for name in ('app.py','runtime_version.py','storage_maintenance.py','mini_app_links.py','requirements.txt','requirements-tested-311.txt','test_subscription_ui.py','business_tools/web_engagement.py','business_tools/web_preferences.py','business_tools/web/material.js',
+    for name in ('business_tools/chat_export.py','business_tools/export_import.py','business_tools/export_web.py','business_tools/web/import.js','business_tools/archive_feed.py','business_tools/web/polish.css','assets/branding/nyan-message-logo-dark.png','assets/branding/nyan-message-logo-light.png','admin_console.py','admin_store.py','admin_broadcast.py','admin_texts.py','app.py','runtime_version.py','storage_maintenance.py','mini_app_links.py','ui_messages.py','bot_design.py','requirements.txt','requirements-tested-311.txt','test_subscription_ui.py','business_tools/web_engagement.py','business_tools/web_preferences.py','business_tools/web/material.js',
+                 'assets/banners/menu.png','assets/banners/pro.png','assets/banners/referrals.png','assets/banners/help.png','assets/banners/connect.jpg','assets/emoji/TgAndroidIcons.json',
                  'assets/branding/nyan-message-avatar.png','business_tools/web/nyan-message-logo.svg',
                  'business_tools/web/nyan-message-logo-light.svg',
+                 'assets/branding/nyan-message-wordmark-card-dark.png',
+                 'assets/branding/nyan-message-wordmark-card-light.png',
                  'business_tools/web/nyan-message-splash-mobile.svg','business_tools/web/nyan-message-splash-desktop.svg',
                  'notification_digest.py','notification_unseen.py','notification_content.py','notification_health.py','notification_capabilities.py',
                  'notification_storm.py','notification_actions.py','lifecycle_engagement.py','lifecycle_metrics.py','product_copy.py','product_status.py',
                  'business_tools/emoji_media.py','business_tools/web_onboarding.py','business_tools/seed_history.py',
+                 'business_tools/web_keys.py','payment_bot.py','web_auth.py','site_pages.py',
+                 'business_tools/web/landing.css','business_tools/web/landing.js','business_tools/web/site_app.js',
                  'business_tools/web/lottie_light.min.js','business_tools/web/lottie-LICENSE.txt'):
         if name not in content:raise ValueError('Required runtime file missing: '+name)
 

@@ -35,13 +35,11 @@ and not (http.host eq "stats.nyaaa.moe" and starts_with(http.request.uri.path, "
 
 После изменения полностью закрой Mini App и открой из бота заново. Проверка считается успешной, когда статистика открылась внутри Telegram. Без авторизации нормальный ответ `/api/overview` — JSON с кодом 401, а не HTML-проверка.
 
-## Обновление приложения
+## Проверка и состояние в коде
 
-1. В панели хостинга останови бота.
-2. Загрузи ZIP с исправлением, распакуй в корень проекта с заменой файлов.
-3. Запусти бота и заново открой Mini App.
+Классификация ответов Cloudflare (Challenge по `cf-mitigated`, блокировка `403`, серверные ошибки, некорректный JSON) и совместимый `AbortController` с таймером (без `AbortSignal.any()` / `AbortSignal.timeout()`) **уже встроены** в актуальные `business_tools/web/app.js` и `business_tools/web/index.html` — отдельный хотфикс-архив для этого больше не требуется. Заголовок вкладки обновляется даже при ошибке загрузки.
 
-Архив не содержит `.env`, базу, Telegram-сессии и сертификаты. Исправление показывает отдельно проверку Cloudflare, блокировку 403, серверные ошибки и некорректный JSON; оно не меняет настройки Cloudflare автоматически. Заголовок вкладки теперь обновляется даже при ошибке загрузки.
+Если проблема воспроизводится в браузере, обновите кэш Mini App («Настройки → Оформление → Перезагрузить приложение») или полностью закройте и снова откройте его из бота. При обновлении архивом хостинга существующие `.env`, база, Telegram-сессии и сертификаты не затрагиваются; настройки Cloudflare автоматически кодом не меняются.
 
 Документация: [определение Challenge по cf-mitigated](https://developers.cloudflare.com/cloudflare-challenges/challenge-types/challenge-pages/detect-response/), [Bot Fight Mode и его ограничения](https://developers.cloudflare.com/bots/get-started/bot-fight-mode/), [Skip rules](https://developers.cloudflare.com/waf/custom-rules/skip/).
 # iPhone на iOS 16: интерфейс открывается, но запросов статистики нет

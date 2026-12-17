@@ -30,8 +30,13 @@ class ScreenHTML(str):
 
 def screen(title, body='', icon_name=None):
     heading = (icon(icon_name) + ' ') if icon_name else ''
+    formatted=escape(body).lstrip('\n')
+    for label in ('Сообщений:','Правок:','Удалений:','Баланс:','Приглашено друзей:','Тариф:','Статус:'):
+        formatted=re.sub(r'(?m)^'+re.escape(label),'<b>'+label+'</b>',formatted)
+    for phrase in ('Сохранение на паузе.','Новые сообщения сохраняются.','Сохранение приостановлено.','Сохранение возобновлено.'):
+        formatted=formatted.replace(phrase,'<b>'+phrase+'</b>')
     return ScreenHTML(heading + '<b>' + escape(title) + '</b>' +
-                      ('\n' + escape(body) if body else ''))
+                      ('\n\n' + formatted if body else ''))
 
 
 def menu_html(text):
@@ -47,8 +52,8 @@ def menu_html(text):
 
 
 def without_custom_emoji(value):
-    """Retain Unicode fallbacks and all other formatting on an eligibility error."""
-    return re.sub(r'</?tg-emoji\b[^>]*>', '', value)
+    """Drop decorative icons on eligibility errors, retaining readable HTML."""
+    return re.sub(r'<tg-emoji\b[^>]*>.*?</tg-emoji>[ \t]*', '', value,flags=re.S)
 
 
 class _VisibleText(HTMLParser):

@@ -63,7 +63,7 @@ class TestSubscriptionUI:
         kb.row(payment_button('Назад', 'bill:menu'))
         text=payment_text(text)
         if self.renderer is not None:
-            return await self.renderer.send(actor, text, banner='menu', parse_mode='HTML', reply_markup=kb)
+            return await self.renderer.send(actor, text, parse_mode='HTML', reply_markup=kb)
         await self.bot.send_message(actor, text, parse_mode='HTML', reply_markup=kb)
 
     def register(self):

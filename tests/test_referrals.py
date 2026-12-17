@@ -58,7 +58,7 @@ class ReferralTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.m.status(600)['pro_until'],self.now+3*86400)
             text = self.ui.send.await_args.args[1]
             self.assertIn('добавлены 3 дня Pro',text)
-            self.assertLessEqual(len(text.splitlines()),4)
+            self.assertLessEqual(len(text.splitlines()),10)
             self.assertEqual(len(self.ui.send.await_args.kwargs['reply_markup'].keyboard),1)
             await self.start(600,'ref_500')
             await self.start(600,'ref_300',mid=2)

@@ -58,6 +58,7 @@ class ReferralUITests(unittest.IsolatedAsyncioTestCase):
 
     async def test_share_uses_own_link_and_has_a_working_inline_disabled_fallback(self):
         await self.ui.screen(500)
+        self.assertEqual(self.renderer.send.await_args.kwargs['banner'],'referrals')
         buttons = self.buttons()
         self.assertEqual(next(b for b in buttons if b.text=='Поделиться').switch_inline_query,'ref')
         self.assertEqual(next(b for b in buttons if b.text=='Скопировать ссылку').copy_text.text,'https://t.me/SyntheticNyanBot?start=ref_500')

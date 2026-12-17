@@ -77,7 +77,6 @@
   function fakeCard(chat){
     const data = sample(chat);
     const card = node('div',undefined,'demo-card');
-    card.append(node('p','ДЕМО · НЕ НАСТОЯЩАЯ КАРТОЧКА','demo-card-kicker'));
     const head = node('div',undefined,'demo-card-head');
     head.append(demo.hideAvatars?node('span','?','avatar demo-card-avatar demo-card-avatar-hidden'):avatar(chat));
     const title = node('div',undefined,'demo-card-title');
@@ -109,7 +108,9 @@
   function detail(chat){
     const data = sample(chat);
     const box = node('div',undefined,'demo-detail');
-    box.append(banner(),button('← К демо-чатам',()=>{demo.chat=null;demo.card=false;render();},'demo-back'));
+    const backBtn = button('К демо-чатам',()=>{demo.chat=null;demo.card=false;render();},'demo-back');
+    backBtn.prepend(icon('arrow-left'));
+    box.append(banner(),backBtn);
     const head = node('div',undefined,'demo-chat-head');
     head.append(avatar(chat),node('h2',chat.name),node('p',periodLabel[demo.period]+' · вымышленный чат','note'));
     box.append(head);
@@ -125,7 +126,6 @@
     }else{
       box.append(eventCards(chat));
     }
-    box.append(node('p','Демонстрация использует только вымышленные данные и не меняет твой аккаунт.','note'));
     return box;
   }
 

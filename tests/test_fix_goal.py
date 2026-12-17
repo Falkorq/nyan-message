@@ -388,9 +388,10 @@ class TimeoutFixTests(unittest.IsolatedAsyncioTestCase):
         class Content:
             async def iter_chunked(self,size):
                 yield b'{';await asyncio.sleep(1)
+        from business_tools.web_keys import ACTOR_KEY, OWNER_KEY
         class Request(dict):
             query={'account':'100'};content_length=None;content=Content()
-        request=Request(owner=1,actor=100)
+        request=Request({OWNER_KEY:1,ACTOR_KEY:100})
         original=asyncio.timeout
         with patch('business_tools.export_web.asyncio.timeout',side_effect=lambda seconds:original(.001)):
             with self.assertRaises(web.HTTPBadRequest) as failure:

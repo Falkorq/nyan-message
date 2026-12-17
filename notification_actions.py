@@ -1,4 +1,5 @@
 """One-time next actions after a delivered edit/delete notification."""
+from bot_design import premium_button
 import os
 import time
 from telebot import types
@@ -11,9 +12,9 @@ def notification_keyboard(db, owner):
     kb = types.InlineKeyboardMarkup()
     url = os.getenv('WEBAPP_URL', '').strip()
     if url:
-        kb.row(types.InlineKeyboardButton('Открыть статистику', web_app=types.WebAppInfo(mini_app_url(url))))
+        kb.row(premium_button('Открыть статистику', web_app=types.WebAppInfo(mini_app_url(url))))
     else:
-        kb.row(types.InlineKeyboardButton('Открыть статистику', callback_data='ny:stats'))
+        kb.row(premium_button('Открыть статистику', callback_data='ny:stats'))
     return kb
 
 
@@ -55,9 +56,9 @@ def media_caption(record):
 def connection_notice(enabled):
     kb = types.InlineKeyboardMarkup()
     if enabled:
-        kb.row(types.InlineKeyboardButton('Проверить сообщения', callback_data='ny:check'))
+        kb.row(premium_button('Проверить сообщения', callback_data='ny:check'))
         url=os.getenv('WEBAPP_URL','').strip()
-        kb.row(types.InlineKeyboardButton('Открыть статистику', **({'web_app':types.WebAppInfo(mini_app_url(url))} if url else {'callback_data':'ny:stats'})))
+        kb.row(premium_button('Открыть статистику', **({'web_app':types.WebAppInfo(mini_app_url(url))} if url else {'callback_data':'ny:stats'})))
         return '<b>Аккаунт подключён</b>\nСообщения из выбранных чатов будут появляться в статистике. Проверим, что всё работает?', kb
-    kb.row(types.InlineKeyboardButton('Подключить аккаунт', callback_data='ny:connect'))
+    kb.row(premium_button('Подключить аккаунт', callback_data='ny:connect'))
     return 'Аккаунт отключён. Новые сообщения не сохраняются — подключи его снова.', kb

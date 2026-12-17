@@ -19,12 +19,12 @@ SQLite остаётся. Очистка `maintain_storage` выполняетс�
 | `profile_photo_cleanup` | Транзакционный журнал удаления файлов; cleanup_files до 500 за проход, повторы до успеха; путь проверяется внутри PROFILE_DATA_DIR |
 | `business_stats_ui` | 7 дней; maintenance |
 | `business_self_deletions` | 1 день; maintenance |
-| `business_avatar_cache` | Отрицательный кэш до expires_at; изображения до expires_at + 7 дней, лимит 500 записей и 128 KiB на изображение; maintenance и сервис аватарок |
+| `business_avatar_cache` | Отрицательный кэш до expires_at; изображения до expires_at + 7 дней, лимит 500 записей и 48 KiB на изображение (`MAX_IMAGE_BYTES = 48 * 1024`); maintenance и сервис аватарок |
 | `data_confirmations` | До expires_at; maintenance |
 | `referral_ui_requests` | До expires_at + 1 день; maintenance; удаление данных также инвалидирует подтверждения |
 | `referral_day_grants` | 90 дней; maintenance. Для лимита нужны 30 дней; activated_at в attribution сохраняет однократность пары |
-| `growth_events` | 90 дней; Growth.prune |
-| `growth_visits`, `growth_daily` | 180 дней; Growth.prune |
+| `growth_events` | 90 дней; `Growth.prune(batch=250)` (батчированное удаление по индексу `growth_events_at`) |
+| `growth_visits`, `growth_daily` | 180 дней; `Growth.prune(batch=250)` (по индексу `growth_visits_at`) |
 | `message_versions` | Компактные ключи версии/удаления до удаления владельцем; не очищать по сроку тел сообщений |
 | `business_chat_stats`, `business_stats_days`, `business_stats_words`, `business_stats_daily`, `business_stats_chat_metrics`, `business_stats_imported`, `business_import_sources`, `business_history_seeds` | Накопленные итоги, защита от повторного импорта, факт импорта чата и одна отметка бесшовной копии истории на пару чатов — до удаления владельцем. Временное окно графика не является сроком хранения агрегатов. `business_stats_side_words` живёт 600 дней, затем остаётся `business_stats_words` |
 | `account_state`, `observation_intervals`, `connections` | Состояние доступа, интервалы покрытия и минимальные ID; удаление переписки сохраняет барьер повторного сбора |
@@ -42,6 +42,11 @@ SQLite остаётся. Очистка `maintain_storage` выполняетс�
 | `referral_attributions`, `referral_start_intents` | Связь и доказательство первого запуска, однократность пары; сохраняются после удаления истории |
 | `referral_wallet_entries`, `referral_reward_state`, `referral_withdrawals`, `referral_withdrawal_events` | Финансовые права и аудит. Ledger и события неизменяемы; коррекции только новыми записями, отрицательного баланса нет |
 | `subscription_notices` | Ключи однократной доставки: чеки, D5, отмена, срок. Не удалять по возрасту, иначе возможна повторная отправка после рестарта |
+| `web_sessions` | Браузерные сессии (только SHA-256 хеш токена и CSRF-токен); 30 дней TTL (`expires_at`), очистка в `maintain_storage`, мгновенный сброс при logout / отзыве доступа / `/data` стирании |
+| `web_login_challenges` | Одноразовые запросы входа через бота (`/start weblogin_<token>`); 5 минут TTL (`expires_at`), очистка в `maintain_storage` и при `/data` стирании |
+| `user_emails` | Привязанный e-mail для входа в браузерную статистику; хранится до отвязки пользователем или удаления данных (`/data`) |
+| `email_otp_codes` | Одноразовые 6-значные HMAC-хеши кодов входа/привязки почты; 10 минут TTL (`expires_at`), очистка в `maintain_storage` и при `/data` стирании |
+| `payment_bot_checkpoint` | Singleton-строка `last_update_id` для отдельного платёжного бота (`payment_bot.py`); обновляется на месте |
 
 Временный импорт не имеет отдельной SQL-таблицы: зашифрованный TemporaryFile,
 ключ в памяти, закрытие после обработки/отмены и тайм-аут ожидания 10 минут.
@@ -60,6 +65,10 @@ SQLite `sqlite_sequence` — внутренний счётчик AUTOINCREMENT, 
 При предупреждении проверь обслуживание, очереди, фото и копии, перенеси
 проверенный бэкап вне диска. VACUUM требует отдельного окна и достаточного
 временного места; не запускать его автоматически на почти полном диске.
+
+Очистка `delete_batches` удаляет по 250 строк за проход с `asyncio.sleep(0)`.
+Замечания по индексам и батчингу (`STOR-02`: 11 столбцов очистки без ведущих индексов
+и синхронный `Growth.prune()`) отражены в [PROJECT_REVIEW_2026-12-17.md](PROJECT_REVIEW_2026-12-17.md).
 
 Проверки: реальная maintenance-функция на синтетической БД; сохранение
 атрибуции после очистки старых дней; реальные SQLite WAL/SHM без изменения
@@ -88,3 +97,16 @@ seen/version guard, очередей, фото и удаления владел�
 пакетами по 50 до включения приёма. Повреждённый payload останавливает
 миграцию, не помечается успешно перенесённым. Стирание использует SQL-отбор
 и не расшифровывает очередь. Это добавляет метаданные, но не открытый текст.
+# Административные функции, 2026-11-09
+
+`membership_manual_terms` хранит текущую ручную настройку срока до её явного
+снятия; истёкший exact нельзя удалять автоматически: это восстановит скрытый
+оплаченный срок. `admin_audit` хранится 365 дней. `admin_sessions` и
+`admin_nonces` удаляются после expires_at. `broadcast_jobs` и связанные
+`broadcast_recipients` удаляются через 180 дней после завершения/отмены;
+черновики и активные задания автоматически не удаляются. `broadcast_optouts`
+хранят отказ до явного включения новостей пользователем.
+`broadcast_runtime` — одна техническая запись глобальной паузы Telegram 429.
+Очистку выполняет AdminStore.cleanup при работе админского worker раз в час.
+Рассылки содержат только обычный текст; собственные тексты пользователей из
+переписки в очередь не копируются.

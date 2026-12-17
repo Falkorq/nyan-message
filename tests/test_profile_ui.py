@@ -7,7 +7,8 @@ class InlineButtonTests(unittest.TestCase):
     def test_regular_text_is_kept_without_custom_id(self):
         value = button("Неизвестная кнопка", "test").to_dict()
         self.assertEqual(value["text"], "Неизвестная кнопка")
-        self.assertNotIn("icon_custom_emoji_id", value)
+        from bot_design import PACK_IDS
+        self.assertIn(value['icon_custom_emoji_id'],PACK_IDS)
 
     def test_custom_icon_is_used_without_duplicate_unicode_icon(self):
         value = button("📡 Наблюдение", "test").to_dict()

@@ -29,6 +29,35 @@ def source(value):
 
 
 class ExportReaderTests(unittest.TestCase):
+    def test_unsupported_placeholders_do_not_reject_other_messages(self):
+        data = export()
+        data['messages'].insert(0, dict(id=90, type='unsupported'))
+        data['messages'].insert(2, dict(id=91, type='service', action='phone_call'))
+        data['messages'].append(dict(id=92, type='unsupported'))
+        preview = inspect_export(source(data), 100)
+        self.assertEqual((preview['entries'], preview['messages'], preview['service'], preview['unsupported']),
+                         (6, 3, 1, 2))
+        self.assertEqual((preview['own'], preview['peer']), (2, 1))
+        normalized = list(records(source(data), preview))
+        self.assertEqual([mid for mid, _ in normalized], [1, 2, 3])
+        self.assertEqual((preview['first_at'], preview['last_at']),
+                         (normalized[0][1]['sent_at'], normalized[-1][1]['sent_at']))
+
+    def test_unknown_or_missing_record_types_still_reject_export(self):
+        for kind in ('new_unknown_type', None, '', 123, ['unsupported']):
+            data = export()
+            data['messages'].append(dict(id=90, type=kind))
+            with self.subTest(kind=kind), self.assertRaisesRegex(ExportError, 'Неизвестный тип записи'):
+                inspect_export(source(data), 100)
+
+    def test_placeholders_cannot_satisfy_account_or_message_checks(self):
+        for messages in ([dict(id=90, type='unsupported')],
+                         [dict(id=90, type='unsupported', from_id='user100'),
+                          dict(id=1, type='message', from_id='user200',
+                               date_unixtime=str(int(time.time())-1000), text='peer')]):
+            with self.subTest(messages=messages), self.assertRaisesRegex(ExportError, 'нет сообщений выбранного аккаунта'):
+                inspect_export(source(export(messages=messages)), 100)
+
     def test_streams_utf8_bom_entities_captions_service_rich_and_duration(self):
         data = export()
         data['messages'][0]['text'] = ['Привет ',dict(type='bold',text='мир 🔔'),dict(type='text_link',text='ссылка',href='https://invalid.test')]
@@ -204,6 +233,23 @@ class ImportApiTests(unittest.IsolatedAsyncioTestCase):
         result=await self.wait();self.assertEqual((result['added'],result['skipped']),(0,3))
         self.assertEqual((await self.client.get('/api/import',headers=self.auth(300))).status,200)
         self.assertEqual(await (await self.client.get('/api/import',headers=self.auth(300))).json(),{})
+
+    async def test_unsupported_export_preview_import_and_repeat(self):
+        data = export()
+        data['messages'].insert(1, dict(id=90, type='unsupported'))
+        data['messages'].append(dict(id=91, type='unsupported'))
+        for added, skipped in ((3, 0), (0, 3)):
+            response = await self.upload(data)
+            self.assertEqual(response.status, 200, await response.text())
+            job = await response.json()
+            self.assertEqual(job['preview']['unsupported'], 2)
+            self.assertEqual(job['preview']['messages'], 3)
+            await self.client.post('/api/import/'+job['id']+'/start', headers=self.auth())
+            result = await self.wait()
+            self.assertEqual((result['state'], result['processed'], result['added'], result['skipped']),
+                             ('done', 3, added, skipped))
+        self.assertEqual(self.h.repo.stat(1, 100, 200)[0]['total_messages'], 3)
+        self.assertEqual(self.h.db.execute('SELECT COUNT(*) FROM outbox').fetchone()[0], 0)
 
     async def test_cancel_preview_wrong_account_malformed_and_erasure_barrier(self):
         response=await self.client.post('/api/import/preview?account=300',data=source(export()).read(),headers=self.auth())

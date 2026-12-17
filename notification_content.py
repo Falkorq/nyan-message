@@ -22,7 +22,12 @@ def _decorated(name):
 
 
 def _decorated_plain(name):
-    return DECORATIONS[name][1]
+    return ''
+
+
+def _event_decoration(event):
+    emoji_id,alt=('5879896690210639947','🗑') if event=='delete' else ('5839380464116175529','✏️')
+    return f'<tg-emoji emoji-id="{emoji_id}">{alt}</tg-emoji>'
 
 
 def capture_metadata(msg, cipher):
@@ -161,7 +166,7 @@ def render_notification(event, record, body, after=None, new=None):
     own_chat = record.get('chat_id') == record.get('sender_id')
     # Telegram identifies the message's author, not the person who deleted it.
     action = 'удалено' if event == 'delete' else 'отредактировано'
-    heading = ('🗑 ' if event == 'delete' else '✏️ ') + name + ': сообщение ' + action
+    heading = name + ': сообщение ' + action
     if not own_chat:
         heading += ' в «' + chat + '»'
     def content(r, value, limit):
@@ -177,8 +182,8 @@ def render_notification(event, record, body, after=None, new=None):
         diff = word_diff(body, after or '') if record.get('type')=='text' and not record.get('entities') and not new.get('entities') else None
         rich_body = diff or (_decorated('before') + ' <b>Было:</b>\n' + content(record, body, 700)
                              + '\n\n' + _decorated('after') + ' <b>Стало:</b>\n' + content(new, after or '', 700))
-        plain_body = (_decorated_plain('before') + ' Было:\n' + body[:700]
-                      + '\n\n' + _decorated_plain('after') + ' Стало:\n' + (after or '')[:700])
+        plain_body = (_decorated_plain('before') + 'Было:\n' + body[:700]
+                      + '\n\n' + _decorated_plain('after') + 'Стало:\n' + (after or '')[:700])
     else:
         rich_body, plain_body = content(record, body, 1500), body[:1500]
     reply = record.get('reply')
@@ -191,18 +196,18 @@ def render_notification(event, record, body, after=None, new=None):
         meta.append('@' + username)
     meta.append(event_time(record))
     footer = ' · '.join(meta)
-    return escape(heading) + '\n\n' + rich_body + '\n\n' + escape(footer), heading + '\n\n' + plain_body + '\n\n' + footer
+    return _event_decoration(event)+' <b>'+escape(heading)+'</b>' + '\n\n' + rich_body + '\n\n' + escape(footer), heading + '\n\n' + plain_body + '\n\n' + footer
 
 
 def legacy_notification(event, record, body, after=None):
     """Independent escape-only fallback if the richer formatter fails."""
-    heading='🗑 Удалено сообщение' if event=='delete' else '✏️ Правка сообщения'
-    content=((_decorated_plain('before') + ' Было:\n' + body[:700]
-              + '\n\n' + _decorated_plain('after') + ' Стало:\n' + (after or '')[:700])
+    heading='Удалено сообщение' if event=='delete' else 'Правка сообщения'
+    content=((_decorated_plain('before') + 'Было:\n' + body[:700]
+              + '\n\n' + _decorated_plain('after') + 'Стало:\n' + (after or '')[:700])
              if event=='edit' else body[:1500])
     meta=str(record.get('name') or 'Собеседник')[:60]+' · '+str(record.get('chat_name') or 'чат')[:100]
     plain=heading+'\n\n'+content+'\n\n'+meta
-    return escape(plain),plain
+    return _event_decoration(event)+' '+escape(plain),plain
 
 
 def visible_length(value):

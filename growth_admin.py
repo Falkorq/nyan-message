@@ -1,4 +1,5 @@
 """Owner-only acquisition and customer reporting, inside the existing Mini App."""
+from bot_design import premium_button
 import asyncio
 import csv
 import io
@@ -14,11 +15,13 @@ from growth_reports import GrowthReport
 from billing_icons import payment_button
 from referral_wallet import WalletError
 from mini_app_links import mini_app_url
+from business_tools.web_keys import ACTOR_KEY
 
 
 class GrowthAdmin:
     def __init__(self, growth, bot=None, renderer=None):
         self.growth,self.bot,self.renderer = growth,bot,renderer
+        self.admin = None
         self.pool = ThreadPoolExecutor(max_workers=2,thread_name_prefix='growth-report')
         self.slots = asyncio.Semaphore(2)
         self.database = next((r[2] for r in growth.db.execute('PRAGMA database_list') if r[1]=='main'),'')
@@ -73,15 +76,17 @@ class GrowthAdmin:
         kb=types.InlineKeyboardMarkup()
         base=os.getenv('WEBAPP_URL','').rstrip('/')
         if base:
-            kb.row(types.InlineKeyboardButton('Открыть панель',web_app=types.WebAppInfo(mini_app_url(base+'/admin'))))
+            kb.row(premium_button('Открыть панель',web_app=types.WebAppInfo(mini_app_url(base+'/admin'))))
         else:
             text+='\n\nДля веб-панели настройте WEBAPP_URL.'
         kb.row(payment_button('7 дней','ga:7'),payment_button('30 дней','ga:30'))
         if getattr(self.growth,'referrals',None) is not None:
-            kb.row(types.InlineKeyboardButton('Заявки на вывод',callback_data='refadmin:menu'))
+            kb.row(premium_button('Заявки на вывод',callback_data='refadmin:menu'))
+        if self.admin is not None:
+            self.admin.add_home_buttons(kb)
         kb.row(payment_button('В меню','ny:menu'))
         if self.renderer:
-            return await self.renderer.send(actor,text,banner='menu',parse_mode='HTML',reply_markup=kb)
+            return await self.renderer.send(actor,text,parse_mode='HTML',reply_markup=kb)
         return await self.bot.send_message(actor,text,parse_mode='HTML',reply_markup=kb)
 
     def register(self):
@@ -105,7 +110,7 @@ class GrowthAdmin:
 def register_growth(app, admin):
     growth=admin.growth
     def params(request):
-        if not growth.authorized(request['actor']):
+        if not growth.authorized(request[ACTOR_KEY]):
             raise web.HTTPForbidden(text='Панель доступна только владельцу.')
         return int(request.query.get('days','30')),request.query.get('internal')=='1'
     async def body(request):
@@ -127,7 +132,7 @@ def register_growth(app, admin):
     async def campaigns(request):
         days,internal=params(request)
         if request.method=='POST':
-            return web.json_response(growth.save_campaign(request['actor'],await body(request)))
+            return web.json_response(growth.save_campaign(request[ACTOR_KEY],await body(request)))
         rows=await admin.read('campaigns',days,internal,request.query.get('attribution','first'))
         for row in rows:
             row['link']=growth.campaign(row['id'])['link']
@@ -136,13 +141,13 @@ def register_growth(app, admin):
         params(request)
         key=request.match_info['campaign']
         if request.method=='PATCH':
-            return web.json_response(growth.save_campaign(request['actor'],await body(request),key))
+            return web.json_response(growth.save_campaign(request[ACTOR_KEY],await body(request),key))
         value=growth.campaign(key)
         value['expenses']=[dict(r) for r in growth.db.execute('SELECT * FROM growth_expenses WHERE campaign_id=? ORDER BY at DESC',(key,))]
         return web.json_response(value)
     async def expense(request):
         params(request)
-        key=growth.add_expense(request['actor'],request.match_info['campaign'],await body(request),request.match_info.get('expense'))
+        key=growth.add_expense(request[ACTOR_KEY],request.match_info['campaign'],await body(request),request.match_info.get('expense'))
         return web.json_response({'id':key})
     async def retention(request):
         _,internal=params(request)
@@ -163,7 +168,7 @@ def register_growth(app, admin):
         params(request)
         data=await body(request)
         try:
-            growth.settlement(request['actor'],request.match_info['order'],data.get('net_rub'))
+            growth.settlement(request[ACTOR_KEY],request.match_info['order'],data.get('net_rub'))
         except WalletError as error:
             if str(error)=='insufficient_balance':
                 raise web.HTTPConflict(text='Нельзя уменьшить награду: средства уже потрачены или зарезервированы. Сначала разберите баланс и заявки на вывод.') from None

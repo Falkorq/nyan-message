@@ -24,8 +24,8 @@ def period_totals(row, metrics, period, now=None):
             'basis': 'retained' if complete else 'detailed', 'complete_scope': complete}
 
 
-def web_chats(repository, owner, account, period, now=None, include_empty=False):
-    rows = repository.filtered_chats(owner, account, 'all', now)
+def web_chats(repository, owner, account, period, now=None, include_empty=False, base_rows=None):
+    rows = [dict(r) for r in base_rows] if base_rows is not None else repository.filtered_chats(owner, account, 'all', now)
     per_chat = {}
     if period != 'all':
         for daily in repository.daily_rows(owner, account, period=period, now=now):
@@ -152,10 +152,11 @@ def enrich_detail(repository, owner, account, chat, period, data, now=None, side
     word_total = data['word_count']
     words_basis = 'detailed'
     if totals['complete_scope'] and side == 'both':
-        words = repository.db.execute('SELECT word,count FROM business_stats_words WHERE account_id=? AND chat_id=? '
-                                      'ORDER BY count DESC,word LIMIT 50 OFFSET ?', (account,chat,page*50)).fetchall()
-        word_total = repository.db.execute('SELECT COUNT(*) FROM business_stats_words WHERE account_id=? AND chat_id=?',
-                                           (account,chat)).fetchone()[0]
+        if period != 'all':
+            words = repository.db.execute('SELECT word,count FROM business_stats_words WHERE account_id=? AND chat_id=? '
+                                          'ORDER BY count DESC,word LIMIT 50 OFFSET ?', (account,chat,page*50)).fetchall()
+            word_total = repository.db.execute('SELECT COUNT(*) FROM business_stats_words WHERE account_id=? AND chat_id=?',
+                                               (account,chat)).fetchone()[0]
         words_basis = 'retained'
     weekdays = [0] * 7
     for day, count in data['days'].items():

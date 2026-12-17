@@ -46,9 +46,11 @@ class Growth:
             event_key TEXT PRIMARY KEY,user_id INTEGER NOT NULL,campaign_id TEXT,at INTEGER NOT NULL,
             is_new INTEGER NOT NULL,registered INTEGER NOT NULL);
           CREATE INDEX IF NOT EXISTS growth_visits_campaign ON growth_visits(campaign_id,at,user_id);
+          CREATE INDEX IF NOT EXISTS growth_visits_at ON growth_visits(at);
           CREATE TABLE IF NOT EXISTS growth_events(
             event_key TEXT PRIMARY KEY,user_id INTEGER NOT NULL,kind TEXT NOT NULL,at INTEGER NOT NULL);
           CREATE INDEX IF NOT EXISTS growth_events_owner ON growth_events(user_id,at,kind);
+          CREATE INDEX IF NOT EXISTS growth_events_at ON growth_events(at);
           CREATE TABLE IF NOT EXISTS growth_daily(
             user_id INTEGER NOT NULL,day TEXT NOT NULL,ui_actions INTEGER NOT NULL DEFAULT 0,
             api_reads INTEGER NOT NULL DEFAULT 0,business_messages INTEGER NOT NULL DEFAULT 0,
@@ -254,9 +256,18 @@ class Growth:
                 'first_seen=NULL,last_ui=NULL,last_business=NULL,connected_at=NULL,activated_at=NULL,'
                 'business_messages=0,edits=0,deletions=0,erased_at=? WHERE user_id=?',(int(time.time()),owner))
 
-    def prune(self, now=None):
+    def prune(self, now=None, batch=250):
         now = int(time.time()) if now is None else int(now)
-        self.db.execute('DELETE FROM growth_events WHERE at<?',(now-90*86400,))
-        self.db.execute('DELETE FROM growth_visits WHERE at<?',(now-180*86400,))
-        self.db.execute('DELETE FROM growth_daily WHERE day<?',(day_of(now-180*86400),))
-        self.db.commit()
+        policies = [
+            ('growth_events', 'at<?', (now - 90 * 86400,)),
+            ('growth_visits', 'at<?', (now - 180 * 86400,)),
+            ('growth_daily', 'day<?', (day_of(now - 180 * 86400),)),
+        ]
+        for table, where, args in policies:
+            while True:
+                removed = self.db.execute(
+                    f'DELETE FROM {table} WHERE rowid IN (SELECT rowid FROM {table} WHERE {where} LIMIT ?)',
+                    (*args, batch)).rowcount
+                self.db.commit()
+                if removed < batch:
+                    break

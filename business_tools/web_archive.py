@@ -4,7 +4,10 @@ import os
 import asyncio
 import time
 from message_archive import MessageArchive
+from .archive_feed import feed_chats as logical_feed_chats
+from .archive_feed import feed_page as logical_feed_page
 from .emoji_media import decode_emoji, MAX_EMOJI_BYTES
+from .web_keys import OWNER_KEY
 
 
 def register_archive(app, repository, calculate, bot=None):
@@ -58,27 +61,47 @@ def register_archive(app, repository, calculate, bot=None):
     def history_data(repo, owner, account, entry, cursor):
         return MessageArchive(repo.db,repo.routes,cipher).history(owner,entry,cursor)
 
+    def logical_chat_data(repo, owner, account, cursor, chat_query="", mode="all"):
+        return logical_feed_chats(repo.db,repo.routes,owner,account,cursor,query=chat_query,mode=mode)
+
+    def logical_page_data(repo, owner, account, chat, cursor, query, mode):
+        return logical_feed_page(repo.db,repo.routes,cipher,owner,account,chat,cursor,query,mode,limit=40)
+
     async def page(request):
         account=request.query.get('account')
         account=int(account) if account and account!='all' else None
         chat=request.query.get('chat')
         chat=int(chat) if chat else None
-        if chat is None and request.query.get('events')!='1':
-            data=await calculate(request,chat_list_data,request['owner'],account,request.query.get('cursor'))
+        logical=(request.query.get('feed')=='logical' and
+                 request.query.get('events')!='1')
+        if logical and chat is None and request.query.get('q','').strip():
+            raise ValueError('archive search requires chat')
+        if logical and chat is None:
+            data=await calculate(request,logical_chat_data,request[OWNER_KEY],account,
+                request.query.get('cursor'),request.query.get('chat_q','').strip(),
+                request.query.get('mode','all'))
+        elif logical:
+            data=await calculate(request,logical_page_data,request[OWNER_KEY],account,chat,
+                request.query.get('cursor'),request.query.get('q','').strip(),
+                request.query.get('mode','all'))
+        elif chat is None and request.query.get('events')!='1':
+            data=await calculate(request,chat_list_data,request[OWNER_KEY],account,request.query.get('cursor'))
         else:
-            data=await calculate(request,page_data,request['owner'],account,chat,
+            data=await calculate(request,page_data,request[OWNER_KEY],account,chat,
                 int(request.query.get('cursor','0')),request.query.get('q','').strip(),
                 request.query.get('mode','all'),request.query.get('events')=='1')
         data=dict(data,retention_days=int(os.getenv('ARCHIVE_RETENTION_DAYS','20')))
+        if logical:
+            data['feed']='logical'
         return web.json_response(data)
 
     async def history(request):
         entry=int(request.match_info['entry'])
         cursor=int(request.query.get('cursor','0'))
         if cursor<0:raise ValueError('Invalid cursor')
-        row=repository.db.execute('SELECT account_id FROM archive_messages WHERE id=? AND owner_id=?',(entry,request['owner'])).fetchone()
+        row=repository.db.execute('SELECT account_id FROM archive_messages WHERE id=? AND owner_id=?',(entry,request[OWNER_KEY])).fetchone()
         if not row:raise web.HTTPNotFound(text='Сообщение недоступно.')
-        data=await calculate(request,history_data,request['owner'],row['account_id'],entry,cursor)
+        data=await calculate(request,history_data,request[OWNER_KEY],row['account_id'],entry,cursor)
         return web.json_response(data)
 
     app.router.add_get('/api/archive',page)

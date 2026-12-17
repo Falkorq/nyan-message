@@ -114,6 +114,7 @@ class AnalyticsRepository:
           account_id INTEGER NOT NULL,chat_id INTEGER NOT NULL,day TEXT NOT NULL,
           side TEXT NOT NULL,word TEXT NOT NULL,count INTEGER NOT NULL,
           PRIMARY KEY(account_id,chat_id,day,side,word));
+        CREATE INDEX IF NOT EXISTS business_side_words_day ON business_stats_side_words(day);
         CREATE TABLE IF NOT EXISTS business_stats_events(
           connection_id TEXT NOT NULL,chat_id INTEGER NOT NULL,message_id INTEGER NOT NULL,
           event TEXT NOT NULL,version TEXT NOT NULL,detected_at INTEGER NOT NULL,
@@ -124,6 +125,7 @@ class AnalyticsRepository:
         CREATE TABLE IF NOT EXISTS business_stats_ui(
           actor_id INTEGER NOT NULL,message_id INTEGER NOT NULL,state TEXT NOT NULL,
           updated_at INTEGER NOT NULL,PRIMARY KEY(actor_id,message_id));
+        CREATE INDEX IF NOT EXISTS business_stats_ui_updated ON business_stats_ui(updated_at);
         """)
         self.db.execute("INSERT OR IGNORE INTO business_stats_progress VALUES('coverage_start',?)", (int(time.time()),))
         self.db.execute("INSERT OR IGNORE INTO business_stats_progress VALUES('schema',2)")
@@ -413,21 +415,24 @@ class AnalyticsRepository:
                                " AND deleted_at IS NULL ORDER BY sent_at DESC,message_id DESC LIMIT 1", args).fetchone()
         unknown = self.db.execute("SELECT COUNT(*) FROM business_stats_seen WHERE account_id=? AND chat_id=? AND detailed=0",
                                   (account_id, chat_id)).fetchone()[0]
-        clauses = ["account_id=?", "chat_id=?", "day<?"]
-        word_args = [account_id, chat_id, day_of(end)]
-        if start is not None:
-            clauses.append("day>=?"); word_args.append(day_of(start))
-        if side in ("o", "p"):
-            clauses.append("side=?"); word_args.append(side)
-        words = self.db.execute("SELECT word,SUM(count) AS count FROM business_stats_side_words WHERE " +
-                                " AND ".join(clauses) + " GROUP BY word ORDER BY count DESC,word LIMIT ? OFFSET ?",
-                                (*word_args, word_limit, max(0, page)*word_limit)).fetchall()
-        word_count = self.db.execute("SELECT COUNT(DISTINCT word) FROM business_stats_side_words WHERE " +
-                                     " AND ".join(clauses), word_args).fetchone()[0]
-        if period == "all" and side == "both":
+        if word_limit <= 0:
+            words, word_count = [], 0
+        elif period == "all" and side == "both":
             words = self.db.execute("SELECT word,count FROM business_stats_words WHERE account_id=? AND chat_id=? "
                                     "ORDER BY count DESC,word LIMIT ? OFFSET ?", (account_id, chat_id, word_limit, max(0,page)*word_limit)).fetchall()
             word_count = self.db.execute("SELECT COUNT(*) FROM business_stats_words WHERE account_id=? AND chat_id=?", (account_id,chat_id)).fetchone()[0]
+        else:
+            clauses = ["account_id=?", "chat_id=?", "day<?"]
+            word_args = [account_id, chat_id, day_of(end)]
+            if start is not None:
+                clauses.append("day>=?"); word_args.append(day_of(start))
+            if side in ("o", "p"):
+                clauses.append("side=?"); word_args.append(side)
+            words = self.db.execute("SELECT word,SUM(count) AS count FROM business_stats_side_words WHERE " +
+                                    " AND ".join(clauses) + " GROUP BY word ORDER BY count DESC,word LIMIT ? OFFSET ?",
+                                    (*word_args, word_limit, max(0, page)*word_limit)).fetchall()
+            word_count = self.db.execute("SELECT COUNT(DISTINCT word) FROM business_stats_side_words WHERE " +
+                                         " AND ".join(clauses), word_args).fetchone()[0]
         progress = dict(self.db.execute("SELECT name,value FROM business_stats_progress"))
         available = self.db.execute("SELECT MIN(sent_at) FROM business_stats_seen WHERE account_id=? AND chat_id=? AND detailed=1", (account_id,chat_id)).fetchone()[0]
         activity_days = [(d,n) for d,n in sorted(days.items()) if n]

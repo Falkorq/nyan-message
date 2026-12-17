@@ -24,6 +24,8 @@ class StorageReleaseTests(unittest.TestCase):
             for path in source.glob('*.py'):shutil.copy2(path,root/path.name)
             for name in ('business_tools','profile_monitor'):
                 shutil.copytree(source/name,root/name,ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
+            (root/'assets/emoji').mkdir(parents=True)
+            shutil.copy2(source/'assets/emoji/TgAndroidIcons.json',root/'assets/emoji/TgAndroidIcons.json')
             key=base64.b64encode(b's'*32).decode()
             env_text=f'BOT_TOKEN=123456789:synthetic_token_for_local_test\nMESSAGE_ENCRYPTION_KEY={key}\nMY_CHAT_ID=1\nMY_ACCOUNT_IDS=100\nBOT_USERNAME=SyntheticNyanBot\nDB_PATH=synthetic.sqlite3\n'
             (root/'.env').write_text(env_text,encoding='utf-8')

@@ -1,17 +1,18 @@
 """Verified Telegram custom emoji from the two operator-selected public packs.
 
 Navigation: https://t.me/addemoji/TgAndroidIcons
-Provider logos: https://t.me/addemoji/nya_app
+Payment actions use the same TgAndroidIcons pack as navigation.
 Verified with getStickerSet and thumbnail inspection on 2026-10-24.
 """
+from bot_design import premium_button
 from telebot import types
 import re
 
 ICONS = {
     'stars': '5958376256788502078',
     'pro': '5807465992363710697',
-    'cryptobot': '5393246306816800237',
-    'xrocket': '5395624069431338543',
+    'cryptobot': '5875465628285931233',
+    'xrocket': '5843553939672274145',
     'back': '5877629862306385808',
     'info': '5879501875341955281',
     'settings': '5877260593903177342',
@@ -26,6 +27,9 @@ ICONS = {
 
 def payment_text(text):
     """One icon in the heading, using the verified TgAndroidIcons pack."""
+    if not text.startswith(('<b>','<tg-emoji')) and '\n' in text:
+        from ui_text import menu_html
+        text=menu_html(text)
     title=re.match(r'<b>([^<]+)</b>',text)
     if not title:
         return text
@@ -78,4 +82,4 @@ def payment_button(text, action=None, *, url=None, provider=None):
     options = {'callback_data': action} if action is not None else {'url': url}
     if key in ICONS:
         options['icon_custom_emoji_id'] = ICONS[key]
-    return types.InlineKeyboardButton(text, **options)
+    return premium_button(text, **options)

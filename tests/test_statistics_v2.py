@@ -416,7 +416,9 @@ class NavigationTests(unittest.IsolatedAsyncioTestCase):
         text=self.bot.edits[-1][2]
         self.assertEqual(text.count('<tg-emoji'),1)
         self.assertNotIn('Длительность без metadata',text)
-        self.assertEqual(len(self.bot.edits[-1][3].to_dict()['inline_keyboard']),3)
+        rows=self.bot.edits[-1][3].to_dict()['inline_keyboard']
+        self.assertEqual(len(rows),4)
+        self.assertEqual(rows[-1][0]['callback_data'],'ny:menu')
 
     async def test_subview_and_page_survive_navigation(self):
         for n in range(1,13):

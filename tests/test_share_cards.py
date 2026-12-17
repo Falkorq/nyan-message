@@ -10,8 +10,9 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from aiohttp.test_utils import TestClient, TestServer
-from PIL import Image
+from PIL import Image, ImageChops
 from business_tools.avatars import AvatarCache
+from business_tools.m3_palette import CARD_COLORS
 from business_tools.repository import BusinessToolsRepository
 from business_tools.service import BusinessToolsService
 from business_tools.ui import BusinessToolsUI
@@ -225,6 +226,45 @@ class CardPrivacyTests(unittest.TestCase):
         self.assertEqual(''.join(c for c,_ in clusters),value)
         self.assertTrue(any(c=='👨‍👩‍👧‍👦' and path==EMOJI for c,path in clusters))
         writer.text(value,(30,30),40,'black',width=1000)
+
+    def test_card_only_wordmark_is_earless_and_wide(self):
+        root=Path(__file__).resolve().parents[1]/'assets'/'branding'
+        for theme in ('dark','light'):
+            with Image.open(root/f'nyan-message-wordmark-card-{theme}.png') as image:
+                alpha=image.getchannel('A')
+                self.assertGreater(image.width,image.height*1.8,theme)
+                # No detached ear-base islands above the letterforms: the first
+                # occupied rows must be continuous, not two separate alpha bands.
+                occupied=[alpha.crop((0,y,image.width,y+1)).getbbox() is not None for y in range(120)]
+                first=occupied.index(True)
+                self.assertLessEqual(first,3,theme)
+                top=alpha.crop((0,first,image.width,first+1)).getbbox()
+                self.assertGreater(top[2]-top[0],image.width*.5,theme)
+                self.assertTrue(all(occupied[first:120]),theme)
+
+    def test_footer_wordmark_is_centred_in_every_template_and_theme(self):
+        contacts=[dict(chat_id=200+i,avatar_account_id=100,display_name=f'Собеседник {i+1}',username=f'peer{i}',
+            total_messages=12000-i*900,peer_messages=7000-i*500,voice=80-i*4,voice_seconds=3600-i*210,
+            deleted=40-i*2,own_deleted=20-i,rankings={'total_messages':{'position':i+1,'state':'same','change':0}})
+            for i in range(10)]
+        data=dict(contacts=contacts,period_label='30 дней',metric='messages',metric_title='Сообщения',scope_label='Все аккаунты',
+            summary=dict(messages=48210,own=26102,peer=22108),hours=[1]*24,mine=dict(voice_seconds=5400,voice_missing=0),
+            coverage=dict(detailed=48210,undetailed=0,partial_period=False,recovering=False))
+        for template in ('top','summary'):
+            for style in ('dark','light'):
+                config=options(dict(template=template,style=style,palette='lavender'))
+                png=render_card(data,config,{})
+                with Image.open(BytesIO(png)) as image:
+                    footer=image.crop((0,1330,1080,1440)).convert('RGB')
+                    background=Image.new('RGB',footer.size,CARD_COLORS['lavender'][style]['surface'])
+                    box=ImageChops.difference(footer,background).getbbox()
+                    self.assertIsNotNone(box,(template,style))
+                    left,top,right,bottom=box
+                    self.assertGreaterEqual(top,0,(template,style,box))
+                    self.assertLessEqual(bottom,90,(template,style,box))
+                    self.assertLessEqual(right-left,200,(template,style,box))
+                    self.assertLessEqual(bottom-top,80,(template,style,box))
+                    self.assertLessEqual(abs((left+right)/2-540),4,(template,style,box))
 
     def test_hidden_names_and_photos_cannot_change_exported_pixels(self):
         data=dict(contacts=[dict(chat_id=200,avatar_account_id=100,display_name='Secret Alice',username='private',total_messages=123)],

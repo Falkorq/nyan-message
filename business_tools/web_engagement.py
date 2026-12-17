@@ -3,6 +3,7 @@ import json
 import asyncio
 import time
 from aiohttp import web
+from .web_keys import OWNER_KEY
 
 EVENTS=frozenset(('pro_example_view','pro_subscription_click'))
 
@@ -17,7 +18,7 @@ def register_engagement(app, product):
             raise ValueError('event')
         tracker=getattr(product,'growth',None)
         if tracker is not None:
-            owner=request['owner'];now=int(time.time())
+            owner=request[OWNER_KEY];now=int(time.time())
             tracker.ui(owner,f'web:{owner}:{data["event"]}:{now//60}',data['event'],now)
         return web.Response(status=204)
     app.router.add_post('/api/engagement',engagement)

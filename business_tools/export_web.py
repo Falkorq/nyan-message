@@ -7,6 +7,9 @@ import time
 from aiohttp import web
 from .chat_export import ExportError, inspect_export, records, MAX_BYTES
 from .export_import import EncryptedUpload, import_batch
+from .web_keys import ACTOR_KEY, OWNER_KEY
+
+SWEEPER_KEY = web.AppKey('import_sweeper', asyncio.Task)
 
 
 def register_import(app, repository, routes, product, invalidate):
@@ -59,7 +62,7 @@ def register_import(app, repository, routes, product, invalidate):
         available()
         clean()
         job = jobs.get(request.match_info['job'])
-        if not job or job['owner'] != request['owner']:
+        if not job or job['owner'] != request[OWNER_KEY]:
             raise web.HTTPNotFound(text='Импорт не найден или истёк. Выберите файл заново.')
         return job
 
@@ -68,16 +71,16 @@ def register_import(app, repository, routes, product, invalidate):
         clean()
         try:
             account = int(request.query.get('account','0'))
-            repository.check_account(request['owner'],account)
+            repository.check_account(request[OWNER_KEY],account)
             barrier = state(account)
-            if any(j['owner']==request['owner'] and j['state'] in ('reading','preview','importing') for j in jobs.values()):
+            if any(j['owner']==request[OWNER_KEY] and j['state'] in ('reading','preview','importing') for j in jobs.values()):
                 raise ExportError('Предыдущий импорт ещё открыт. Завершите его или отмените.')
             if sum('upload' in j for j in jobs.values()) >= 2:
                 raise web.HTTPTooManyRequests(text='Импорт занят. Попробуйте через несколько минут.')
             if request.content_length and request.content_length > MAX_BYTES:
                 raise ExportError('Максимальный размер экспорта — 128 МБ.')
             key = secrets.token_urlsafe(24)
-            job = dict(id=key,state='reading',actor=request['actor'],owner=request['owner'],account=account,
+            job = dict(id=key,state='reading',actor=request[ACTOR_KEY],owner=request[OWNER_KEY],account=account,
                        barrier=barrier,created=time.monotonic(),expires=time.monotonic()+600,upload=EncryptedUpload(),cancel=False,
                        processed=0,added=0,skipped=0)
             jobs[key] = job
@@ -173,7 +176,7 @@ def register_import(app, repository, routes, product, invalidate):
     async def current(request):
         available()
         clean()
-        found = [j for j in jobs.values() if j['owner']==request['owner']]
+        found = [j for j in jobs.values() if j['owner']==request[OWNER_KEY]]
         return web.json_response(public(max(found,key=lambda j:j['created'])) if found else {})
 
     async def cancel(request):
@@ -190,20 +193,19 @@ def register_import(app, repository, routes, product, invalidate):
             clean()
 
     async def startup(app):
-        app[sweeper_key] = asyncio.create_task(sweep())
+        app[SWEEPER_KEY] = asyncio.create_task(sweep())
 
     async def cleanup(app):
-        app[sweeper_key].cancel()
+        app[SWEEPER_KEY].cancel()
         for job in jobs.values():
             job['cancel'] = True
         # Let an in-flight parser thread finish before closing its source.
         await asyncio.gather(*tasks,return_exceptions=True)
-        await asyncio.gather(app[sweeper_key],return_exceptions=True)
+        await asyncio.gather(app[SWEEPER_KEY],return_exceptions=True)
         for job in jobs.values():
             close_upload(job)
         jobs.clear()
 
-    sweeper_key = web.AppKey('import_sweeper',asyncio.Task)
     app.on_startup.append(startup)
     app.on_cleanup.append(cleanup)
     app.router.add_post('/api/import/preview',preview)

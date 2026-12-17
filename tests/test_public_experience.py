@@ -24,10 +24,15 @@ class PublicExperienceTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self.env.stop)
         self.ui = PublicUI(self.h.bot,self.h.db,self.h.routes,{},self.h.product,self.h.inbox,
                            lambda:SimpleNamespace(repo=self.h.repo),lambda:None,MTProtoAccess(self.h.routes,{100}))
+        original=self.ui.send
+        async def capture(actor,text,**kwargs):
+            result=await original(actor,text,**kwargs)
+            self.latest=(text,kwargs['reply_markup'].to_dict()['inline_keyboard'])
+            return result
+        self.ui.send=capture
 
     def last_page(self):
-        call = self.h.bot.send_photo.await_args
-        return call.kwargs['caption'], call.kwargs['reply_markup'].to_dict()['inline_keyboard']
+        return self.latest
 
     async def test_core_pages_have_short_captions_context_actions_and_back(self):
         for page in ('connect','check','status','notifications','data','help','privacy','stats','rules'):
@@ -41,7 +46,8 @@ class PublicExperienceTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn('AES-256',text)
             if page!='stats':
                 self.assertTrue(all('web_app' not in b for row in rows for b in row))
-        self.h.bot.send_message.assert_not_awaited()
+        self.assertEqual(self.h.bot.send_photo.await_count,2)  # Connection guide and public help banner.
+        self.assertEqual(self.h.bot.send_message.await_count,7)
 
     async def test_privacy_is_public_and_links_to_unauthenticated_site(self):
         await self.ui.page(999,'privacy')
@@ -52,6 +58,29 @@ class PublicExperienceTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('ny:erase',str(rows))
         self.assertNotIn('100',text)
 
+    async def test_news_optout_is_owner_scoped_idempotent_and_preserves_collection(self):
+        from admin_store import AdminStore
+        AdminStore(self.h.db)
+        handlers={}
+        self.h.bot.message_handler=lambda **kw:lambda fn:fn
+        def register(**kw):
+            def save(fn):handlers['callback']=fn;return fn
+            return save
+        self.h.bot.callback_query_handler=register
+        self.h.bot.answer_callback_query=AsyncMock()
+        self.ui.register()
+        def call(data,chat=100):
+            return SimpleNamespace(data=data,id='synthetic',from_user=SimpleNamespace(id=100),
+                message=SimpleNamespace(chat=SimpleNamespace(type='private',id=chat)))
+        await handlers['callback'](call('ny:news:off',chat=999))
+        self.assertEqual(self.h.db.execute('SELECT COUNT(*) FROM broadcast_optouts').fetchone()[0],0)
+        for _ in range(2):await handlers['callback'](call('ny:news:off'))
+        self.assertEqual(self.h.db.execute('SELECT owner_id FROM broadcast_optouts').fetchone()[0],1)
+        self.assertTrue(self.h.product.allows(100))
+        self.assertIn('ny:news:on',str(self.last_page()[1]))
+        await handlers['callback'](call('ny:news:on'))
+        self.assertEqual(self.h.db.execute('SELECT COUNT(*) FROM broadcast_optouts').fetchone()[0],0)
+
     async def test_section_titles_are_formatted_and_account_labels_are_escaped(self):
         self.ui.labels[100] = '<b>Untrusted account</b>'
         await self.ui.page(100,'status')
@@ -59,7 +88,7 @@ class PublicExperienceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('<b>Твой аккаунт</b>\n',text)
         self.assertTrue(text.startswith('<tg-emoji '))
         self.assertIn('&lt;b&gt;Untrusted account&lt;/b&gt;',text)
-        self.assertEqual(self.h.bot.send_photo.await_args.kwargs['parse_mode'],'HTML')
+        self.assertEqual(self.h.bot.send_message.await_args.kwargs['parse_mode'],'HTML')
 
     async def test_status_shows_passive_unseen_deletion_count(self):
         self.h.db.execute('INSERT INTO notification_unseen_stats VALUES(1,3,?)',(int(time.time()),))

@@ -106,6 +106,29 @@ class DurableInbox:
         row = self.db.execute('SELECT offset FROM polling_checkpoint WHERE id=1').fetchone()
         return row[0] if row else None
 
+    @staticmethod
+    def _control_lane(raw):
+        if not isinstance(raw, dict):
+            return 'control'
+        for key in ('message', 'edited_message'):
+            msg = raw.get(key)
+            if isinstance(msg, dict):
+                uid = (msg.get('from') or {}).get('id') or (msg.get('chat') or {}).get('id')
+                if isinstance(uid, int):
+                    return f'control:{uid}'
+        for key in ('callback_query', 'pre_checkout_query', 'inline_query'):
+            ev = raw.get(key)
+            if isinstance(ev, dict):
+                uid = (ev.get('from') or {}).get('id')
+                if isinstance(uid, int):
+                    return f'control:{uid}'
+        sub = raw.get('subscription')
+        if isinstance(sub, dict):
+            uid = (sub.get('user') or {}).get('id')
+            if isinstance(uid, int):
+                return f'control:{uid}'
+        return 'control'
+
     def persist(self, updates, normalize):
         """All-or-nothing batch: only a committed batch can advance the next getUpdates."""
         if not updates:
@@ -134,7 +157,7 @@ class DurableInbox:
                     continue
                 body = json.dumps(normalized, ensure_ascii=False)
                 connection=normalized.get('connection_id') or raw.get('business_connection',{}).get('id')
-                lane='business:'+connection if connection else 'control'
+                lane='business:'+connection if connection else self._control_lane(raw)
                 sealed = json.dumps(self.cipher.seal(body, 'incoming'), ensure_ascii=False)
                 self.db.execute('INSERT INTO incoming_updates(update_id,payload,received_at,lane) VALUES(?,?,?,?)',
                                 (uid, sealed, int(time.time()),lane))
@@ -202,19 +225,31 @@ class DurableInbox:
     async def poll(self, get_updates, normalize, priority=None):
         while True:
             try:
-                batch = await get_updates(offset=self.offset, limit=100, timeout=25,
+                stage = 'чтение offset'
+                offset = self.offset
+                stage = 'getUpdates'
+                batch = await get_updates(offset=offset, limit=100, timeout=25,
                                           allowed_updates=ALLOWED_UPDATES, request_timeout=35)
+                stage = 'сохранение обновлений'
                 self.persist(batch, normalize)
                 if priority is not None:
+                    stage = 'обработка приоритетных обновлений'
                     await priority(batch)
+                stage = 'запись receiver_runtime'
                 self.last_poll = int(time.time())
                 self.db.execute('INSERT OR REPLACE INTO receiver_runtime VALUES(1,?)',(self.last_poll,))
                 self.db.commit()
+                stage = 'очистка входящей очереди'
                 self.prune()
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
-                log.error('Приём приостановлен (%s); offset не повышен', type(exc).__name__)
+                if getattr(exc, 'error_code', None) == 409:
+                    log.error('409 Conflict при getUpdates: другой экземпляр бота уже запущен с этим токеном; пауза 15с')
+                    await asyncio.sleep(15)
+                    continue
+                log.error('Приём приостановлен на этапе «%s» (%s)', stage,
+                          getattr(exc, 'sqlite_errorname', type(exc).__name__))
                 await asyncio.sleep(5)
 
     async def work(self, dispatch, normalize=None):
@@ -233,6 +268,16 @@ class DurableInbox:
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
+                code = getattr(exc, 'error_code', None)
+                if code == 429:
+                    delay = max(1, int(((getattr(exc, 'result_json', None) or {}).get('parameters') or {}).get('retry_after', 5)))
+                    self.db.execute(
+                        'UPDATE incoming_updates SET last_error=?,retry_at=? WHERE update_id=?',
+                        ('429', time.time() + delay, row['update_id']))
+                    self.db.commit()
+                    log.warning('Входящее событие %s отложено на %sс из-за 429', row['update_id'], delay)
+                    await asyncio.sleep(.05)
+                    continue
                 self.db.execute('UPDATE incoming_updates SET attempts=attempts+1,last_error=?,retry_at=? WHERE update_id=?',
                                 (type(exc).__name__,time.time()+min(60,2**min(row['attempts'],5)),row['update_id']))
                 if row['attempts']+1 >= self.max_attempts:

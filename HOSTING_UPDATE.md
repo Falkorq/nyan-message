@@ -1,3 +1,11 @@
+> **Исторический снимок релиза от 28.10.2026.** Этот файл описывает пакет `nyan-message-hosting-ux-retention-20261028.zip` и содержит устаревшие параметры (`RETENTION_DAYS=90`, `149 Stars`, `20261027-journey`, СБП «информационно», напоминания за 24 часа, редакция условий `2026-10-25.1`).
+>
+> Актуальная документация:
+> - Обновление хостинга и сборка архивов: [docs/PTERODACTYL_UPDATE.md](docs/PTERODACTYL_UPDATE.md)
+> - Эксплуатация, сроки хранения (`30/20/600` дней) и таблицы: [docs/RELEASE_OPERATIONS.md](docs/RELEASE_OPERATIONS.md), [docs/STORAGE_RETENTION.md](docs/STORAGE_RETENTION.md)
+> - Тарифы и платежи (`199 ⭐` автопродление, Platega СБП + Crypto): [docs/FREEMIUM_PAYMENTS.md](docs/FREEMIUM_PAYMENTS.md)
+> - Сводный аудит проекта от 17.12.2026: [docs/PROJECT_REVIEW_2026-12-17.md](docs/PROJECT_REVIEW_2026-12-17.md)
+
 # Обновление Nyan message · 2026-10-28
 
 Архив: `nyan-message-hosting-ux-retention-20261028.zip`. Это полный текущий код для обновления существующего

@@ -138,10 +138,11 @@ class ReferralWallet:
             raise
         return True
 
-    def record_reward(self, order_id, inviter, amount_kopecks, revision=None, direction='credit'):
+    def record_reward(self, order_id, inviter, amount_kopecks, revision=None, direction='credit', allow_refunded=False):
         """Internal: credit an approved policy result against a paid, attributed order."""
         with self.atomic():
-            order = self.db.execute("SELECT * FROM purchase_orders WHERE id=? AND status='paid' AND credited_at IS NOT NULL",(order_id,)).fetchone()
+            statuses = "('paid','refunded')" if allow_refunded else "('paid')"
+            order = self.db.execute(f"SELECT * FROM purchase_orders WHERE id=? AND status IN {statuses} AND credited_at IS NOT NULL",(order_id,)).fetchone()
             if order is None:
                 raise WalletError('purchase_unavailable')
             link = self.db.execute('SELECT inviter_owner FROM referral_attributions WHERE invitee_owner=?',(order['owner_id'],)).fetchone()

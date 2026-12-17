@@ -82,7 +82,8 @@ main{padding-bottom:calc(184px + var(--app-safe-bottom))}
 .card-more:not([open]) .card-more-actions{display:none}.cards-page .card-more-actions>button{flex:none;width:100%;min-height:48px;text-align:left;padding:12px 14px;border-radius:12px;background:transparent;color:var(--text)}
 
 .card-privacy{margin-top:4px;padding:12px 0;border-top:1px solid var(--line)}.card-privacy .setting-toggle{margin:0;padding:8px 0}.card-privacy .note{font-size:12px;line-height:1.5;margin:6px 0 0}
-#card-preview.updating{opacity:.55}#card-preview{transition:opacity .15s}#cards-sheet .card-export [hidden]{display:none!important}
+#card-preview.updating{opacity:.55}#cards-sheet .card-export [hidden]{display:none!important}
+@media(prefers-reduced-motion:no-preference){#card-preview{transition:opacity .15s}}
 .rank-tied{font-size:12px;color:var(--muted)}.comparison-action{margin-bottom:16px;background:var(--subtle);color:var(--accent)}
 @media(prefers-reduced-motion:reduce){#card-preview{transition:none}}
 
@@ -172,7 +173,8 @@ body[data-page=chats]:not(.in-chat) .scope-bar,body[data-page=archive] .scope-ba
 button:focus-visible,summary:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--md-sys-color-primary);outline-offset:3px}
 button:disabled{opacity:.45;cursor:default}button:active:not(:disabled){transform:none;filter:brightness(.94)}
 /* Rows use a passive pointer state layer; native :active can outlive a swipe. */
-button.chat-row,button.chat-row:active,button.chat-row:hover,button.chat-row:focus{transform:none!important;filter:none!important;scale:none!important;border-radius:12px!important;touch-action:pan-y pinch-zoom;-webkit-tap-highlight-color:transparent;user-select:none;transition:background-color .12s ease}
+button.chat-row,button.chat-row:active,button.chat-row:hover,button.chat-row:focus{transform:none!important;filter:none!important;scale:none!important;border-radius:12px!important;touch-action:pan-y pinch-zoom;-webkit-tap-highlight-color:transparent;user-select:none}
+@media(prefers-reduced-motion:no-preference){button.chat-row{transition:background-color .12s ease}}
 button.chat-row.row-pressed{background:var(--md-sys-color-surface-container-high)!important}
 .chat-row md-ripple{display:none!important}
 .avatar[data-avatar-state]{position:relative}
@@ -360,7 +362,8 @@ footer button{min-height:44px;padding:0 8px;background:transparent;color:var(--m
 .demo-chat-row{width:100%}
 .demo-chat-row .chat-copy{display:flex;flex-direction:column;min-width:0;text-align:left}
 .demo-chat-row .chat-meta{color:var(--muted);white-space:normal}
-.demo-back{align-self:flex-start;min-height:44px;padding:0 12px 0 4px;border-radius:999px;background:transparent;color:var(--md-sys-color-primary);font-size:14px;font-weight:600}
+.demo-back{display:inline-flex;align-items:center;gap:6px;align-self:flex-start;min-height:44px;padding:0 12px 0 4px;border-radius:999px;background:transparent;color:var(--md-sys-color-primary);font-size:14px;font-weight:600}
+.demo-back .ui-icon{width:18px;height:18px}
 .demo-chat-head{display:grid;grid-template-columns:56px minmax(0,1fr);gap:2px 14px;align-items:center;padding:16px;border-radius:20px;background:var(--md-sys-color-surface-container)}
 .demo-chat-head .avatar{grid-row:span 2;width:56px;height:56px;border-radius:50%;font-size:22px;background:var(--md-sys-color-primary-container);color:var(--md-sys-color-on-primary-container);display:grid;place-items:center}
 .demo-chat-head h2{margin:0;font-size:20px;line-height:1.25;overflow-wrap:anywhere}

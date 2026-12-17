@@ -1,4 +1,5 @@
 """Native Telegram Stars invoices using the shared Pro purchase ledger."""
+from bot_design import premium_button
 import asyncio
 import logging
 import hashlib
@@ -15,13 +16,15 @@ log = logging.getLogger(__name__)
 
 
 class StarsPayments:
-    def __init__(self, bot, billing, amount=None):
+    def __init__(self, bot, billing, amount=None, notices=None):
         if amount is None:
             amount = int(os.getenv('PRO_PRICE_STARS', '199'))
         if type(amount) is not int or not 1 <= amount <= 10000:
             raise ValueError('PRO_PRICE_STARS must be an integer between 1 and 10000')
         self.bot, self.billing, self.amount = bot, billing, amount
+        self.notices = notices
         self.db = billing.db
+        self._notified_orders = set()
 
     def active(self, owner):
         row = self.db.execute("SELECT * FROM star_subscriptions WHERE owner_id=? AND state='active' AND paid_until>? ORDER BY paid_until DESC LIMIT 1",
@@ -30,8 +33,8 @@ class StarsPayments:
 
     async def show_invoice(self, actor, order):
         kb = types.InlineKeyboardMarkup()
-        kb.row(types.InlineKeyboardButton('Включить автосписание · ' + order['amount'] + ' ⭐', url=order['pay_url']))
-        await self.bot.send_message(actor, 'Pro · ' + order['amount'] + ' ⭐ каждые 30 дней.\n'
+        kb.row(premium_button('Включить автосписание · ' + order['amount'] + ' Stars', url=order['pay_url']))
+        await self.bot.send_message(actor, 'Pro · ' + order['amount'] + ' Stars каждые 30 дней.\n'
             'Telegram продлевает подписку автоматически. Отключить автосписание можно в /subscription.', reply_markup=kb)
 
     async def create(self, actor, terms):
@@ -140,7 +143,13 @@ class StarsPayments:
             paid = self.db.execute('SELECT pro_until FROM memberships WHERE owner_id=?', (root['owner_id'],)).fetchone()
             bonus = self.db.execute('SELECT pro_until FROM membership_bonuses WHERE owner_id=?', (root['owner_id'],)).fetchone()
             referral = self.db.execute('SELECT pro_until FROM membership_referral_bonuses WHERE owner_id=?', (root['owner_id'],)).fetchone()
-            remaining_until = max(paid[0] if paid else 0, bonus[0] if bonus else 0, referral[0] if referral else 0)
+            manual = self.billing.memberships.manual(root['owner_id'])
+            # A manual floor is time the operator promised on top of the
+            # Telegram schedule. An exact manual date is superseded by the
+            # recurring charge and is handled inside Memberships.credit.
+            manual_until = manual['pro_until'] if manual and manual['mode'] == 'floor' else 0
+            remaining_until = max(paid[0] if paid else 0, bonus[0] if bonus else 0, referral[0] if referral else 0,
+                                  manual_until)
             # Keep pre-existing paid/trial days. Later manual purchases become
             # an offset to Telegram's schedule, rather than moving its billing date.
             offset = sub['entitlement_offset']
@@ -168,13 +177,45 @@ class StarsPayments:
         if order.get('subscription_root'):
             if order['subscription_root'] != order['id']:
                 raise PaymentError('payment_mismatch')
-            self.credit_recurring(order, payment)
+            changed = self.credit_recurring(order, payment)
         else:
             # Old one-off invoices remain payable and idempotent after migration.
-            self.billing.memberships.credit('stars', payment.telegram_payment_charge_id,
+            changed = self.billing.memberships.credit('stars', payment.telegram_payment_charge_id,
                 order['id'], payment.total_amount, payment.currency)
+        notice_key = (order['id'], payment.telegram_payment_charge_id)
+        if not changed and notice_key in self._notified_orders:
+            return False
+        if self.notices is not None:
+            # Asynchronous notice delivery via subscription_notices keeps inbox.done()
+            # decoupled from transient Telegram send failures.
+            if changed:
+                self._notified_orders.add(notice_key)
+                if len(self._notified_orders) > 2048:
+                    self._notified_orders.clear()
+            return changed
         from product_copy import PRO_ACTIVATED
         await self.bot.send_message(message.chat.id, PRO_ACTIVATED, reply_markup=statistics_keyboard(False))
+        self._notified_orders.add(notice_key)
+        if len(self._notified_orders) > 2048:
+            self._notified_orders.clear()
+        return changed
+
+    def refunded(self, message):
+        refund = getattr(message, 'refunded_payment', None)
+        if refund is None:
+            return False
+        charge_id = getattr(refund, 'telegram_payment_charge_id', None)
+        payload = getattr(refund, 'invoice_payload', None)
+        currency = getattr(refund, 'currency', None)
+        if currency and currency != 'XTR':
+            raise PaymentError('payment_mismatch')
+        if not charge_id and not payload:
+            raise PaymentError('payment_mismatch')
+        return self.billing.memberships.refund(
+            'stars',
+            telegram_charge_id=charge_id,
+            order_id=payload,
+        )
 
     def subscription_changed(self, update, update_id):
         sub = self.db.execute('SELECT * FROM star_subscriptions WHERE invoice_payload=?', (update.invoice_payload,)).fetchone()
