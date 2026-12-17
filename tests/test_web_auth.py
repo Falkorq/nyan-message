@@ -111,6 +111,40 @@ class WebAuthApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(out.status, 200)
         self.assertEqual((await self.client.get('/api/overview')).status, 401)
 
+    async def test_telegram_widget_redirect_callback_sets_cookie_without_eval(self):
+        # The login page uses data-auth-url (redirect flow) so CSP does not need 'unsafe-eval'.
+        good = sign_widget(100)
+        good['next'] = '/app?tab=overview'
+        res = await self.client.get('/api/auth/telegram/widget/callback', params=good, allow_redirects=False)
+        self.assertEqual(res.status, 303)
+        self.assertEqual(res.headers['Location'], '/app?tab=overview')
+        cookie = res.cookies.get(SESSION_COOKIE)
+        self.assertIsNotNone(cookie)
+        self.assertTrue(cookie['httponly'])
+        me = await (await self.client.get('/api/auth/me')).json()
+        self.assertTrue(me['authenticated'])
+        self.assertEqual(me['actor'], 100)
+        self.assertEqual(me['method'], 'telegram_widget')
+
+        # Tampered payload → back to /login with an error flag and no session cookie.
+        bad = dict(sign_widget(101), first_name='Tampered')
+        bad_res = await self.client.get('/api/auth/telegram/widget/callback', params=bad, allow_redirects=False)
+        self.assertEqual(bad_res.status, 303)
+        self.assertEqual(bad_res.headers['Location'], '/login?login_error=1')
+        self.assertIsNone(bad_res.cookies.get(SESSION_COOKIE))
+
+        # Off-site next targets are ignored.
+        offsite = sign_widget(100)
+        offsite['next'] = '//evil.example/'
+        off_res = await self.client.get('/api/auth/telegram/widget/callback', params=offsite, allow_redirects=False)
+        self.assertEqual(off_res.status, 303)
+        self.assertEqual(off_res.headers['Location'], '/app')
+
+        # Signed Telegram users without an invitation are sent back to /login.
+        stranger = await self.client.get('/api/auth/telegram/widget/callback', params=sign_widget(102), allow_redirects=False)
+        self.assertEqual(stranger.status, 303)
+        self.assertEqual(stranger.headers['Location'], '/login?login_error=1')
+
     async def test_bot_onetap_challenge_approve_consume_and_deny(self):
         start = await self.client.post('/api/auth/telegram/start')
         self.assertEqual(start.status, 200)

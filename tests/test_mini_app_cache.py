@@ -23,7 +23,7 @@ class EntryLinksTests(unittest.TestCase):
         link=urlsplit(mini_app_url('https://example.test/admin'))
         self.assertEqual(link.path,'/admin')
         self.assertEqual(parse_qs(link.query)['app_version'],[app_version()])
-        self.assertEqual(app_version(),'20261217-v1')
+        self.assertEqual(app_version(),'20261217-v2')
 
 
 class DocumentCacheTests(unittest.IsolatedAsyncioTestCase):
@@ -49,7 +49,7 @@ class DocumentCacheTests(unittest.IsolatedAsyncioTestCase):
         resources=re.findall(r'(?:src|href)="(/[^\"]+\?v=[^\"]+)"',fresh)
         self.assertTrue(resources)
         self.assertTrue(all('&reload=synthetic123' in url for url in resources))
-        self.assertIn('name="nyan-build" content="20261217-v1"',fresh)
+        self.assertIn('name="nyan-build" content="20261217-v2"',fresh)
         invalid=await (await self.client.get('/app',params={'_reload':'<unsafe>"'})).text()
         self.assertNotIn('<unsafe>',invalid)
         self.assertEqual(bootstrap(invalid),bootstrap(normal))

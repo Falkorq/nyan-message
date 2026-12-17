@@ -508,7 +508,7 @@ function pumpArchiveEmoji(){
 function archiveLottie(){
   if(window.lottie)return Promise.resolve(window.lottie);
   if(!archiveLottiePromise)archiveLottiePromise=new Promise((resolve,reject)=>{
-    const script=document.createElement('script');script.src='/lottie_light.min.js?v=20261217-v1';
+    const script=document.createElement('script');script.src='/lottie_light.min.js?v=20261217-v2';
     script.onload=()=>window.lottie?resolve(window.lottie):reject(Error('animation unavailable'));
     script.onerror=()=>{script.remove();archiveLottiePromise=null;reject(Error('animation unavailable'));};document.head.append(script);
   });

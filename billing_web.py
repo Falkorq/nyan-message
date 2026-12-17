@@ -54,7 +54,7 @@ def register_billing(app, billing):
             actions += '<p><a href="' + escape(support, quote=True) + '">Написать в поддержку</a></p>'
         return web.Response(text='<!doctype html><html lang="ru"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
-            '<title>Проверка оплаты · Nyan message</title><link rel="stylesheet" href="/public.css?v=20261217-v1">'
+            '<title>Проверка оплаты · Nyan message</title><link rel="stylesheet" href="/public.css?v=20261217-v2">'
             '</head><body><main class="page"><h1>Оплата обрабатывается…</h1>'
             '<p>Как только платёж подтвердится, Pro включится автоматически в боте и на сайте.</p>'
             + actions + '</main></body></html>', content_type='text/html', headers={'Cache-Control':'no-store'})

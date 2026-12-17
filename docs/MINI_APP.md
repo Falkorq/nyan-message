@@ -119,7 +119,7 @@ Nyan message начинается со списка чатов (`/app`). Осн�
 
 Шрифты **Inter** (`inter-400/600/700.woff2`) и векторный спрайт иконок **`icons.svg`** (`app.js`) включены в проект и обслуживаются с домена приложения (подробности оформления и аватарок — в [web-interface.md](web-interface.md)). Историческое описание мобильных сценариев (октябрь 2026): [MOBILE_UX.md](MOBILE_UX.md).
 
-Актуальная единая версия локальных CSS/JS/шрифтов в `index.html`, `admin.html`, `public_pages.py` и `site_pages.py`: **`20261217-v1`** (все preload и `@font-face` синхронизированы, лишние статические `.ttf`/дубликаты не раздаются веб-сервером). HTML-документы (`index.html`, `admin.html`, `/`, `/login`, `/pay`) отдаются с `Cache-Control: no-store, max-age=0, must-revalidate`, а статические ресурсы с параметром `?v=` — с `Cache-Control: public, max-age=31536000, immutable` (`webapp.py`). После обновления дизайна замените код из архива и перезапустите бот.
+Актуальная единая версия локальных CSS/JS/шрифтов в `index.html`, `admin.html`, `public_pages.py` и `site_pages.py`: **`20261217-v2`** (все preload и `@font-face` синхронизированы, лишние статические `.ttf`/дубликаты не раздаются веб-сервером). HTML-документы (`index.html`, `admin.html`, `/`, `/login`, `/pay`) отдаются с `Cache-Control: no-store, max-age=0, must-revalidate`, а статические ресурсы с параметром `?v=` — с `Cache-Control: public, max-age=31536000, immutable` (`webapp.py`). После обновления дизайна замените код из архива и перезапустите бот.
 DNS, правила Cloudflare, сертификат и существующий `.env` менять не нужно.
 
 Всё время включает сохранённые старые итоги. Ограниченный период также включает

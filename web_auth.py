@@ -537,6 +537,26 @@ def register_web_auth(app, web_auth, memberships=None):
         set_session_cookie(response, request, session['token'])
         return response
 
+    def _safe_next(raw):
+        raw = str(raw or '')
+        if raw.startswith('/') and not raw.startswith('//') and '\\' not in raw:
+            return raw
+        return '/app'
+
+    async def telegram_widget_callback(request):
+        # Redirect flow for the Telegram Login Widget (data-auth-url). Unlike data-onauth,
+        # it needs no eval(), so the page CSP can stay without 'unsafe-eval'.
+        data = {key: value for key, value in request.query.items()}
+        next_path = _safe_next(data.pop('next', '/app'))
+        try:
+            actor_id = verify_telegram_widget(data, web_auth.bot_token)
+            session = web_auth.create_session(actor_id, 'telegram_widget', user_agent=request.headers.get('User-Agent', ''))
+        except Exception:
+            return web.Response(status=303, headers={'Location': '/login?login_error=1'})
+        response = web.Response(status=303, headers={'Location': next_path})
+        set_session_cookie(response, request, session['token'])
+        return response
+
     async def telegram_bot_start(request):
         try:
             challenge = web_auth.start_bot_challenge(client_ip(request))
@@ -637,6 +657,7 @@ def register_web_auth(app, web_auth, memberships=None):
 
     app.router.add_get('/api/auth/me', auth_me)
     app.router.add_post('/api/auth/telegram/widget', telegram_widget)
+    app.router.add_get('/api/auth/telegram/widget/callback', telegram_widget_callback)
     app.router.add_post('/api/auth/telegram/start', telegram_bot_start)
     app.router.add_get('/api/auth/telegram/poll', telegram_bot_poll)
     app.router.add_post('/api/auth/email/login/start', email_login_start)

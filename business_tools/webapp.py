@@ -154,7 +154,7 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
         return data
 
     PUBLIC_API_PATHS = frozenset({
-        '/api/auth/me', '/api/auth/telegram/widget', '/api/auth/telegram/start',
+        '/api/auth/me', '/api/auth/telegram/widget', '/api/auth/telegram/widget/callback', '/api/auth/telegram/start',
         '/api/auth/telegram/poll', '/api/auth/email/login/start',
         '/api/auth/email/login/verify', '/api/auth/logout',
     })

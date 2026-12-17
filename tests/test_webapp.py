@@ -74,7 +74,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.get('/api/overview')).status, 403)
 
     async def test_static_cache_does_not_cache_api_or_html(self):
-        for path in ('/style.css?v=20261217-v1', '/inter-400.woff2?v=20261217-v1', '/nyan-icon.webp?v=20261217-v1'):
+        for path in ('/style.css?v=20261217-v2', '/inter-400.woff2?v=20261217-v2', '/nyan-icon.webp?v=20261217-v2'):
             response = await self.client.get(path)
             self.assertEqual(response.status, 200)
             self.assertEqual(response.headers['Cache-Control'], 'public, max-age=31536000, immutable')

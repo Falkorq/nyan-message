@@ -121,7 +121,7 @@ function brandLogo(){
   const mark=node('span',undefined,'brand-logo');
   for(const [theme,file] of [['light','nyan-message-logo-light.svg'],['dark','nyan-message-logo.svg']]){
     const image=document.createElement('img');image.className='brand-logo-'+theme;
-    image.src='/'+file+'?v=20261217-v1';image.alt='';image.width=1360;image.height=890;mark.append(image);
+    image.src='/'+file+'?v=20261217-v2';image.alt='';image.width=1360;image.height=890;mark.append(image);
   }
   return mark;
 }

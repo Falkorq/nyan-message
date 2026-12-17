@@ -55,14 +55,10 @@
           return;
         }
         if (!me.smtp_configured) $('email-smtp-note').hidden = false;
+        if (new URLSearchParams(location.search).get('login_error')) {
+          showError('Не удалось войти через Telegram. Попробуй ещё раз или войди через бота.');
+        }
         if (me.telegram_login_enabled && me.bot_username) {
-          window.onTelegramAuth = async user => {
-            showError('');
-            try {
-              await apiFetch('/api/auth/telegram/widget', { method: 'POST', body: JSON.stringify(user) });
-              location.replace(safeNext());
-            } catch (err) { showError(err.message); }
-          };
           const slot = $('tg-widget-slot');
           const script = document.createElement('script');
           script.async = true;
@@ -70,7 +66,7 @@
           script.setAttribute('data-telegram-login', me.bot_username);
           script.setAttribute('data-size', 'large');
           script.setAttribute('data-radius', '14');
-          script.setAttribute('data-onauth', 'onTelegramAuth(user)');
+          script.setAttribute('data-auth-url', '/api/auth/telegram/widget/callback?next=' + encodeURIComponent(safeNext()));
           script.setAttribute('data-request-access', 'write');
           slot.replaceChildren(script);
           $('tg-widget-wrap').hidden = false;

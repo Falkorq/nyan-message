@@ -7,7 +7,7 @@ import re
 from memberships import TERMS_VERSION
 from public_pages import PROJECT_CHANNEL_URL, bot_link, public_url, support_contact, support_url
 
-ASSET_VERSION = '20261217-v1'
+ASSET_VERSION = '20261217-v2'
 
 
 def _site_origin(request_origin=''):
