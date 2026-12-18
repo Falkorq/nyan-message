@@ -3,6 +3,7 @@ import json
 import os
 import re
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from aiohttp.test_utils import TestClient, TestServer
@@ -58,6 +59,30 @@ class LandingSeoAndRoutingTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('SoftwareApplication', types)
         self.assertIn('FAQPage', types)
 
+    async def test_landing_serves_brand_artwork_and_masks(self):
+        html = await (await self.client.get('/')).text()
+        css = await (await self.client.get('/landing.css')).text()
+        self.assertNotIn('cat-mark', html)
+        self.assertNotIn('nyan-dusk.webp', html + css)
+        self.assertRegex(html, r'<img\b[^>]*\bsrc="/nyan-message-logo\.svg(?:\?[^"]*)?"')
+        artwork = Path(__file__).resolve().parents[1] / 'design' / 'banners-20261108'
+        for name in ('nyan-menu.jpg', 'nyan-pro.jpg', 'nyan-menu-mask.webp', 'nyan-pro-mask.webp'):
+            with self.subTest(image=name):
+                url = f'/{name}?v=20261217-v7'
+                self.assertIn(url, css if name.endswith('.webp') else html)
+                response = await self.client.get(url)
+                self.assertEqual(response.status, 200)
+                data = await response.read()
+                if name.endswith('.webp'):
+                    self.assertEqual(response.content_type, 'image/webp')
+                    self.assertEqual(data[:4], b'RIFF')
+                    self.assertEqual(data[8:12], b'WEBP')
+                else:
+                    self.assertEqual(response.content_type, 'image/jpeg')
+                    self.assertTrue(data.startswith(b'\xff\xd8\xff'))
+                    source = artwork / name.replace('nyan-', '').replace('.jpg', '-art.jpg')
+                    self.assertEqual(data, source.read_bytes())
+
     async def test_robots_and_sitemap(self):
         with patch.dict(os.environ, {'PUBLIC_SITE_URL': 'https://nyan.example.test'}):
             robots = await self.client.get('/robots.txt')
@@ -85,7 +110,7 @@ class LandingSeoAndRoutingTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn('/site_app.js?v=20261217-v3', text)
 
         # Mini App requests with ?app_version= serve index.html, as does /app.
-        for path in ('/app', '/?app_version=20261217-v3'):
+        for path in ('/app', '/?app_version=20261217-v8'):
             res = await self.client.get(path)
             self.assertEqual(res.status, 200)
             self.assertIn('id="appearance-bootstrap"', await res.text())

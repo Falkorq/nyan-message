@@ -368,7 +368,7 @@ def message_key(msg):
     return (msg.business_connection_id, msg.chat.id, msg.message_id)
 
 
-def record_from_message(msg):
+def record_from_message(msg, reply_markup=None):
     kind = msg.content_type or (
         "paid_media" if getattr(msg, "paid_media", None) else
         "checklist" if getattr(msg, "checklist", None) else "unknown"
@@ -381,9 +381,11 @@ def record_from_message(msg):
         part for part in (getattr(chat, "first_name", None), getattr(chat, "last_name", None)) if part
     )
     chat_name = chat_name or getattr(chat, "username", None) or str(chat.id)
-    from notification_content import capture_metadata, entity_fingerprint
+    from notification_content import capture_inline_keyboard, capture_metadata, entity_fingerprint
+    keyboard_fingerprint, keyboard = capture_inline_keyboard(reply_markup, message_cipher)
     return {
-        "_notification_metadata": capture_metadata(msg, message_cipher),
+        "_notification_metadata": capture_metadata(msg, message_cipher, keyboard),
+        "_inline_keyboard_fingerprint": keyboard_fingerprint,
         "name": (msg.from_user.first_name if msg.from_user else "Пользователь"),
         "sender_id": (msg.from_user.id if msg.from_user else None),
         "username": (getattr(msg.from_user, "username", None) if msg.from_user else None),
@@ -792,12 +794,13 @@ def account_for(connection_id):
 def normalize_update(raw):
     for kind in ('business_message', 'edited_business_message'):
         if kind in raw:
-            msg = types.Message.de_json(raw[kind])
+            message = raw[kind]
+            msg = types.Message.de_json(message)
             return {'kind': kind, 'connection_id': msg.business_connection_id,
                     'account_id': account_for(msg.business_connection_id), 'chat_id': msg.chat.id,
                     'message_id': msg.message_id, 'received_at': int(time.time()*1000),
                     'event_at': (msg.edit_date or msg.date) if kind=='edited_business_message' else msg.date,
-                    'record': record_from_message(msg)}
+                    'record': record_from_message(msg, message.get('reply_markup'))}
     if 'deleted_business_messages' in raw:
         event = raw['deleted_business_messages']
         return dict(kind='delete', connection_id=event['business_connection_id'],
@@ -972,20 +975,66 @@ async def send_rich_text(
     recipient_id, event, title, account_id, record, body, after=None,
     start_part=0, mark_part=None, reply_markup=None,
 ):
-    from notification_content import render_notification, legacy_notification
+    from notification_content import body_fragment, legacy_notification, render_notification, render_rich_notification
+
+    after_text = after or ''
+    chosen = saved_emoji(recipient_id, event)
+    note = ''
+    if record.get('_first_delete'):
+        from product_copy import FIRST_DELETE_NOTE
+        note = FIRST_DELETE_NOTE
+
+    before_limit, before_chunk = (700, 1600) if event == 'edit' else (1500, 1800)
+    after_limit = 700
+
+    def tail_count(value, offset, chunk):
+        return (max(0, len(value) - offset) + chunk - 1) // chunk
+
+    text_parts = 1 + tail_count(body, before_limit, before_chunk)
+    if event == 'edit':
+        text_parts += tail_count(after_text, after_limit, before_chunk)
+
+    if start_part == 0 and text_parts > 1 and callable(getattr(bot, 'send_rich_message', None)):
+        from telebot import asyncio_helper as telegram_api, types as telegram_types
+        from ui_messages import with_icon_keyboard
+
+        try:
+            rich_html = render_rich_notification(event, record, body, after_text, note, chosen)
+        except (ValueError, TypeError, AttributeError, KeyError, RecursionError, OverflowError):
+            rich_html = None
+        if rich_html:
+            message = telegram_types.InputRichMessage(html=rich_html)
+
+            async def send(recipient, message, **options):
+                # The SDK helper returns the accepted result as JSON. Parsing
+                # new response block types after delivery can fail on older SDKs.
+                return await telegram_api.send_rich_message(bot.token, recipient, message, **options)
+
+            async def paced_rich_send(*args, **options):
+                return await limited_send(send, *args, **options)
+
+            try:
+                await with_icon_keyboard(paced_rich_send, recipient_id, message, reply_markup=reply_markup)
+            except ApiTelegramException as exc:
+                method_missing = exc.error_code == 404 and 'not found' in str(exc.description).lower()
+                if exc.error_code != 400 and not method_missing:
+                    raise
+            else:
+                # Use the same progress counter as the regular delivery, so
+                # retries of a subsequent attachment skip the whole text.
+                if mark_part:
+                    mark_part(text_parts)
+                return
+
     try:
         rich, plain = render_notification(event, record, body, after, record.get('_new_record'))
     except Exception:
         rich, plain = legacy_notification(event,record,body,after)
-    chosen=saved_emoji(recipient_id,event)
     if chosen:
         import re as emoji_pattern
         rich=emoji_pattern.sub(r'^<tg-emoji\b[^>]*>.*?</tg-emoji>',
             lambda _:emoji_html(chosen['emoji_id'],chosen['alt']),rich,count=1)
-    after_text = after or ""
-    if record.get('_first_delete'):
-        from product_copy import FIRST_DELETE_NOTE
-        note = FIRST_DELETE_NOTE
+    if note:
         rich += '\n\n' + note
         plain += '\n\n' + note
     if start_part == 0:
@@ -1003,16 +1052,15 @@ async def send_rich_text(
             await limited_send(bot.send_message, recipient_id, plain, reply_markup=reply_markup)
         if mark_part:
             mark_part(1)
-    from notification_content import body_fragment
     continuations = []
     def append_tail(source, value, offset, size, label=''):
         for pos in range(offset, len(value), size):
             continuations.append((label + value[pos:pos+size], escape(label) + body_fragment(source,value,pos,pos+size)))
     if event == "edit":
-        append_tail(record, body, 700, 1600, 'Продолжение «Было»:\n')
-        append_tail(record.get('_new_record') or {}, after_text, 700, 1600, 'Продолжение «Стало»:\n')
+        append_tail(record, body, before_limit, before_chunk, 'Продолжение «Было»:\n')
+        append_tail(record.get('_new_record') or {}, after_text, after_limit, before_chunk, 'Продолжение «Стало»:\n')
     else:
-        append_tail(record, body, 1500, 1800)
+        append_tail(record, body, before_limit, before_chunk)
     for index, (plain_part, rich_part) in enumerate(continuations, start=1):
         if index < start_part:
             continue
@@ -1080,7 +1128,7 @@ async def send_notification(
     payload = message_cipher.open_payload(payload)
     for field in ('old', 'new'):
         if payload.get(field):
-            payload[field] = open_metadata(payload[field], message_cipher)
+            payload[field] = open_metadata(payload[field], message_cipher, include_keyboard=True)
     if payload.get('unseen_count'):
         # Legacy rows from builds with "didn't have time to see" notices are
         # drained silently; the passive counter was already updated on intake.
@@ -1140,6 +1188,10 @@ async def send_notification(
 
 
 async def limited_send(method, recipient, *args, **kwargs):
+    if method == getattr(bot, 'send_message', None):
+        from telebot.types import LinkPreviewOptions
+        if kwargs.get('link_preview_options') is None and not kwargs.get('disable_web_page_preview'):
+            kwargs['link_preview_options'] = LinkPreviewOptions(is_disabled=True)
     if getattr(method,'_nyan_paced',False) is True:
         return await method(recipient,*args,**kwargs)
     await delivery_budget.take(recipient)

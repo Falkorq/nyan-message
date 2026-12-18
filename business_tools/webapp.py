@@ -7,9 +7,11 @@ import sqlite3
 import hashlib
 import hmac
 import json
+import logging
 import os
 import re
 import ssl
+import threading
 import time
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
@@ -33,6 +35,8 @@ from .web_preferences import register_preferences
 from .web_engagement import register_engagement
 from .web_archive import register_archive
 from . import cache_revision
+
+log = logging.getLogger(__name__)
 
 SECTIONS = {'overview': 'Обзор', 'replies': 'Ответы', 'activity': 'Активность',
             'events': 'Удаления и правки', 'media': 'Медиа', 'words': 'Слова',
@@ -83,10 +87,50 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
         web_auth = WebAuth(repository.db, routes, token)
 
     pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix='statistics')
+    # Peer-history seeding can legitimately process a large imported archive.
+    # It must never occupy the two request workers or block the aiohttp loop.
+    seed_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='history-seed')
+    seed_jobs = {}
+    stop_seeds = threading.Event()
     slots = asyncio.Semaphore(2)
     limits = defaultdict(deque)
     cache = OrderedDict()
     database = next((r[2] for r in repository.db.execute('PRAGMA database_list') if r[1]=='main'), '')
+
+    def seed_peer_history(owner):
+        from .repository import BusinessToolsRepository
+        from .seed_history import prepare_peer_seeds
+
+        # A separate connection must observe pauses, erasures and revocations
+        # between batches. Never initialize or migrate the production DB here.
+        db = sqlite3.connect(Path(database).as_uri()+'?mode=rw', uri=True, timeout=.25)
+        try:
+            db.row_factory = sqlite3.Row
+            db.execute('PRAGMA secure_delete=ON')
+            worker = BusinessToolsRepository(db, dict(routes), repository.message_cipher, seed_history=False)
+            asyncio.run(prepare_peer_seeds(worker, owner, stop=stop_seeds, live_routes=routes))
+        finally:
+            db.close()
+
+    def schedule_peer_seed(owner):
+        # Only the aiohttp loop touches this mapping. A disconnected request
+        # must neither cancel shared work nor start another copy of it.
+        if stop_seeds.is_set():
+            return None
+        job = seed_jobs.get(owner)
+        if job is not None and not job.done():
+            return job
+        job = asyncio.get_running_loop().run_in_executor(seed_pool, seed_peer_history, owner)
+        seed_jobs[owner] = job
+
+        def finished(done):
+            if seed_jobs.get(owner) is done:
+                seed_jobs.pop(owner)
+            if not done.cancelled() and (error := done.exception()):
+                log.warning('Peer history deferred (%s)', type(error).__name__)
+
+        job.add_done_callback(finished)
+        return job
 
     async def calculate(request, function, *args):
         owner = request[OWNER_KEY]
@@ -102,6 +146,16 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
         cached = cache.get(key)
         if cached and time.monotonic()-cached[0] < 20:
             return cached[1]
+        if request.path in ('/api/overview','/api/cards/preview') or request.path.startswith('/api/chats/'):
+            if database:
+                # Give small imports a chance to appear immediately. A long or
+                # queued job cannot hold a read slot, even for the first batch.
+                job = schedule_peer_seed(owner)
+                if job is not None:
+                    await asyncio.wait((job,), timeout=.15)
+            else:
+                from .seed_history import prepare_peer_seeds
+                await prepare_peer_seeds(repository, owner)
         try:
             await asyncio.wait_for(slots.acquire(), .15)
         except TimeoutError:
@@ -123,9 +177,6 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
                 db.close()
         deferred=False
         try:
-            if request.path in ('/api/overview','/api/cards/preview') or request.path.startswith('/api/chats/'):
-                from .seed_history import prepare_peer_seeds
-                await prepare_peer_seeds(repository,owner)
             if database:
                 future=asyncio.get_running_loop().run_in_executor(pool,run)
                 try:data=await asyncio.shield(future)
@@ -489,13 +540,17 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
             return web.FileResponse(image)
         if filename not in ('lottie_light.min.js','lottie-LICENSE.txt','archive.js','archive.css','admin.html','admin.js','admin.css','index.html', 'app.js', 'import.js', 'cards.js', 'choices.js', 'pages.js', 'material.js', 'hubs.js', 'demo.js', 'm3-palettes.css', 'redesign.css', 'polish.css', 'style.css', 'public.css', 'landing.css', 'landing.js', 'site_app.js', 'icons.svg',
                             'inter-400.woff2', 'inter-600.woff2', 'inter-700.woff2', 'nyan-icon.webp',
+                            'nyan-menu.jpg', 'nyan-pro.jpg', 'nyan-menu-mask.webp', 'nyan-pro-mask.webp',
+                            'nunito-cyrillic.woff2', 'nunito-latin.woff2',
                             'nyan-message-logo.svg','nyan-message-logo-light.svg'):
             raise web.HTTPNotFound()
         if filename in ('index.html','admin.html'):
             # Always send the document, including requests carrying stale
             # If-None-Match/If-Modified-Since from an embedded WebView.
             return html_document(request,filename)
-        return web.FileResponse(assets / filename)
+        # Some Windows MIME registries do not include WebP.
+        headers = {'Content-Type': 'image/webp'} if filename.endswith('.webp') else None
+        return web.FileResponse(assets / filename, headers=headers)
 
     async def avatar(request):
         owner = request[OWNER_KEY]
@@ -547,6 +602,8 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
     async def close_avatars(app):
         await avatars.close()
         pool.shutdown(wait=False, cancel_futures=True)
+        stop_seeds.set()
+        await asyncio.to_thread(seed_pool.shutdown, wait=True, cancel_futures=True)
 
     app = web.Application(middlewares=[protect], client_max_size=MAX_BYTES)
     register_cards(app, repository, service, avatars, calculate, overview_data, filters)
@@ -555,7 +612,7 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
     from .web_onboarding import register_onboarding
     register_onboarding(app, repository, memberships)
     register_archive(app, repository, calculate, service.bot)
-    register_import(app,repository,routes,product,cache.clear)
+    register_import(app, repository, routes, product, cache.clear, schedule_peer_seed if database else None)
     register_web_auth(app, web_auth, memberships=memberships)
     if billing is not None:
         from billing_web import register_billing

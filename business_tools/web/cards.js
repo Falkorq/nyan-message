@@ -2,8 +2,14 @@
 (() => {
   const dialog=$('cards-sheet'),form=$('cards-form'),preview=$('card-preview');
   let file=null,token=null,url=null,busy=false,sequence=0,controller=null,initialized=false,timer=null,lastCreated=0,lastContext='',submitQueued=false;
-  document.querySelector('.card-more summary').replaceChildren(icon('dots-three'));
-  document.querySelector('.card-more')?.addEventListener('keydown',event=>{if(event.key==='Escape'){const m=event.currentTarget;if(m.open){event.stopPropagation();m.open=false;m.querySelector('summary')?.focus();}}});
+  const more=dialog.querySelector('.card-more'),moreTrigger=more.querySelector('summary');
+  moreTrigger.replaceChildren(icon('dots-three'));
+  dialog.addEventListener('cancel',event=>{
+    if(!more.open)return;
+    event.preventDefault();
+    more.open=false;
+    moreTrigger.focus();
+  });
   const shareSupported=Boolean(navigator.share && navigator.canShare);
   $('card-share').hidden=!shareSupported;
 
@@ -84,7 +90,7 @@
   }
   $('card-action').onclick=()=>{state.cardChat=null;openCards(state.analyticsView==='rankings'?'top':'summary');};$('card-action').prepend(icon('card'));
   document.addEventListener('nyan-open-cards',event=>openCards(event.detail==='top'?'top':'summary'));
-  dialog.addEventListener('close',()=>{clearTimeout(timer);controller?.abort();initialized=false;submitQueued=false;clearPreview();});
+  dialog.addEventListener('close',()=>{clearTimeout(timer);controller?.abort();initialized=false;submitQueued=false;more.open=false;clearPreview();});
   dialog.addEventListener('input',()=>{
     $('card-metric-field').hidden=$('card-template').value==='summary';
     privacyNote();
@@ -136,7 +142,7 @@
     }
   };
   $('card-download').onclick=()=>{
-    if(!file || !url)return;document.querySelector('.card-more').open=false;
+    if(!file || !url)return;more.open=false;
     const a=document.createElement('a');a.href=url;a.download=file.name;document.body.append(a);a.click();a.remove();
     feedback('PNG подготовлен к сохранению. Если Telegram не начал загрузку, отправь карточку в бота.');
   };
@@ -151,7 +157,7 @@
     try{tg.openTelegramLink(`https://t.me/${name}`);tg.close?.();}catch{feedback('Открой чат с Nyan в Telegram — карточка уже там.');}
   }
   $('card-send').onclick=async()=>{
-    if(!token || busy)return;document.querySelector('.card-more').open=false;
+    if(!token || busy)return;more.open=false;
     lock(true);$('card-send').textContent='Отправляем…';
     feedback('Отправляем эту карточку в твой чат с ботом…');feedback('',true);
     const deadline=requestDeadline(null,40000);

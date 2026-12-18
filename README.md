@@ -1,276 +1,184 @@
-![Nyan message: история сообщений в Telegram Business](docs/cover.svg)
+<div align="center">
 
-<p align="center">
-  <strong>Сообщения · история правок · уведомления об удалениях · статистика</strong><br>
-  Telegram Business · Python · SQLite · Mini App · Веб-сайт и браузерный доступ
+<p>
+  <b>English</b> · <a href="README.ru.md">Русский</a>
 </p>
 
-<p align="center">
-  <a href="#первый-запуск">Первый запуск</a> ·
-  <a href="USER_GUIDE.md">Руководство пользователя</a> ·
-  <a href="docs/PROJECT_REVIEW_2026-12-17.md">Аудит и готовность</a> ·
-  <a href="docs/PTERODACTYL_UPDATE.md">Обновление на хостинге</a> ·
-  <a href="docs/PRIVACY.md">Данные и приватность</a>
-</p>
+<h1>Nyan message</h1>
 
-# Nyan message
+**Telegram Business messages → encrypted history, edit diffs & chat analytics.**
 
-Бот для Telegram Business: сохраняет полученные сообщения, показывает изменения текста и присылает уведомления об удалениях. Статистику, архив и импорт можно открывать не только в Telegram Mini App, но и в обычном браузере (`/app`, авторизация через Telegram или привязанную почту с OTP). Веб-сервер также отдаёт SEO-индексируемую стартовую страницу о проекте (`/`), веб-оплату Pro (`/pay`), а подписочный биллинг может работать через выделенного платёжного бота (`payment_bot.py`).
+Self-hosted Telegram Business bot with a Mini App and standalone web workspace
+(`/app`), AES-256-GCM encrypted SQLite archive, deletion & edit notifications,
+chat statistics & wrapped cards, SEO landing & web checkout (`/pay`), and
+encrypted Telegram offsite backups.
 
-Публичная регистрация через `/start` открывает Free: уведомления об удалениях и правках и три счётчика за 7 дней. Pro открывает расширенную статистику, архив с поиском и фильтрами, карточки и импорт истории. Пользователь управляет своими уведомлениями, сбором, привязкой почты и удалением данных через личный чат с ботом и веб-настройки. Основная часть работает без пользовательской MTProto-сессии.
+[![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
+[![Crypto](https://img.shields.io/badge/storage-AES--256--GCM-5B7EC2?style=flat-square)](#encryption--privacy)
+[![UI](https://img.shields.io/badge/UI-Mini_App_%2B_Web-2CA5E0?style=flat-square)](#what-it-does)
+[![Tests](https://img.shields.io/badge/tests-752_passed-2ea44f?style=flat-square)](#tests)
+[![Playwright](https://img.shields.io/badge/Playwright-smoke_QA-2ea44f?style=flat-square)](#tests)
+[![License](https://img.shields.io/badge/license-MIT-2ea44f?style=flat-square)](LICENSE)
 
-> **Статус проекта (обновлено 17.12.2026 после выполнения плана):** функциональная полнота — **97.70%** (было `86.30%`), интегральная готовность к запуску — **94.02%** (было `57.78%`). Закрыты **47/48** задач плана `FIX-01..48` (`FIX-05` / `BOT-01` оставлен без изменений по осознанному решению владельца) и реализованы выделенный платёжный бот, браузерный вход с привязкой почты, оплата на сайте и SEO-лендинг. Проходят **739/739** unit/интеграционных тестов (0 предупреждений), **11/11** сценариев `tests/smoke_archive_statistics.py`, сквозной Playwright-прогон `tests/browser_site_and_web_auth.py` и сборка архива хостинга `scripts/build_hosting.py`. Подробный отчёт и матрица статусов: **[docs/PROJECT_REVIEW_2026-12-17.md](docs/PROJECT_REVIEW_2026-12-17.md)**; эксплуатация: [docs/RELEASE_OPERATIONS.md](docs/RELEASE_OPERATIONS.md).
+<img src="docs/cover.svg" alt="Nyan message — Telegram Business message history, edits, and analytics" width="820" />
 
-Настройка Free / Pro, выделенного платёжного бота (`payment_bot.py`), веб-оплаты (`/pay`), Stars, Platega, Crypto Bot и xRocket: [docs/FREEMIUM_PAYMENTS.md](docs/FREEMIUM_PAYMENTS.md). Stars: 199 ⭐ каждые 30 дней, нативное автопродление Telegram с отменой в боте и автоматической обработкой возвратов `refunded_payment` (`PRO_PRICE_STARS`). Криптопровайдеры по умолчанию выключены (`CRYPTO_PAYMENTS_ENABLED=0`, `CRYPTOPAY_TESTNET=0`, `XROCKET_TESTNET=0`, с preflight-защитой от testnet на боевом домене). Platega принимает разовую оплату СБП (149 ₽) за 30 дней Pro на сайте и в платёжном боте при `PLATEGA_PAYMENTS_ENABLED=1`. Пробник Pro — 7 дней за @nyanPJ, один раз. «Приглашай»: обоим по 3 дня (до 30 реферальных дней за 30 дней), 40% подтверждённой владельцем чистой RUB-выручки на баланс, покупка Pro и ручной вывод от 900 ₽.
+<sub><a href="#quick-start">Quick start</a> · <a href="USER_GUIDE.md">User guide</a> · <a href="docs/PROJECT_REVIEW_2026-12-17.md">Readiness audit</a> · <a href="docs/PRIVACY.md">Privacy &amp; retention</a></sub>
 
-## Возможности
+</div>
 
-| | Что доступно |
-| --- | --- |
-| **История сообщений** | Полученные Business-сообщения, прежний и новый текст при правке, уведомления об удалениях |
-| **Статистика** | Активность по периодам, медиа, слова, ответы, инициатива и рейтинги чатов |
-| **Mini App и браузер** | Статистика и архив в Telegram Mini App и обычном браузере (`/app`, вход через Telegram или email OTP), поиск и фильтры архива, сортировка, закрепления и графики |
-| **Публичный сайт и веб-оплата** | SEO-лендинг о проекте (`/`), `/robots.txt`, `/sitemap.xml`, веб-оплата Pro (`/pay`) и выделенный платёжный бот (`payment_bot.py`) |
-| **Уведомления** | Настройки своих и чужих сообщений, правок и удалений; отдельная пауза доставки |
-| **Управление данными** | Остановка и возобновление сбора, удаление собственных данных с подтверждением |
-| **Доступ по приглашениям** | Выдача и отзыв доступа владельцем, проверка принадлежности аккаунтов и чатов |
-| **Доставка** | Сохранение входящих событий и очереди уведомлений, повтор временных ошибок, учёт ограничений Telegram |
+> [!NOTE]
+> Core Telegram Business tracking, notifications, analytics, Mini App, and web
+> access run on standard Bot API without requiring a personal MTProto user
+> session. Message texts and envelopes are encrypted at rest with
+> `AES-256-GCM` (`Storage v2`) and paired with a durable `erasure-guard.aes`
+> deletion ledger.
 
-При автоматическом сборе бот видит только разрешённые ему Business-чаты и события, которые Telegram передал после подключения. Восстановить несохранённое сообщение нельзя. В уведомлении об удалении указан исходный автор: Telegram не сообщает, кто удалил сообщение.
+## Contents
 
-В Mini App режим **Все аккаунты** объединяет статистику одного собеседника по Telegram ID в общую карточку по доступным пользователю аккаунтам. Фильтр по аккаунту сохраняет отдельные диалоги. Уже сохранённые данные и экспорты объединяются при просмотре, без перезаписи истории; время ответа рассчитывается внутри каждого диалога.
+- [What it does](#what-it-does)
+- [Architecture](#architecture)
+- [Quick start](#quick-start)
+- [Telegram commands](#telegram-commands)
+- [Encryption, privacy & offsite backups](#encryption--privacy)
+- [Tests](#tests)
+- [Project layout](#project-layout)
+- [Documentation](#documentation)
+- [License](#license)
 
-Мониторинг профилей через MTProto доступен отдельной закрытой группе. Обычное приглашение этот доступ не открывает. Создание правил автоудаления отключено; сохранённые правила приостановлены и доступны для удаления через `/mutelist`.
+## What it does
 
-## Первый запуск
+| Capability | What it gives you |
+|---|---|
+| **Edit & deletion alerts** | Captures incoming Telegram Business messages, shows before/after diffs on edits, and notifies on deletions with per-chat & quiet-mode filters |
+| **Mini App + Browser workspace** | Searchable archive, chat timelines, activity charts, response-time analytics, and multi-account unified views in Telegram Mini App or any browser (`/app` via Telegram Login Widget, bot one-tap, or email OTP) |
+| **Wrapped cards & JSON import** | Generates shareable top-contacts / chat summary image cards (`/wrapped`) and imports Telegram Desktop JSON chat exports (up to 128 MB) with deduplication |
+| **Free / Pro & web checkout** | Tiered Free & Pro plans, dedicated payment bot (`payment_bot.py`), web checkout (`/pay`), native Telegram Stars auto-renew + refunds, Platega SBP, optional Crypto Bot / xRocket, and referral wallet |
+| **Encrypted storage & erasure** | `AES-256-GCM` message storage (`NYANDB2`), explicit retention TTLs (`30d` messages / `20d` versions / `600d` stats), user self-deletion with `erasure-guard.aes`, and encrypted multi-part offsite backups |
+| **Durable delivery pipeline** | Persistent `incoming_updates` + `outbox` queues, rate-limit backoff, error quarantine, and graceful `SIGTERM`/`SIGINT` shutdown |
+| **Owner console & growth** | `/admin` bot & web dashboard: user lookup, Pro grants/revokes, segmented broadcasts with preview & progress, ad-campaign funnels, cohort retention, and CSV exports |
 
-Нужны **Python 3.11+**, токен от [BotFather](https://t.me/BotFather) и Telegram-аккаунт с возможностью подключить Business-бота. Для Mini App потребуется HTTPS.
+## Architecture
 
-### 1. Установите код и зависимости
+```mermaid
+flowchart LR
+    subgraph Telegram
+        BIZ["Telegram Business Chats"]
+        USR["Users · Mini App &amp; Bot"]
+        PAY["Dedicated Payment Bot"]
+    end
 
-```sh
-git clone https://github.com/Falkorq/Message-Saver.git
-cd Message-Saver
+    subgraph Core["Nyan message (Python 3.11+)"]
+        APP["app.py · reliable.py<br/>incoming_updates · outbox"]
+        WEB["business_tools/webapp.py<br/>SEO / · /app · /pay · /admin"]
+        ENC["Storage v2 (AES-256-GCM)<br/>SQLite + erasure-guard.aes"]
+        BKP["encrypted_backup.py<br/>offsite_backup.py"]
+    end
+
+    BIZ --> APP
+    USR <--> APP
+    USR <--> WEB
+    PAY <--> ENC
+    APP <--> ENC
+    WEB <--> ENC
+    ENC --> BKP
+    BKP -.->|encrypted ZIP chunks| USR
+```
+
+## Quick start
+
+Requires **Python 3.11+**, a bot token from [@BotFather](https://t.me/BotFather),
+and a Telegram account supporting Business bots (HTTPS required for Mini App).
+
+```bash
+git clone https://github.com/Falkorq/nyan-message.git
+cd nyan-message
 python -m venv .venv
-```
-
-**Windows PowerShell:**
-
-```powershell
-.\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-Copy-Item .env.example .env
-```
-
-**Linux / macOS:**
-
-```sh
-source .venv/bin/activate
+source .venv/bin/activate          # Windows: .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
 cp .env.example .env
 ```
 
-Копируйте `.env.example` только при первой установке, когда рабочего `.env` ещё нет.
+Fill the core variables in `.env` (`BOT_TOKEN`, `MY_CHAT_ID`, `MY_ACCOUNT_IDS`,
+`BOT_USERNAME`, `SUPPORT_CONTACT` — full list in [`.env.example`](.env.example)),
+then generate the storage key and start:
 
-### 2. Заполните `.env`
-
-| Переменная | Значение |
-| --- | --- |
-| `BOT_TOKEN` | Токен вашего бота |
-| `MY_CHAT_ID` | Telegram ID получателя уведомлений |
-| `MY_ACCOUNT_IDS` | ID подключаемых аккаунтов через запятую |
-| `MESSAGE_ENCRYPTION_KEY` | Ключ хранения; при первой установке создайте командой ниже |
-| `BOT_USERNAME` | Username бота для переходов из Mini App и рекламных start-ссылок |
-| `SUPPORT_CONTACT` | Контакт поддержки, по умолчанию `@nyaaa_moe` |
-
-Остальные параметры находятся в [`.env.example`](.env.example). Настройка HTTPS и адреса Mini App описана в [отдельной инструкции](docs/MINI_APP.md).
-
-### 3. Создайте ключ и запустите бот
-
-Для **новой установки**:
-
-```sh
+```bash
 python generate_encryption_key.py
 python app.py
 ```
 
-Генератор записывает ключ в `.env` и не выводит его в консоль. При обновлении сохраняйте существующий ключ: без него нельзя прочитать зашифрованные сообщения и резервные копии. SQLite-базу приложение создаёт при запуске.
+`generate_encryption_key.py` writes `MESSAGE_ENCRYPTION_KEY` directly into
+`.env` without printing it to stdout. Keep a safe offline backup of this key —
+encrypted archives and offsite backups cannot be decrypted without it.
 
-### 4. Подключите Telegram Business
+See [docs/SETUP.md](docs/SETUP.md), [docs/MINI_APP.md](docs/MINI_APP.md), and
+[docs/PTERODACTYL_UPDATE.md](docs/PTERODACTYL_UPDATE.md) for production HTTPS
+and hosting deployment.
 
-Откройте личный чат с ботом, отправьте `/start` и следуйте `/connect`. После подключения проверьте `/status`. Для проверки уведомлений попросите собеседника отправить, изменить и удалить тестовое сообщение в разрешённом чате. Свои правки и удаления по умолчанию не вызывают уведомлений; включить их можно в `/notifications`. Через `/menu` можно открыть настройки и статистику. Старую переписку можно добавить в статистику через **Mini App → Настройки → Данные → Импорт переписки**: один JSON-экспорт личного чата до 128 МБ, с предпросмотром и защитой от повторного подсчёта. Медиа загружать не нужно; тексты в архив сообщений бота не добавляются.
+## Telegram commands
 
-Полная настройка сервера, дополнительных получателей и закрытых функций: [docs/SETUP.md](docs/SETUP.md).
+| Command | Purpose |
+|---|---|
+| `/menu` | Open main menu & status |
+| `/connect` | Step-by-step Telegram Business connection guide |
+| `/status` | Check connection & collection health |
+| `/chatstats` | Open statistics summary & Mini App |
+| `/wrapped` | Render top-contacts / chat recap image card |
+| `/subscription` | Manage Free / Pro plan |
+| `/notifications` | Configure edit/delete alerts or pause delivery |
+| `/data` | Pause/resume collection or erase personal data |
+| `/admin`, `/ads`, `/users` | Owner console, campaign analytics & user management |
+| `/help`, `/privacy`, `/paysupport` | Help, privacy details & billing support |
 
-## Управление в Telegram
+## Encryption & privacy
 
-Кнопка Telegram «Меню» показывает восемь основных команд: `/menu`, `/chatstats`, `/wrapped`, `/subscription`, `/check`, `/status`, `/help`, `/paysupport`. Список обновляется при запуске новой версии бота, включая русскую область личных чатов. Во вложенных экранах есть кнопка «В меню»; отправить `/menu` можно в любой момент.
+- Message texts and raw incoming envelopes are encrypted with `AES-256-GCM`
+  (`message_crypto.py`, `NYANDB2`).
+- Automatic retention cleanup runs on schedule (`RETENTION_DAYS=30`,
+  `ARCHIVE_RETENTION_DAYS=20`, `STATS_DETAIL_RETENTION_DAYS=600`; details in
+  [docs/STORAGE_RETENTION.md](docs/STORAGE_RETENTION.md)).
+- Daily encrypted offsite backups (`BACKUP_CHAT_ID`) send only
+  `database.sqlite3.aes` + `erasure-guard.aes` (chunked ≤ 45 MiB with SHA-256
+  manifests), never `.env`, tokens, or encryption keys. Restore safely via:
 
-| Команда | Назначение |
-| --- | --- |
-| `/menu` | Главное меню |
-| `/connect` | Инструкция подключения Business-аккаунта |
-| `/status` | Состояние подключения и сбора |
-| `/chatstats` | Открыть статистику и Mini App |
-| `/wrapped` | Создать картинку с топом собеседников или итогами переписок |
-| `/subscription` | Подписка Pro |
-| `/check` | Проверить сообщения |
-| `/paysupport` | Помощь с оплатой |
-| `/notifications` | Выбрать уведомления или поставить доставку на паузу |
-| `/data` | Остановить сбор, возобновить его или удалить свои данные |
-| `/id` | Узнать свой Telegram ID |
-| `/help`, `/privacy` | Помощь и сведения о хранении данных |
-
-Владелец управляет приглашениями через `/grant`, `/access` и `/revoke`. Пауза уведомлений оставляет сбор включённым; остановка сбора находится в `/data`. Команды внутри Business-чатов не выполняются.
-
-Дополнительные команды в личном чате с ботом:
-- **Персональные настройки и повторы:** `/style` (пример оформления), `/setemoji delete|edit` (премиум-эмодзи уведомлений), `/only_others on|off` (режим уведомлений о своих сообщениях), `/retry_failed` (повторная постановка ошибок за 7 дней), `/mutelist` (удаление старых отключённых правил автоудаления).
-- **Тестовая подписка и панель владельца:** `/testsub` (ручное переключение Free/Pro для настроенного `SUBSCRIPTION_TEST_USER_ID`), `/admin`, `/ads`, `/users` (панель владельца и аналитика закупов), `/cancel` (сброс активного ввода в админке).
-- **Мониторинг профилей (закрытый доступ):** `/watch`, `/unwatch`, `/watchlist`, `/profile_history`, `/username_history` (доступ только у операторов и явно указанных в `MTPROTO_ALLOWED_USER_IDS`; обычный `/grant` доступ к MTProto не выдаёт).
-
-В `/admin` доступны поиск пользователя, выдача и отзыв Pro, изменение срока,
-точная дата окончания, журнал действий, платежи и рассылки. Отзыв Pro не
-отменяет автопродление Stars. Рассылки поддерживают обычный текст,
- предпросмотр, подтверждение, паузу, отмену и прогресс. Отказ от новостей бота
-находится в `/notifications` и не отключает уведомления о переписке.
-
-Совместимые команды, закрытые профили и сценарии удаления описаны в [руководстве пользователя](USER_GUIDE.md).
-
-## Обновление на хостинге
-
-1. Остановите бот и сохраните резервную копию по инструкции.
-2. Обновите код и зависимости, сохранив рабочие `.env`, ключ, базу, профильные данные и `erasure-guard.aes`.
-3. Укажите `app.py` как файл запуска и проверьте подключение, статистику и доставку уведомлений.
-
-Пошаговая инструкция для **Pterodactyl / NimarkoHost**, резервирование и восстановление: [docs/PTERODACTYL_UPDATE.md](docs/PTERODACTYL_UPDATE.md). При переходе с прежней версии следуйте процедуре миграции из этой инструкции.
-
-## Хранение и ограничения
-
-Тексты сообщений и входящие конверты хранятся с шифрованием AES-GCM. Часть метаданных, агрегатов статистики, слов и профильных данных остаётся открытой в SQLite или файлах. Оператору нужно отдельно обеспечить защиту диска, временных файлов и резервных копий, а также ограничить доступ к ключу.
-
-По умолчанию срок хранения сообщений составляет **30 дней** (`RETENTION_DAYS`), архивных версий — **20 дней** (`ARCHIVE_RETENTION_DAYS`), подробной статистики — **600 дней** (`STATS_DETAIL_RETENTION_DAYS`). Канонический перечень всех таблиц SQLite, сроков хранения и исполнителей очистки описан в [docs/STORAGE_RETENTION.md](docs/STORAGE_RETENTION.md) (см. также [docs/RELEASE_OPERATIONS.md](docs/RELEASE_OPERATIONS.md)). Владелец сервера имеет технический доступ к данным.
-
-После удаления данных для восстановления старой копии требуется актуальный журнал `erasure-guard.aes`. Telegram может повторно получить уведомление при сбое между отправкой и записью результата; гарантии доставки ровно один раз нет.
-
-`.env`, рабочие базы, сессии Telegram, локальные фотографии и резервные копии исключены из Git. Публикуйте только `.env.example` с заглушками.
-
-## Устройство проекта
-
-| Путь | Назначение |
-| --- | --- |
-| `app.py`, `bot.py` | Точка запуска (`app.py`), обработка Business-событий, доставка уведомлений и планировщики (`bot.py` — совместимая обёртка) |
-| `runtime_version.py`, `startup_config.py`, `shutdown_signals.py`, `safe_logging.py` | Проверка Python 3.11+, preflight `.env`, корректное завершение по SIGTERM/SIGINT и маскировка токена в логах |
-| `public_ui.py`, `bot_design.py`, `ui_banners.py`, `ui_messages.py`, `ui_text.py` | Публичное меню, подключение, настройки уведомлений, баннеры и безопасное форматирование |
-| `reliable.py`, `handler_errors.py` | Сохранение входящих событий (`incoming_updates`), `outbox`, карантин и квоты доставки |
-| `product_state.py`, `erasure_guard.py`, `message_crypto.py`, `message_archive.py` | Состояние сбора, криптография Storage v2 (`AES-256-GCM`), журнал удалений `erasure-guard.aes` и архив версий |
-| `billing.py`, `billing_web.py`, `billing_ui.py`, `payment_bot.py`, `payment_providers.py`, `stars_payments.py`, `memberships.py`, `subscription_lifecycle.py`, `test_subscription_ui.py` | Тарифы Free/Pro, выделенный платёжный бот (`payment_bot.py`), веб-оплата (`/pay`, `/api/billing/*`), Telegram Stars (вкл. `refunded_payment`), Platega (СБП и Crypto), Crypto Bot, xRocket и `/testsub` |
-| `web_auth.py`, `site_pages.py`, `legal_pages.py`, `public_pages.py` | Браузерная авторизация (Telegram Login Widget, one-tap бот, email OTP, HttpOnly `nyan_session`, CSRF), SEO-лендинг `/`, `/login`, `/pay`, `/robots.txt`, `/sitemap.xml`, `/help`, `/privacy`, `/terms` |
-| `referrals.py`, `referral_wallet.py`, `referral_ui.py` | Реферальные приглашения, 30-дневный лимит бонусов, append-only кошелёк и заявки на вывод |
-| `growth.py`, `growth_admin.py`, `growth_reports.py`, `lifecycle_engagement.py`, `lifecycle_metrics.py` | Воронки, рекламные кампании, когортное удержание, CSV-выгрузки и панель владельца |
-| `admin_console.py`, `admin_broadcast.py`, `admin_store.py`, `admin_texts.py`, `access_control.py` | Консоль администратора `/admin`, массовые рассылки с nonce/аудитом и контроль доступа |
-| `business_tools/` | Статистика, архив, импорт JSON, генерация карточек, HTTP API, Mini App, Admin Web UI и кэш аватарок |
-| `profile_monitor/` | Закрытый мониторинг профилей через Telethon (MTProto) |
-| `storage_admin.py`, `storage_maintenance.py`, `storage_metrics.py`, `encrypted_backup.py`, `offsite_backup.py` | Фоновая очистка БД (11 индексов + батчи 250), зашифрованные локальные и Telegram offsite-бэкапы и восстановление |
-| `.github/workflows/ci.yml` | CI-конвейер GitHub Actions: `unittest` (`-W error::SyntaxWarning`), сборка архива хостинга и Playwright-проверки |
-| `scripts/` | Утилиты обслуживания: сборка архива хостинга (`build_hosting.py`), миграция Storage v2, расшифровка/анализ БД, экспорт документов и диагностика Platega |
-| `tests/` | Модульные, интеграционные (`test_*.py`) и браузерные (`browser_*.py`, `smoke_archive_statistics.py`) проверки |
-
-Стек: **Python 3.11+ · pyTelegramBotAPI · Telethon · aiohttp · cryptography · Pillow · SQLite**.
-
-Минимальная версия Python — **3.11+** (`runtime_version.py`). Для запуска тестов без записи `.pyc` в дерево используйте `PYTHONDONTWRITEBYTECODE=1` (`python -B`):
-
-```powershell
-$env:PYTHONDONTWRITEBYTECODE = "1"
-python -B -m pip install -r requirements-dev.txt
-python -B -W error::SyntaxWarning -m unittest discover -s tests
-python -B scripts/build_hosting.py --release-date 2026-12-17 --output <временный_каталог>\nyan-check.zip
-```
-
-`unittest discover -s tests` запускает **739** модульных и интеграционных тестов из **83** файлов `test_*.py` (`0` ошибок, `0` провалов, `0` предупреждений). Сквозные браузерные проверки (автоматически запускаются и в [GitHub Actions CI](.github/workflows/ci.yml)) используют `playwright` и кроссплатформенный хелпер `tests/browser_common.py`:
-
-```powershell
-python -B tests/smoke_archive_statistics.py --output-dir <временный_каталог>\smoke
-python -B tests/browser_site_and_web_auth.py --output-dir <временный_каталог>\site-qa
-```
-
-Оба набора проходят полностью (`11/11` в `smoke_archive_statistics.py` и `7/7` сквозных проверок лендинга, браузерного входа, привязки email OTP, веб-оплаты `/pay`, 12-темного контраста WCAG и `/admin` в `browser_site_and_web_auth.py`), не затрагивая каталог `outputs/`.
-
-## Документация
-
-| Инструкция | Содержание |
-| --- | --- |
-| [Аудит, готовность и план исправлений (17.12.2026)](docs/PROJECT_REVIEW_2026-12-17.md) | Комплексное ревью C1–C5, итоги выполнения `47/48` задач плана (`94.02%` готовности / `97.70%` полноты) и новые функции |
-| [Руководство пользователя](USER_GUIDE.md) | Подключение, меню, уведомления, подписка, приглашения и данные |
-| [Настройка](docs/SETUP.md) | Параметры `.env`, BotFather и запуск сервера |
-| [Free / Pro, подписки и оплаты](docs/FREEMIUM_PAYMENTS.md) | Лимиты тарифов, Stars, Platega (СБП/Crypto), Crypto Bot, xRocket, реферальный кошелёк и `/testsub` |
-| [Mini App](docs/MINI_APP.md) | HTTPS, веб-интерфейс, шрифты/ресурсы, кэширование и Telegram WebApp |
-| [Веб-интерфейс и палитры](docs/web-interface.md) | Экраны Mini App, 6 палитр M3, импорт, карточки и архив |
-| [Хранение и очистка БД](docs/STORAGE_RETENTION.md) | Канонический перечень таблиц SQLite, TTL (`30 / 20 / 600` дней) и исполнители очистки |
-| [Шифрование](docs/MESSAGE_ENCRYPTION.md) | Ключ, Storage v2 (`NYANDB2`), `erasure-guard.aes` и миграция |
-| [Аналитика роста и панель владельца](docs/GROWTH_ANALYTICS.md) | Воронки, рекламные кампании, когортное удержание, CSV и веб-панель `/admin` |
-| [Обновление на хостинге](docs/PTERODACTYL_UPDATE.md) | Загрузка кода, миграции, резервирование и восстановление |
-| [Эксплуатация](docs/RELEASE_OPERATIONS.md) | Очереди, сроки, диагностика и проверки перед выпуском |
-| [Приватность](docs/PRIVACY.md) | Какие данные сохраняются, сроки и порядок удаления |
-| [Публичная справка](docs/PUBLIC_PAGES.md) | Страницы `/help`, `/privacy`, `/terms` на поддомене статистики |
-| [Доступ к MTProto](docs/MTPROTO_ACCESS.md) | Ограничения пользовательской сессии и мониторинг профилей |
-| [Статистика в боте (`/chatstats`)](docs/STATISTICS_UPDATE.md) | Правила расчёта, таблицы статистики и команды |
-| [Аватарки в Mini App](docs/AVATARS.md) | Кэширование фото собеседников, лимиты (`48 KiB`), `ETag`/`304` |
-| [Баннеры разделов](docs/BANNERS.md) | Активные изображения меню и их замена |
-| [Диагностика API и Cloudflare](docs/API_TROUBLESHOOTING.md) | Классификация сетевых сбоев в Mini App |
-| [Дорожная карта](docs/PRODUCT_ROADMAP.md) | Реализованные возможности и оставшиеся задачи до публичного запуска |
-
-## Контакты
-
-- Поддержка: [@nyaaa_moe](https://t.me/nyaaa_moe).
-- Новости и обновления: [канал проекта @nyanPJ](https://t.me/nyanPJ).
-
-## Резервные копии в личку
-
-Чтобы получать зашифрованную копию базы раз в сутки, добавьте в серверный `.env`
-`BACKUP_CHAT_ID=ваш_числовой_Telegram_ID`, заранее напишите боту `/start` и
-перезапустите его. Без этой настройки отправка отключена. Указывайте только
-доверенного оператора: копия содержит базу всех пользователей, а не одного аккаунта.
-Первая отправка — примерно через минуту после запуска; после успешной доставки
-следующая — через 24 часа, время сохраняется между перезапусками. После ошибки
-бот повторяет попытку через час; причина без секретов появляется в консоли.
-
-В ZIP входят только `database.sqlite3.aes` и `erasure-guard.aes`.
-`.env`, токен, ключ, MTProto-сессия, фотографии и исходники не отправляются.
-Это резервная копия базы, а не всего сервера. Сохраните текущий
-`MESSAGE_ENCRYPTION_KEY` отдельно вне сервера: без него восстановление невозможно.
-Копии в Telegram не удаляются автоматически; их срок хранения контролирует оператор.
-После удаления пользовательских данных для восстановления нужен самый свежий
-журнал удалений, а не только журнал внутри старого архива.
-
-Большой ZIP отправляется частями до 45 МиБ и отдельным `*.manifest.json` с
-порядком частей, размерами и SHA-256. Скачайте все файлы одной отправки в одну папку.
-Одиночный ZIP можно сразу распаковать; разделённый сначала соберите:
-
-```text
-python offsite_backup.py --manifest путь/имя.zip.manifest.json --target recovered.zip
-```
-
-Распакуйте ZIP и восстановите базу в новый файл с ключом и актуальным журналом:
-
-```text
+```bash
 python storage_admin.py restore --source database.sqlite3.aes --target restored.sqlite3 --ledger erasure-guard.aes
 ```
 
-Команда не перезаписывает существующую базу и помещает восстановленную в карантин.
-Дальнейшие действия описаны в `docs/PTERODACTYL_UPDATE.md`.
+## Tests
 
----
+```bash
+python -B -m pip install -r requirements-dev.txt
+python -B -W error::SyntaxWarning -m unittest discover -s tests
+python -B scripts/build_hosting.py --release-date 2026-12-17 --output /tmp/nyan-check.zip
+```
 
-Nyan message · [Falkorq](https://github.com/Falkorq)
+**752 unit & integration tests** pass with zero warnings (`-W error::SyntaxWarning`),
+alongside Playwright browser suites (`tests/smoke_archive_statistics.py`,
+`tests/browser_site_and_web_auth.py`) wired into [GitHub Actions CI](.github/workflows/ci.yml).
 
-## Аналитика владельца
+## Project layout
 
-`/admin` → «Открыть панель»: пользователи, закупы, воронки, удержание, платежи и состояние сервиса. Доступ только аккаунтам из `MY_ACCOUNT_IDS`. Для рекламных ссылок нужен `BOT_USERNAME`. Определения метрик и ограничения истории: [docs/GROWTH_ANALYTICS.md](docs/GROWTH_ANALYTICS.md).
+```text
+app.py · bot.py                        # Entrypoint, Business event handlers & schedulers
+reliable.py · handler_errors.py        # Durable incoming_updates, outbox & quarantine
+message_crypto.py · erasure_guard.py   # AES-256-GCM Storage v2 & deletion ledger
+billing*.py · payment_bot.py           # Free/Pro plans, Stars, Platega & web checkout
+web_auth.py · site_pages.py            # Telegram Login, email OTP, SEO landing & /pay
+business_tools/                        # Analytics, archive, JSON import, cards, API & Mini App
+admin_*.py · growth*.py · referrals.py # Owner console, funnels, cohorts & referral wallet
+storage_*.py · encrypted_backup.py     # Retention jobs, encrypted & offsite Telegram backups
+profile_monitor/                       # Optional restricted Telethon MTProto watcher
+scripts/ · tests/ · docs/              # Maintenance scripts, 752+ tests & full docs
+```
 
+## Documentation
 
-## Сводка готовности к закупке трафика
+- [User guide](USER_GUIDE.md) · [Setup](docs/SETUP.md) · [Mini App](docs/MINI_APP.md)
+- [Freemium & payments](docs/FREEMIUM_PAYMENTS.md) · [Encryption](docs/MESSAGE_ENCRYPTION.md) · [Storage retention](docs/STORAGE_RETENTION.md)
+- [Growth analytics](docs/GROWTH_ANALYTICS.md) · [Privacy](docs/PRIVACY.md) · [Hosting update](docs/PTERODACTYL_UPDATE.md)
+- [Project audit & readiness (2026-12-17)](docs/PROJECT_REVIEW_2026-12-17.md)
 
-Детальный аудит от 17 декабря 2026 см. в **[docs/PROJECT_REVIEW_2026-12-17.md](docs/PROJECT_REVIEW_2026-12-17.md)** (предыдущий срез от 06.11.2026 — в историческом [docs/PAID_TRAFFIC_PREPARATION.md](docs/PAID_TRAFFIC_PREPARATION.md), таблица удержания — в [docs/STORAGE_RETENTION.md](docs/STORAGE_RETENTION.md)).
+## License
 
-- Локальная функциональная готовность кода составляет **97.70%** (**739/739** unit/интеграционных тестов + **11/11** Playwright smoke + **7/7** site/auth/pay/admin QA + `scripts/build_hosting.py`), интегральный балл готовности — **94.02%**.
-- Все кодовые блокеры `P0`/`P1` и задачи `P2`/`P3` закрыты (`47/48`, `FIX-05` оставлен без изменений по решению владельца). Перед запуском боевого платного трафика остаются только живые эксплуатационные шаги на сервере: заполнение боевых ключей и `SERVICE_OPERATOR_NAME` в серверном `.env`, подтверждение шифрования тома хостинга, живые платежи Stars/Platega, проверка реальных клиентов Telegram iOS/Android и учение по восстановлению из резервной копии.
+[MIT](LICENSE)

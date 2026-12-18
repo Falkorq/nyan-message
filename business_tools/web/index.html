@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content"><meta name="theme-color" content="#f8f7fc"><meta name="nyan-build" content="20261217-v3"><title>Nyan message</title><script src="https://telegram.org/js/telegram-web-app.js"></script><script id="appearance-bootstrap">(() => {
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content"><meta name="theme-color" content="#f8f7fc"><meta name="nyan-build" content="20261218-v12"><title>Nyan message</title><script src="https://telegram.org/js/telegram-web-app.js"></script><script id="appearance-bootstrap">(() => {
   const root=document.documentElement, tg=window.Telegram?.WebApp;
   let saved={};
   try { saved=JSON.parse(localStorage.getItem('nyan-interface')||'{}')||{}; } catch {}
@@ -15,9 +15,23 @@
     const cached=actor && JSON.parse(localStorage.getItem('nyan-plan:'+actor)||'null');
     if(cached && cached.until>Date.now() && ['free','pro'].includes(cached.plan))root.dataset.plan=cached.plan;
   } catch {}
-})();</script><link rel="preload" href="/inter-400.woff2?v=20261217-v3" as="font" type="font/woff2" crossorigin><link rel="icon" href="/nyan-icon.webp?v=20261217-v3"><link rel="stylesheet" href="/style.css?v=20261217-v3"><link rel="stylesheet" href="/m3-palettes.css?v=20261217-v3"><link rel="stylesheet" href="/redesign.css?v=20261217-v3"><script defer src="/archive.js?v=20261217-v3"></script><script defer src="/app.js?v=20261217-v3"></script><script defer src="/hubs.js?v=20261217-v3"></script><script defer src="/demo.js?v=20261217-v3"></script><script defer src="/choices.js?v=20261217-v3"></script><script defer src="/pages.js?v=20261217-v3"></script><script defer src="/cards.js?v=20261217-v3"></script><script defer src="/material.js?v=20261217-v3"></script><script defer src="/import.js?v=20261217-v3"></script><link rel="stylesheet" href="/archive.css?v=20261217-v3"><link rel="stylesheet" href="/polish.css?v=20261217-v3"></head>
+})();</script><link rel="preload" href="/inter-400.woff2?v=20261218-v12" as="font" type="font/woff2" crossorigin><link rel="icon" href="/nyan-icon.webp?v=20261218-v12"><link rel="stylesheet" href="/style.css?v=20261218-v12"><link rel="stylesheet" href="/m3-palettes.css?v=20261218-v12"><link rel="stylesheet" href="/redesign.css?v=20261218-v12"><script defer src="/archive.js?v=20261218-v12"></script><script defer src="/app.js?v=20261218-v12"></script><script defer src="/hubs.js?v=20261218-v12"></script><script defer src="/demo.js?v=20261218-v12"></script><script defer src="/choices.js?v=20261218-v12"></script><script defer src="/pages.js?v=20261218-v12"></script><script defer src="/cards.js?v=20261218-v12"></script><script defer src="/material.js?v=20261218-v12"></script><script defer src="/import.js?v=20261218-v12"></script><link rel="stylesheet" href="/archive.css?v=20261218-v12"><link rel="stylesheet" href="/polish.css?v=20261218-v12"></head>
 <body data-ui><a class="skip-link" href="#content">К содержимому</a>
-<main><header class="topbar"><a class="brand" href="#chats"><span class="brand-picture"><img src="/nyan-icon.webp?v=20261217-v3" alt="" width="40" height="40"></span><span>Nyan message</span></a><div class="topbar-actions"><a id="browser-site-link" class="browser-pill-link" href="/" hidden>О проекте</a><a id="browser-pay-link" class="browser-pill-link" href="/pay" hidden>Pro</a><button id="refresh" class="icon-button" aria-label="Обновить показатели">Обновить</button></div></header>
+<nav class="desktop-nav" id="desktop-navigation" aria-label="Основные разделы">
+<a class="desktop-nav-brand" href="#chats"><img src="/nyan-message-logo.svg?v=20261218-v12" alt="Nyan message"></a>
+<div class="desktop-nav-links">
+<button type="button" data-screen="chats"><span data-nav-icon></span><span>Чаты</span></button>
+<button type="button" data-screen="archive"><span data-nav-icon></span><span>Архив</span></button>
+<button type="button" data-screen="analytics"><span data-nav-icon></span><span data-nav-label>Аналитика</span></button>
+</div>
+<div class="desktop-nav-footer">
+<button type="button" data-screen="settings"><span data-nav-icon></span><span>Настройки</span></button>
+<button type="button" data-screen="info"><span data-nav-icon></span><span>О данных</span></button>
+<span class="desktop-timezone">Время по Москве</span>
+</div>
+</nav>
+<main><aside id="desktop-chat-list" aria-label="Список чатов" hidden></aside><div class="app-work-area">
+<header class="topbar"><a class="brand" href="#chats"><span class="brand-picture"><img src="/nyan-icon.webp?v=20261218-v12" alt="" width="40" height="40"></span><span>Nyan message</span></a><div class="topbar-actions"><a id="browser-site-link" class="browser-pill-link" href="/" hidden>О проекте</a><a id="browser-pay-link" class="browser-pill-link" href="/pay" hidden>Pro</a><button id="refresh" class="icon-button" aria-label="Обновить показатели">Обновить</button></div></header>
 <div id="chat-context" hidden></div>
 <div class="page-heading"><div class="page-title-row"><h1 id="title">Чаты</h1><div class="page-actions-group"><button id="card-action" class="card-action" aria-haspopup="dialog" aria-controls="cards-sheet" hidden>Карточка</button><button id="page-actions" class="icon-button" aria-label="Действия на экране" aria-haspopup="dialog"></button></div></div><p id="subtitle"></p></div>
 <div class="scope-bar"><button id="period-scope" class="period-control" aria-haspopup="dialog" aria-expanded="false" aria-controls="period-sheet" aria-label="Выбрать период">30 дней</button></div>
@@ -95,7 +109,7 @@
 <p id="avatar-refresh-hint" class="note" hidden>Включи фото собеседников, чтобы обновить аватарки.</p><button id="avatar-refresh" aria-describedby="avatar-refresh-hint">Обновить аватарки</button><p class="note">На фото: … — загрузка, ! — временный сбой, × — нет доступа. Инициалы без отметки — нет доступной фотографии.</p>
 <p class="note">Фото обновляются раз в сутки. При сбое остаётся последнее загруженное фото.</p>
 </div><button id="appearance-reset" class="appearance-reset">Сбросить настройки интерфейса</button><div class="settings-group"><button id="app-reload">Перезагрузить приложение</button><p class="note">Если видишь старый интерфейс. Настройки оформления сохранятся.</p><p class="note" id="app-version"></p></div><p id="settings-status" role="status" aria-live="polite" class="note"></p>
-</div></div></section></main><footer class="app-footer"><button data-screen="info">О данных</button><span>Время по Москве</span></footer>
+</div></div></section></div></main><footer class="app-footer"><button data-screen="info">О данных</button><span>Время по Москве</span></footer>
 <nav class="bottom-nav" id="navigation" aria-label="Основные разделы"><button data-screen="chats">Чаты</button><button data-screen="analytics">Аналитика</button><button data-screen="settings">Настройки</button></nav>
 <select id="account" hidden aria-hidden="true"><option value="">Общая статистика</option></select>
 <dialog id="period-sheet" class="sheet" aria-labelledby="period-title"><div class="sheet-top"><h2 id="period-title">За какой период?</h2><button class="sheet-close icon-button" aria-label="Закрыть">Закрыть</button></div><div id="period-options" class="choice-list"></div><p class="note">Дни считаются по московскому времени. «Всё время» — сохранённая история Nyan и загруженные тобой экспорты. Доступны только известные сообщения.</p></dialog>

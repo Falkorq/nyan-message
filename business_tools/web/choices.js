@@ -29,7 +29,7 @@
     const buttons=Array.from(list.querySelectorAll('button:not(:disabled)'));let i=buttons.indexOf(document.activeElement);
     if(['ArrowDown','ArrowUp','Home','End'].includes(e.key)){e.preventDefault();i=e.key==='Home'?0:e.key==='End'?buttons.length-1:(i+(e.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length;buttons[i]?.focus();}
   });
-  sheet.addEventListener('click',e=>{if(e.target===sheet){const r=sheet.getBoundingClientRect();if(e.clientY<r.top || e.clientX<r.left || e.clientX>r.right)sheet.close();}});
+  sheet.addEventListener('click',dismissSheetFromBackdrop);
   function refresh(){
     document.querySelectorAll('select:not([hidden])').forEach(select=>{
       if(!widgets.has(select)){

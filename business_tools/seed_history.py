@@ -5,6 +5,7 @@ signatures with multiplicity; preserve opaque legacy aggregates. No bodies or
 whole overlapping daily/word totals are copied.
 """
 import asyncio
+import sqlite3
 import time
 
 SEED_CONNECTION_PREFIX = 'seed:'
@@ -70,18 +71,41 @@ def ensure_peer_seeds(repository, owner_id, now=None):
                for source,peer in pairs(repository,owner_id) if source!=peer)
 
 
-async def prepare_peer_seeds(repository, owner_id):
-    """Use ingress connection. No transaction across await; resume checkpoints."""
-    for source,peer in pairs(repository,owner_id):
-        if source==peer:continue
-        while True:
-            lifecycle=repository.db.execute('SELECT collecting,erased_through FROM account_state WHERE account_id=?',(peer,)).fetchone()
-            if repository.routes.get(peer)!=owner_id or repository.routes.get(source) is None or (lifecycle and (not lifecycle[0] or lifecycle[1])):break
-            seed_chat(repository,owner_id,peer,source,source)
-            status=repository.db.execute('SELECT state,words_state FROM business_history_seeds WHERE account_id=? AND chat_id=?',
-                                         (peer,source)).fetchone()
-            await asyncio.sleep(0)
-            if not status or 'pending' not in tuple(status):break
+async def prepare_peer_seeds(repository, owner_id, *, stop=None, live_routes=None):
+    """Resume committed batches. Never hold a transaction across an await."""
+    db = repository.db
+    for source, peer in pairs(repository, owner_id):
+        if source == peer:
+            continue
+        retries = 0
+        while not (stop and stop.is_set()):
+            try:
+                # On the dedicated WAL connection a deferred transaction pins
+                # the lifecycle checks and the write to one snapshot. A racing
+                # erase or live event invalidates that snapshot; retry afresh.
+                with db:
+                    if live_routes is not None:
+                        db.execute('BEGIN')
+                        if live_routes.get(peer) != owner_id or live_routes.get(source) != repository.routes.get(source):
+                            break
+                    lifecycle = db.execute('SELECT collecting,erased_through FROM account_state WHERE account_id=?', (peer,)).fetchone()
+                    if (repository.routes.get(peer) != owner_id or repository.routes.get(source) is None
+                            or (lifecycle and (not lifecycle[0] or lifecycle[1]))
+                            or not _source_has_import(repository, source, peer)):
+                        break
+                    seed_chat(repository, owner_id, peer, source, source)
+                retries = 0
+            except sqlite3.OperationalError as exc:
+                if live_routes is None or (getattr(exc, 'sqlite_errorcode', 0) & 255) != sqlite3.SQLITE_BUSY or retries >= 5:
+                    raise
+                retries += 1
+                await asyncio.sleep(.025 * retries)
+                continue
+            status = db.execute('SELECT state,words_state FROM business_history_seeds WHERE account_id=? AND chat_id=?',
+                                (peer,source)).fetchone()
+            await asyncio.sleep(.01 if live_routes is not None and status and 'pending' in tuple(status) else 0)
+            if not status or 'pending' not in tuple(status):
+                break
 
 
 def seed_chat(repository, owner_id, account_id, chat_id, source_account_id, now=None):
@@ -105,14 +129,27 @@ def seed_chat(repository, owner_id, account_id, chat_id, source_account_id, now=
         if target and target[0]>detailed:
             reason='target_legacy_aggregates'
             db.execute('INSERT INTO business_history_seeds(account_id,chat_id,source_account_id,seeded_at,state,reason) '
-                       "VALUES(?,?,?,?,'partial',?) ON CONFLICT(account_id,chat_id) DO UPDATE SET state='partial',reason=excluded.reason",
+                       "VALUES(?,?,?,?,'partial',?) ON CONFLICT(account_id,chat_id) DO UPDATE SET state='partial',reason=excluded.reason,words_state='unavailable'",
                        (account_id,chat_id,source_account_id,now,reason))
             return 0
-        rows=db.execute('SELECT s.rowid AS source_rowid,s.* FROM business_stats_seen s '
-                        "WHERE s.account_id=? AND s.chat_id=? AND counted=1 AND detailed=1 AND fingerprint IS NOT NULL AND connection_id NOT LIKE 'seed:%' "
-                        'AND NOT EXISTS(SELECT 1 FROM business_seed_origins o WHERE o.account_id=? AND o.chat_id=? '
-                        'AND o.source_account_id=s.account_id AND o.source_connection=s.connection_id AND o.source_message=s.message_id) '
-                        'ORDER BY s.rowid LIMIT ?', (source_account_id,account_id,account_id,chat_id,BATCH_SIZE+1)).fetchall()
+        # Continue a running pass in rowid order. Recheck the whole pair at
+        # the end so late details for earlier rows cannot be skipped.
+        def next_rows(after=None):
+            scan = 'NOT INDEXED' if after is not None else ''
+            cutoff = 'AND s.rowid>?' if after is not None else ''
+            args = (source_account_id,account_id) + ((after,) if after is not None else ())
+            return db.execute(f'SELECT s.rowid AS source_rowid,s.* FROM business_stats_seen s {scan} '
+                f"WHERE s.account_id=? AND s.chat_id=? {cutoff} AND counted=1 AND detailed=1 AND fingerprint IS NOT NULL AND connection_id NOT LIKE 'seed:%' "
+                'AND NOT EXISTS(SELECT 1 FROM business_seed_origins o WHERE o.account_id=? AND o.chat_id=? '
+                'AND o.source_account_id=s.account_id AND o.source_connection=s.connection_id AND o.source_message=s.message_id) '
+                'ORDER BY s.rowid LIMIT ?', (*args,account_id,chat_id,BATCH_SIZE+1)).fetchall()
+
+        if saved and saved['state']=='pending' and cursor:
+            rows=next_rows(cursor)
+            if len(rows)<=BATCH_SIZE:
+                rows=next_rows()
+        else:
+            rows=next_rows()
         inserted=0
         for row in rows[:BATCH_SIZE]:
             cursor=row['source_rowid']
@@ -159,10 +196,12 @@ def seed_chat(repository, owner_id, account_id, chat_id, source_account_id, now=
                 db.execute('UPDATE business_chat_stats SET first_observed_at=0 WHERE account_id=? AND chat_id=?',(account_id,chat_id))
                 inserted+=1
             db.execute('INSERT INTO business_seed_origins VALUES(?,?,?,?,?,?,?)',(*origin,connection,mid))
-        source_total=db.execute('SELECT total_messages FROM business_chat_stats WHERE account_id=? AND chat_id=?',(source_account_id,account_id)).fetchone()
-        source_details=db.execute("SELECT COUNT(*) FROM business_stats_seen WHERE account_id=? AND chat_id=? AND counted=1 AND detailed=1 AND fingerprint IS NOT NULL AND sent_at IS NOT NULL AND side IN ('o','p') AND connection_id NOT LIKE 'seed:%'",
-                                  (source_account_id,account_id)).fetchone()[0]
-        if source_total and source_total[0]>source_details:reason='source_legacy_aggregates'
+        # The source completeness check is needed only when finalizing.
+        if len(rows)<=BATCH_SIZE:
+            source_total=db.execute('SELECT total_messages FROM business_chat_stats WHERE account_id=? AND chat_id=?',(source_account_id,account_id)).fetchone()
+            source_details=db.execute("SELECT COUNT(*) FROM business_stats_seen WHERE account_id=? AND chat_id=? AND counted=1 AND detailed=1 AND fingerprint IS NOT NULL AND sent_at IS NOT NULL AND side IN ('o','p') AND connection_id NOT LIKE 'seed:%'",
+                                      (source_account_id,account_id)).fetchone()[0]
+            if source_total and source_total[0]>source_details:reason='source_legacy_aggregates'
         status='pending' if len(rows)>BATCH_SIZE else 'partial' if reason else 'complete'
         if not rows and saved and saved['state']==status and saved['reason']==reason and saved['words_state']!='pending':return 0
         words_state=saved['words_state'] if saved else 'waiting' if words_eligible else 'unavailable'

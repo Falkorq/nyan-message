@@ -1,10 +1,12 @@
 """Regressions found while checking the Nov 8 product flows."""
+import asyncio
 import sqlite3
+import threading
 import tempfile
 import time
 import unittest
 from contextlib import closing
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 from pathlib import Path
 from aiohttp.test_utils import TestClient, TestServer
 from business_tools.export_import import import_batch
@@ -85,3 +87,92 @@ class FileBackedPeerHistoryTests(unittest.IsolatedAsyncioTestCase):
         self.h.db.execute('UPDATE account_state SET collecting=1,erased_through=? WHERE account_id=300',(int(time.time()*1000),));self.h.db.commit()
         data=await (await self.get('/api/overview?period=all')).json()
         self.assertEqual(data['summary']['messages'],0)
+
+    async def test_slow_seed_does_not_block_other_users_or_occupy_readers(self):
+        from business_tools import seed_history
+        original = seed_history.seed_chat
+        started, release = threading.Event(), threading.Event()
+        calls = []
+
+        def hold_first_batch(*args, **kwargs):
+            calls.append(threading.get_ident())
+            started.set()
+            if not release.wait(3):
+                raise TimeoutError('history held up the event loop')
+            return original(*args, **kwargs)
+
+        with patch.object(seed_history, 'seed_chat', side_effect=hold_first_batch):
+            try:
+                pending = asyncio.create_task(self.get('/api/overview?period=all'))
+                self.assertTrue(await asyncio.to_thread(started.wait, 1))
+                self.assertNotIn(threading.get_ident(), calls)
+                other = {'Authorization': 'tma '+signed(100)}
+                responses = await asyncio.wait_for(asyncio.gather(
+                    pending, self.get('/api/overview?period=7'),
+                    self.client.get('/api/overview?period=30', headers=other),
+                    self.client.get('/api/preferences', headers=other)), 2)
+                self.assertEqual([r.status for r in responses], [200]*4)
+                self.assertEqual(len(calls), 1)
+            finally:
+                release.set()
+                await pending
+            for _ in range(150):
+                if self.h.db.execute('SELECT COUNT(*) FROM business_seed_origins').fetchone()[0] == 2:
+                    break
+                await asyncio.sleep(.02)
+            data=await (await self.get('/api/overview?period=all')).json()
+            self.assertEqual(data['summary']['messages'],2)
+
+    async def test_large_import_finishes_once_and_concurrent_reads_succeed(self):
+        now = int(time.time())-3600
+        import_batch(self.h.repo,1,100,[(i,dict(chat_id=300,sender_id=100,
+            type='text',text='synthetic',sent_at=now+i)) for i in range(3, 403)])
+        first = await self.get('/api/overview?period=all')
+        self.assertEqual(first.status,200)
+        for _ in range(200):
+            marker = self.h.db.execute('SELECT state,words_state FROM business_history_seeds WHERE account_id=300').fetchone()
+            if marker and 'pending' not in tuple(marker):
+                break
+            await asyncio.sleep(.025)
+        self.assertIsNotNone(marker)
+        self.assertNotIn('pending',tuple(marker))
+        data = await (await self.get('/api/overview?period=all')).json()
+        self.assertEqual(data['summary']['messages'],402)
+        self.assertEqual(self.h.db.execute('SELECT COUNT(*) FROM business_seed_origins').fetchone()[0],402)
+
+    async def test_background_seed_stops_at_revocation_and_resumes_without_duplicates(self):
+        from business_tools import seed_history
+        now = int(time.time())-3600
+        import_batch(self.h.repo,1,100,[(i,dict(chat_id=300,sender_id=100,
+            type='text',text='synthetic',sent_at=now+i)) for i in range(3, 65)])
+        original = seed_history.seed_chat
+        live = dict(self.h.routes)
+        with closing(sqlite3.connect(self.path)) as db:
+            db.row_factory=sqlite3.Row
+            repo=BusinessToolsRepository(db,dict(live),self.h.cipher,seed_history=False)
+            def revoke_after_one(*args, **kwargs):
+                count = original(*args, **kwargs)
+                live.pop(300)
+                return count
+            with patch.object(seed_history,'seed_chat',side_effect=revoke_after_one):
+                await seed_history.prepare_peer_seeds(repo,3,live_routes=live)
+            self.assertFalse(db.in_transaction)
+            self.assertEqual(db.execute('SELECT count(*) FROM business_seed_origins').fetchone()[0],25)
+            live[300]=3
+            await seed_history.prepare_peer_seeds(repo,3,live_routes=live)
+            self.assertEqual(db.execute('SELECT count(*) FROM business_seed_origins').fetchone()[0],64)
+
+    async def test_erase_between_worker_read_and_write_does_not_restore_history(self):
+        from business_tools import seed_history
+        original = seed_history.seed_chat
+        def erase_before_write(*args, **kwargs):
+            self.h.product.erase(3,self.h.inbox)
+            return original(*args, **kwargs)
+        with closing(sqlite3.connect(self.path)) as db:
+            db.row_factory=sqlite3.Row
+            repo=BusinessToolsRepository(db,dict(self.h.routes),self.h.cipher,seed_history=False)
+            with patch.object(seed_history,'seed_chat',side_effect=erase_before_write):
+                await seed_history.prepare_peer_seeds(repo,3,live_routes=self.h.routes)
+            self.assertFalse(db.in_transaction)
+            self.assertEqual(db.execute('SELECT count(*) FROM business_seed_origins').fetchone()[0],0)
+            self.assertIsNone(self.h.repo.stat(3,300,100))

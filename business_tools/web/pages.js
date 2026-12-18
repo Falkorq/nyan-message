@@ -219,4 +219,8 @@
     const change={key,value};changes.push(change);pending.set(key,change);saveError='';
     $('notification-status').textContent='Сохраняем…';paintDesired();flush();
   });
+  // app.js is loaded first and can render #settings before this deferred
+  // module registers its listener. Catch that first navigation as soon as the
+  // settings module is ready.
+  if(state.screen==='settings')queueMicrotask(()=>document.dispatchEvent(new CustomEvent('nyan-settings-page')));
 })();

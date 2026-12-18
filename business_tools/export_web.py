@@ -12,7 +12,7 @@ from .web_keys import ACTOR_KEY, OWNER_KEY
 SWEEPER_KEY = web.AppKey('import_sweeper', asyncio.Task)
 
 
-def register_import(app, repository, routes, product, invalidate):
+def register_import(app, repository, routes, product, invalidate, schedule_seed=None):
     jobs = {}
     tasks = set()
 
@@ -142,7 +142,11 @@ def register_import(app, repository, routes, product, invalidate):
                                       (job['account'], job['preview']['chat_id'], int(time.time())))
                 repository.db.commit()
                 peer_owner=repository.routes.get(job['preview']['chat_id'])
-                if peer_owner is not None:await prepare_peer_seeds(repository,peer_owner)
+                if peer_owner is not None:
+                    if schedule_seed is None:
+                        await prepare_peer_seeds(repository,peer_owner)
+                    else:
+                        schedule_seed(peer_owner)
             except Exception:
                 pass
         except asyncio.CancelledError:

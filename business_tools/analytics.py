@@ -345,7 +345,12 @@ class AnalyticsRepository:
                 raise ValueError("Edit requires metadata")
             digest = self.fingerprint(record)
             version = str(record.get("edit_at") or "") + ":" + digest
-            if row and row["fingerprint"] == digest and not record.get("edit_at"):
+            keyboard = record.get('_inline_keyboard_fingerprint')
+            if keyboard:
+                # The analytics fingerprint also matches imported/live text.
+                # Keep the keyboard in the edit version only.
+                version += ':' + keyboard
+            if row and row["fingerprint"] == digest and not record.get("edit_at") and not keyboard:
                 return False
         elif event == "delete":
             version = "deleted"

@@ -57,6 +57,131 @@ class NotificationAuditTests(unittest.IsolatedAsyncioTestCase):
         text=self.h.bot.send_message.await_args.args[1]
         self.assertIn('&lt;unsafe&gt; &amp; original',text)
 
+    async def test_edit_link_and_plain_fallback_disable_previews(self):
+        body = 'Чек'
+        url = 'https://t.me/example/123'
+        record = dict(type='text', text=body,
+                      entities=[dict(type='text_link', offset=0, length=3, url=url)])
+        error = ApiTelegramException('sendMessage', None, {'error_code':400, 'description':'Bad Request'})
+        self.h.bot.send_message.side_effect = [error, None, None]
+        await self.ctx['send_rich_text'](1, 'edit', '', 100, record, body, 'новый' * 150)
+        calls = self.h.bot.send_message.await_args_list
+        self.assertEqual(len(calls), 3)
+        self.assertIn(f'<a href="{url}">Чек</a>', calls[0].args[1])
+        self.assertTrue(all(call.kwargs['link_preview_options'].is_disabled for call in calls))
+
+    async def test_rich_edit_preserves_full_text_and_all_progress(self):
+        self.h.bot.send_rich_message = AsyncMock()
+        self.h.bot.token = 'test-token'
+        marks = []
+        before = '😀\n' + '<before>' * 600
+        after = '😀' + '&after' * 800
+        url = 'https://t.me/example/123'
+        record = dict(type='text', text=before, entities=[dict(type='text_link', offset=0, length=2, url=url)])
+        with patch('telebot.asyncio_helper.send_rich_message', new_callable=AsyncMock) as send:
+            await self.ctx['send_rich_text'](1, 'edit', '', 100, record, before, after, mark_part=marks.append)
+            self.assertEqual(marks, [7])
+            html = send.await_args.args[2].to_dict()['html']
+            self.assertIn('<details><summary>Было</summary>', html)
+            self.assertIn(f'<a href="{url}">😀</a><br>', html)
+            self.assertEqual(html.count('&lt;before&gt;'), 600)
+            self.assertEqual(html.count('&amp;after'), 800)
+            self.assertNotIn('<before>', html)
+            self.assertNotIn('<img', html)
+            await self.ctx['send_rich_text'](1, 'edit', '', 100, record, before, after, start_part=marks[0])
+            send.assert_awaited_once()
+        self.h.bot.send_message.assert_not_awaited()
+
+    async def test_rich_rejection_falls_back_but_uncertain_delivery_does_not(self):
+        self.h.bot.send_rich_message = AsyncMock()
+        self.h.bot.token = 'test-token'
+        body = 'https://example.test/ ' + 'x'*1550
+        for error in (
+            ApiTelegramException('sendRichMessage', None, {'error_code':429, 'description':'Too Many Requests'}),
+            TimeoutError(),
+        ):
+            with patch('telebot.asyncio_helper.send_rich_message', side_effect=error):
+                with self.assertRaises(type(error)):
+                    await self.render(body=body)
+            self.h.bot.send_message.assert_not_awaited()
+        for code in (400, 404):
+            with patch('telebot.asyncio_helper.send_rich_message',
+                       side_effect=ApiTelegramException('sendRichMessage', None,
+                            {'error_code':code, 'description':'Not Found' if code == 404 else 'Bad Request'})):
+                await self.render(body=body)
+        calls = self.h.bot.send_message.await_args_list
+        self.assertEqual(len(calls), 4)
+        self.assertTrue(all(call.kwargs['link_preview_options'].is_disabled for call in calls))
+
+    async def test_same_text_edit_compares_keyboard_and_link_through_outbox(self):
+        body = 'Чек на 3.45 USDT'
+        h = self.h
+        compile_functions(self.ctx, {'send_notification', 'describe', 'deliver_row'})
+        stamp = int(time.time())
+        self.ctx['delivery_budget'].take = AsyncMock()
+
+        def update(uid, label, button_url, text_url, edit=True):
+            raw = h.message(uid, body, stamp if edit else None, date=stamp)
+            msg = raw['edited_business_message' if edit else 'business_message']
+            msg['reply_markup'] = {'inline_keyboard': [[{'text': label, 'url': button_url}]]}
+            msg['entities'] = [{'type': 'text_link', 'offset': 0, 'length': 3, 'url': text_url}]
+            return raw
+
+        button_a = 'https://t.me/ExampleBot?start=private-button-A'
+        button_b = 'https://t.me/ExampleBot?start=private-button-B'
+        link_a = 'https://example.test/one'
+        link_b = 'https://example.test/two'
+        await h.feed(update(1, 'Получить', button_a, link_a, edit=False))
+        await h.feed(update(2, '✅ Получено', button_a, link_a))
+        await h.feed(update(3, '✅ Получено', button_b, link_a))
+        await h.feed(update(4, '✅ Получено', button_b, link_b))
+        await h.feed(update(5, '✅ Получено', button_b, link_b))
+
+        rows = list(h.db.execute('SELECT * FROM outbox ORDER BY id'))
+        self.assertEqual(len(rows), 3)
+        self.assertNotIn('private-button-', '\n'.join(h.db.iterdump()))
+        for row in rows:
+            await self.ctx['deliver_row'](row)
+        self.assertEqual(h.db.execute('SELECT COUNT(*) FROM outbox').fetchone()[0], 0)
+        sends = self.h.bot.send_message.await_args_list
+        self.assertEqual(len(sends), 3)
+        for send, expected in zip(sends, ('«Получить» → «✅ Получено»',
+                                          'Изменилась ссылка в кнопке.',
+                                          'Изменилась ссылка в тексте сообщения.')):
+            text = send.args[1]
+            self.assertIn(expected, text)
+            self.assertNotIn('Было:', text)
+            self.assertEqual(text.count('на 3.45 USDT'), 1)
+            self.assertNotIn('private-button-', text)
+            self.assertTrue(send.kwargs['link_preview_options'].is_disabled)
+        self.assertIn(f'href="{link_b}"', sends[-1].args[1])
+
+    async def test_legacy_snapshot_without_keyboard_is_not_called_an_addition(self):
+        from notification_content import capture_inline_keyboard, open_metadata, render_notification
+        keyboard_id, snapshot = capture_inline_keyboard(
+            {'inline_keyboard': [[{'text': 'Получено', 'callback_data': 'private-action'}]]}, self.h.cipher)
+        new = {'type': 'text', '_inline_keyboard_fingerprint': keyboard_id, '_inline_keyboard': snapshot}
+        rich, plain = render_notification('edit', {'type': 'text'}, 'Чек', 'Чек', new)
+        self.assertIn('Детали правки недоступны', plain)
+        self.assertNotIn('появились кнопки', rich)
+        self.assertNotIn('private-action', repr(snapshot))
+        self.assertEqual(open_metadata(new, self.h.cipher), {'type': 'text'})
+
+    def test_long_unchanged_rich_text_is_shown_once(self):
+        from notification_content import capture_inline_keyboard, render_rich_notification
+
+        def record(label):
+            fingerprint, snapshot = capture_inline_keyboard(
+                {'inline_keyboard': [[{'text': label, 'callback_data': 'private-action'}]]}, self.h.cipher)
+            return {'type': 'text', '_inline_keyboard_fingerprint': fingerprint, '_inline_keyboard': snapshot}
+
+        body = 'Чек ' + 'x'*900
+        old = dict(record('<Получить>'), _new_record=record('✅ Получено'))
+        html = render_rich_notification('edit', old, body, body)
+        self.assertIn('«&lt;Получить&gt;» → «✅ Получено»', html)
+        self.assertEqual(html.count(body), 1)
+        self.assertNotIn('private-action', html)
+
 
 class UnknownAndSchedulingTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):

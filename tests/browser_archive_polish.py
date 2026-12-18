@@ -268,7 +268,8 @@ def check_real_feed(browser, base):
     page.get_by_role('button', name='К архиву', exact=True).click()
     page.wait_for_selector('.archive-chat-row')
     expect(page.locator('.archive-chat-row')).to_have_count(65)
-    first = page.locator('.archive-chat-row').first
+    first = page.locator('.archive-chat-row').filter(
+        has=page.locator('.chat-name', has_text=re.compile(r'^Синтетический чат 0$')))
     assert first.locator('.chat-value strong').inner_text() == '2'
     assert first.locator('.chat-value small').inner_text() == 'сообщения'
     assert '2 сообщения' in first.get_attribute('aria-label')

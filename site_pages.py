@@ -1,13 +1,14 @@
-"""Server-rendered SEO landing page (exteragram.app aesthetic), /login, /pay, robots.txt and sitemap.xml."""
+"""Server-rendered SEO landing page, /login, /pay, robots.txt and sitemap.xml."""
 from html import escape
 import json
 import os
 import re
 
 from memberships import TERMS_VERSION
-from public_pages import PROJECT_CHANNEL_URL, bot_link, public_url, support_contact, support_url
+from public_pages import PROJECT_CHANNEL_URL, bot_link, support_url
 
 ASSET_VERSION = '20261217-v3'
+LANDING_VERSION = '20261217-v7'
 
 
 def _site_origin(request_origin=''):
@@ -74,16 +75,14 @@ def render_sitemap(origin=''):
 
 def render_landing_page(origin=''):
     base = _site_origin(origin)
-    bot_href = bot_link() or 'https://t.me/'
+    bot_href = bot_link() or '/help#connect'
     pay_bot_href = _payment_bot_href('pay')
-    pay_bot_name = _payment_bot_username()
     sup_href = support_url() or ''
-    sup_label = support_contact()
-    price_rub = escape(os.getenv('PRO_PRICE_RUB', '149').strip() or '149')
-    price_stars = escape(os.getenv('PRO_PRICE_STARS', '199').strip() or '199')
-    bonus_channel = escape(os.getenv('PRO_BONUS_CHANNEL', '@nyanPJ').strip() or '@nyanPJ')
-    retention_days = escape(os.getenv('RETENTION_DAYS', '30').strip() or '30')
-    archive_days = escape(os.getenv('ARCHIVE_RETENTION_DAYS', '20').strip() or '20')
+    price_rub = os.getenv('PRO_PRICE_RUB', '149').strip() or '149'
+    price_stars = os.getenv('PRO_PRICE_STARS', '199').strip() or '199'
+    bonus_channel = escape(os.getenv('PRO_BONUS_CHANNEL', '@nyanPJ').strip())
+    retention_days = os.getenv('RETENTION_DAYS', '30').strip() or '30'
+    archive_days = os.getenv('ARCHIVE_RETENTION_DAYS', '20').strip() or '20'
 
     title = 'Nyan message — уведомления об удалениях, правках и статистика Telegram Business'
     desc = (
@@ -93,31 +92,30 @@ def render_landing_page(origin=''):
 
     faq_items = [
         (
-            'Как подключить Nyan message к Telegram?',
-            'Открой бота, нажми «Подключить аккаунт», затем в Telegram перейди в Настройки → Telegram для бизнеса → Чат-боты '
-            '(или «Автоматизация чатов»), добавь Nyan и выбери нужные личные чаты. Права на удаление сообщений боту не требуются.'
+            'Какие чаты видит Nyan?',
+            'Только личные чаты, которые ты разрешаешь в настройках Telegram Business. '
+            'Список можно изменить в любой момент. Чтобы получать уведомления, боту не нужно право удалять сообщения.'
         ),
         (
-            'Можно ли смотреть статистику в обычном браузере без Telegram?',
-            'Да. Открой раздел «Статистика» (/app) с компьютера или телефона, войди через Telegram в одно нажатие '
-            'и при желании привяжи электронную почту в настройках — после этого сможешь входить по одноразовому коду на email.'
+            'Можно ли увидеть сообщения, удалённые до подключения?',
+            'Нет. Nyan может показать только те сообщения, которые получил и сохранил после подключения. '
+            'Telegram не сообщает, кто удалил сообщение. Импорт старых чатов в Pro дополняет только статистику.'
         ),
         (
-            'Что бесплатно, а что входит в Pro?',
-            f'На тарифе Free уведомления об удалениях и правках и три общих счётчика за 7 дней бесплатны навсегда. '
-            f'Pro ({price_rub} ₽ или {price_stars} ⭐ за 30 дней) открывает архив версий с поиском и экспортом, подробную статистику, '
-            f'рейтинги, частые слова, карточки итогов и импорт старой переписки из Telegram Desktop. Есть разовый пробник 7 дней за подписку на {bonus_channel}.'
+            'Как открыть статистику на компьютере?',
+            'Нажми «Войти» и подтверди вход через Telegram. Если привяжешь почту в настройках, '
+            'в следующий раз сможешь войти по одноразовому коду из письма.'
         ),
         (
-            'Как оплатить подписку Pro?',
-            'Подписку можно оформить прямо на сайте (/pay) через СБП или криптовалюту, а также через отдельного платёжного бота '
-            '(Telegram Stars, СБП и крипто). После подтверждения оплаты Pro включается автоматически в основном боте и в веб-кабинете.'
+            'Как оплатить Pro?',
+            f'На сайте можно купить 30 дней Pro за {price_rub} ₽. Выбери один из доступных способов оплаты, например СБП. '
+            f'В Telegram подписка за {price_stars} Stars продлевается каждые 30 дней. Автопродление можно отключить в Telegram.'
         ),
         (
-            'Как защищены данные и можно ли удалить свою историю?',
-            f'Тексты сообщений ({retention_days} дн.) и архив версий ({archive_days} дн.) шифруются алгоритмом AES-256-GCM. '
-            'Ты сам выбираешь чаты при подключении, можешь поставить сбор на паузу или безвозвратно удалить все свои данные '
-            '(включая привязанную почту и браузерные сессии) через «Мои данные».'
+            'Как долго Nyan хранит переписку?',
+            f'Nyan хранит тексты сообщений {retention_days} дн., а версии из архива {archive_days} дн. '
+            'Тексты зашифрованы. Сводная статистика остаётся до удаления данных. '
+            'В разделе «Мои данные» можно остановить сохранение или удалить историю и статистику.'
         ),
     ]
 
@@ -155,19 +153,52 @@ def render_landing_page(origin=''):
         for q, a in faq_items
     )
 
-    pay_bot_badge = f'@{escape(pay_bot_name)}' if pay_bot_name else 'Платёжный бот Telegram'
+    trial_note = (
+        f' За подписку на {bonus_channel} можно один раз получить 7 дней Pro.'
+        if bonus_channel else ''
+    )
     support_footer = (
-        f'<a class="ul-link" href="{escape(sup_href, quote=True)}" rel="noopener">Поддержка ({escape(sup_label)})</a>'
+        f'<a href="{escape(sup_href, quote=True)}" rel="noopener">Поддержка</a>'
         if sup_href else ''
     )
+    navigation = """
+        <a href="#story">Как это работает</a>
+        <a href="#features">Возможности</a>
+        <a href="#more">Как подключить</a>
+        <a href="#pricing">Тарифы</a>
+        <a href="#faq">Вопросы</a>
+    """
+    logo = f'<img class="logo" src="/nyan-message-logo.svg?v={ASSET_VERSION}" width="102" height="67" alt="Nyan message">'
+    star = '<svg viewBox="0 0 64 64" width="40" height="40" fill="currentColor" aria-hidden="true"><use href="#spark"/></svg>'
+    spark = """<svg width="0" height="0" class="sr-only" aria-hidden="true">
+      <path id="spark" fill="currentColor" d="M29.6 3.1q2.4-6.1 4.8 0C38 21.3 42.7 26 60.9 29.6q6.1 2.4 0 4.8C42.7 38 38 42.7 34.4 60.9q-2.4 6.1-4.8 0C26 42.7 21.3 38 3.1 34.4q-6.1-2.4 0-4.8C21.3 26 26 21.3 29.6 3.1Z"/>
+    </svg>"""
+    ribbon = '<div>' + ''.join(
+        f'<span>{label}</span><svg viewBox="0 0 64 64"><use href="#spark"/></svg>'
+        for label in ('Удаления', 'Правки', 'Статистика', 'Архив', 'Итоги переписки') * 3
+    ) + '</div>'
+    days = ''.join(
+        f'<button type="button" aria-pressed="false" data-count="{count}" aria-label="{day}, {count}"><i></i>{day}</button>'
+        for day, count in zip(('Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'), (116, 203, 151, 227, 134, 299, 154))
+    )
+    plane = """<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M2 10.7 20.3 3c1.3-.54 2.1.17 1.78 1.85l-3.05 14.63c-.22 1.14-.95 1.46-1.9.9l-5.53-4.14c-.74-.53-.65-.97-.12-1.46l6.55-6.32c.34-.34.21-.71-.28-.41l-8.8 5.58c-.5.3-1 .39-1.67.18L2 12.12c-1.08-.33-1.05-.98 0-1.42Z"/>
+    </svg>"""
+    edit_icon = """<svg class="line-icon" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="m4 16-.9 4.9L8 20 20.2 7.8a2 2 0 0 0 0-2.8L19 3.8a2 2 0 0 0-2.8 0ZM14.5 5.5l4 4"/>
+    </svg>"""
+    trash_icon = """<svg class="line-icon" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M3.5 6h17M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M5.5 6l.9 13a2 2 0 0 0 2 2h7.2a2 2 0 0 0 2-2l.9-13M10 10.5v6M14 10.5v6"/>
+    </svg>"""
+    chevron = """<svg class="line-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg>"""
 
     return f'''<!doctype html>
 <html lang="ru">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="color-scheme" content="light">
-  <meta name="theme-color" content="#5E3CE8">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#181123">
   <title>{escape(title)}</title>
   <meta name="description" content="{escape(desc)}">
   <link rel="canonical" href="{escape(base + '/', quote=True)}">
@@ -183,437 +214,369 @@ def render_landing_page(origin=''):
   <meta name="twitter:description" content="{escape(desc)}">
   <meta name="twitter:image" content="{escape(base + '/nyan-icon.webp', quote=True)}">
   <link rel="icon" href="/nyan-icon.webp?v={ASSET_VERSION}">
-  <link rel="preload" href="/inter-700.woff2?v={ASSET_VERSION}" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/nunito-cyrillic.woff2?v={LANDING_VERSION}" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/inter-400.woff2?v={ASSET_VERSION}" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/landing.css?v={ASSET_VERSION}">
+  <link rel="stylesheet" href="/landing.css?v={LANDING_VERSION}">
   <script type="application/ld+json">{ld_software_json}</script>
   <script type="application/ld+json">{ld_faq_json}</script>
-  <script defer src="/landing.js?v={ASSET_VERSION}"></script>
+  <script defer src="/landing.js?v={LANDING_VERSION}"></script>
 </head>
-<body class="landing-body">
+<body class="landing-body home" id="top">
+  {spark}
   <a class="skip-link" href="#main">Перейти к содержимому</a>
-
-  <header class="site-header" id="top">
-    <div class="site-header-inner">
-      <div class="header-left">
-        <a class="brand-mark" href="/" aria-label="Nyan message — на главную">
-          <img src="/nyan-icon.webp?v={ASSET_VERSION}" alt="" width="40" height="40">
-          <span>Nyan message</span>
-        </a>
-        <span class="header-divider" aria-hidden="true"></span>
-        <a class="header-sublink" href="/help">Справка</a>
-      </div>
-
-      <nav class="header-nav" aria-label="Навигация по сайту">
-        <a href="#features">Возможности</a>
-        <a href="#pricing">Тарифы</a>
-        <a href="#faq">Вопросы</a>
-        <a href="/app">Статистика</a>
-        <a class="pill-cta pill-cta-nav" href="/pay"><span>Оформить Pro</span></a>
-      </nav>
-
-      <button type="button" class="menu-toggle" id="menu-toggle" aria-label="Открыть меню" aria-expanded="false" aria-controls="mobile-drawer">
+  <header class="home-header wrap">
+    <a href="#top" aria-label="Nyan message, в начало">{logo}</a>
+    <nav class="desktop-links" aria-label="Разделы сайта">{navigation}</nav>
+    <div class="nav-actions">
+      <a class="sign-in" href="/login">Войти
+        <svg class="line-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg>
+      </a>
+      <button class="menu-toggle" id="menu-toggle" type="button" aria-label="Открыть меню"
+              aria-expanded="false" aria-haspopup="dialog" aria-controls="mobile-drawer" hidden>
         <span></span><span></span>
       </button>
     </div>
   </header>
-
-  <div class="mobile-drawer" id="mobile-drawer" hidden>
-    <div class="mobile-drawer-top">
-      <span class="brand-mark"><span>Nyan message</span></span>
-      <button type="button" class="drawer-close" id="drawer-close" aria-label="Закрыть меню">×</button>
+  <div class="page-progress" aria-hidden="true"><span></span></div>
+  <nav class="scroll-rail" aria-label="Быстрый переход">
+    <a href="#top" class="is-active" aria-current="location"><span>В начало</span></a>
+    <a href="#story"><span>Как это работает</span></a>
+    <a href="#features"><span>Возможности</span></a>
+    <a href="#more"><span>Как подключить</span></a>
+    <a href="#pricing"><span>Тарифы</span></a>
+    <a href="#faq"><span>Вопросы</span></a>
+    <a href="#start"><span>Открыть бота</span></a>
+  </nav>
+  <dialog class="mobile-drawer" id="mobile-drawer" aria-label="Меню">
+    <div class="drawer-bar">
+      {logo}
+      <button class="drawer-close" type="button" aria-label="Закрыть меню"></button>
     </div>
-    <nav class="mobile-drawer-nav" aria-label="Мобильное меню">
-      <a href="#features">Возможности</a>
-      <a href="#more">Подробнее</a>
-      <a href="#pricing">Тарифы</a>
-      <a href="#faq">Вопросы</a>
-      <a href="/app">Веб-статистика</a>
-      <a href="/pay">Оплатить Pro</a>
+    <nav aria-label="Мобильное меню">
+      {navigation}
+      <a href="/app">Статистика</a>
       <a href="/help">Справка</a>
     </nav>
-  </div>
+    <a class="pill-cta pill-cta-primary" href="{escape(bot_href, quote=True)}">{plane}Открыть в Telegram</a>
+  </dialog>
 
   <main id="main">
-    <section class="hero" aria-labelledby="hero-title">
-      <canvas class="hero-canvas" id="hero-canvas" aria-hidden="true"></canvas>
-      <div class="hero-copy">
-        <h1 id="hero-title">Nyan message</h1>
-        <p class="hero-subtitle">Уведомления об удалениях и правках, архив версий и подробная статистика личных чатов Telegram Business — в боте и в браузере.</p>
-        <div class="hero-actions">
-          <a class="pill-cta pill-cta-primary" href="{escape(bot_href, quote=True)}" rel="noopener">Открыть в Telegram</a>
-          <a class="pill-cta pill-cta-soft" href="/app">Войти в статистику</a>
+    <section class="intro" aria-labelledby="hero-title">
+      <div class="hero wrap">
+        <div class="intro-copy">
+          <div class="eyebrow">{plane} Бот для Telegram Business</div>
+          <h1 id="hero-title"><span class="sr-only">Nyan message — </span>Переписки<br><em>в деталях<svg class="flourish" viewBox="0 0 440 40" aria-hidden="true">
+            <path pathLength="1" d="M6 33Q143 -7 427 14Q319 12 238 32"/>
+          </svg></em><span class="dot">.</span></h1>
+          <p>Nyan покажет, что изменили или удалили в&nbsp;чате, и&nbsp;соберёт статистику переписки.</p>
+          <div class="intro-actions">
+            <a class="pill-cta pill-cta-primary" href="{escape(bot_href, quote=True)}">{plane}Открыть бота</a>
+            <a class="pill-cta watch" href="#features">
+              <svg width="18" height="18" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M4.5 4.2c0-1.8 1.4-2.5 2.9-1.6l9.1 5.7c1.5 1 1.5 2.4 0 3.4l-9.1 5.7c-1.5.9-2.9.2-2.9-1.6Z"/></svg>
+              Смотреть демо
+            </a>
+          </div>
         </div>
+        <div class="art-stage" aria-hidden="true">
+          <div class="glow"></div>
+          <div class="screen-tone"></div>
+          <svg class="orbit" viewBox="0 0 870 740" fill="none">
+            <defs>
+              <linearGradient id="silk" x1="0" x2="1" y1="0" y2="1">
+                <stop stop-color="#885df4"/><stop offset=".5" stop-color="#dfbcff"/><stop offset="1" stop-color="#f5c5ef"/>
+              </linearGradient>
+            </defs>
+            <path class="orbit-line" d="M-95 724C135 175 876 -63 908 98S499 721 65 689"/>
+            <path class="silk-loop" pathLength="1" stroke="url(#silk)" stroke-width="57" d="M-97 739C164 181 968 9 948 205S219 811 166 660 616 108 1054 433"/>
+            <path class="orbit-line" d="M63 276C257-65 1010 599 934 729M-87 765C-6 414 710-75 966 111"/>
+          </svg>
+          <span class="shine shine-a">{star}</span><span class="shine shine-b">{star}</span>
+          <span class="shine shine-c">{star}</span><span class="shine shine-d">{star}</span>
+          <div class="portrait">
+            <img class="lead-art" fetchpriority="high" src="/nyan-menu.jpg?v={LANDING_VERSION}" width="736" height="736" alt="">
+          </div>
+          <svg class="emphasis" viewBox="0 0 80 80" fill="none" stroke="currentColor" stroke-linecap="round">
+            <path d="m62 47 8-35M44 55 20 25M31 74 6 69" stroke-width="9"/>
+          </svg>
+          <div class="live-scene">
+            <div class="message question"><span id="live-text">Я скучаю по тебе</span>
+              <svg width="23" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21C9 18.7 2 14 2 8.5c0-6.4 7.4-7.6 10-2.6 2.6-5 10-3.8 10 2.6C22 14 15 18.7 12 21Z"/></svg>
+            </div>
+            <div class="message alert">
+              <span class="event-icon">{trash_icon}{edit_icon}</span>
+              <span><b><span class="event-prefix">Сообщение </span><span id="event-title">удалено</span></b><span id="event-detail">Я скучаю по тебе</span></span>
+            </div>
+          </div>
+          <span class="shine shine-e">{star}</span><span class="shine shine-f">{star}</span>
+        </div>
+        <button class="motion-toggle" type="button" aria-label="Приостановить анимацию" hidden>
+          <svg width="19" height="19" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+            <path class="pause-icon" d="M4 3h4v14H4zM12 3h4v14h-4z"/><path class="play-icon" d="M5 2v16l12-8Z"/>
+          </svg>
+        </button>
       </div>
-
-      <div class="hero-stage">
-        <div class="float-card float-tl" aria-hidden="true">
-          <span class="float-dot float-dot-del"></span>
-          <div>
-            <strong>Удалено сообщение</strong>
-            <p>Алиса · 21:07 МСК — «Забери ключи до восьми»</p>
-          </div>
-        </div>
-        <div class="float-card float-tr" aria-hidden="true">
-          <span class="float-dot float-dot-ok"></span>
-          <div>
-            <strong>4 280 сообщений</strong>
-            <p>За 30 дней · ответ за 4 мин</p>
-          </div>
-        </div>
-
-        <div class="phone-frame" role="img" aria-label="Превью интерфейса Nyan message: уведомления, аналитика и архив">
-          <div class="phone-notch" aria-hidden="true"></div>
-          <div class="phone-screen">
-            <div class="mock-topbar">
-              <span class="mock-brand">Nyan message</span>
-              <span class="mock-pill">30 дней</span>
-            </div>
-            <div class="mock-hero-card">
-              <span class="mock-kicker">Всего в диалогах</span>
-              <strong class="mock-big">12 490</strong>
-              <div class="mock-bar"><span style="width:58%"></span></div>
-              <div class="mock-split"><span>Ты · 58%</span><span>Собеседники · 42%</span></div>
-            </div>
-            <div class="mock-event-list">
-              <div class="mock-event">
-                <span class="mock-badge mock-badge-del">Удалено</span>
-                <div>
-                  <strong>Максим</strong>
-                  <p>«Встречаемся у метро в 19:30»</p>
-                </div>
-              </div>
-              <div class="mock-event">
-                <span class="mock-badge mock-badge-edit">Правка</span>
-                <div>
-                  <strong>Даша</strong>
-                  <p><s>завтра</s> → сегодня в 18:00</p>
-                </div>
-              </div>
-              <div class="mock-event">
-                <span class="mock-badge mock-badge-pro">Архив</span>
-                <div>
-                  <strong>Поиск и экспорт JSONL</strong>
-                  <p>Доступно в Mini App и браузере</p>
-                </div>
-              </div>
-            </div>
-            <div class="mock-dock" aria-hidden="true">
-              <span class="active">Чаты</span><span>Аналитика</span><span>Настройки</span>
-            </div>
-          </div>
-        </div>
-
-        <div class="float-card float-bl" aria-hidden="true">
-          <span class="float-dot float-dot-edit"></span>
-          <div>
-            <strong>История правок</strong>
-            <p>Исходный и новый текст рядом</p>
-          </div>
-        </div>
-        <div class="float-card float-br" aria-hidden="true">
-          <span class="float-dot float-dot-sec"></span>
-          <div>
-            <strong>AES-256-GCM</strong>
-            <p>Шифрование текстов и контроль удаления</p>
-          </div>
-        </div>
-      </div>
+      <div class="ribbon" aria-hidden="true"><div class="ribbon-run">{ribbon}{ribbon}</div></div>
+      <a class="scroll-cue" href="#story">
+        <span>Листай дальше</span><i></i>
+      </a>
     </section>
 
-    <section class="showcase-wrap" id="features" aria-labelledby="features-heading">
-      <div class="showcase-banner">
-        <div class="showcase-left">
-          <h2 id="features-heading">Возможности</h2>
-          <p>Всё нужное для контроля переписок и понимания ритма общения — без лишнего шума и сложных настроек.</p>
-          <a class="showcase-more-link" href="#more">Смотреть все разделы</a>
-        </div>
-
-        <div class="showcase-card">
-          <div class="carousel-tabs" role="tablist" aria-label="Ключевые функции Nyan message">
-            <button type="button" role="tab" aria-selected="true" aria-controls="slide-0" id="tab-0" data-slide="0">Правки и<br>удаления</button>
-            <button type="button" role="tab" aria-selected="false" aria-controls="slide-1" id="tab-1" data-slide="1">Аналитика<br>и рейтинги</button>
-            <button type="button" role="tab" aria-selected="false" aria-controls="slide-2" id="tab-2" data-slide="2">Архив<br>и импорт</button>
-            <button type="button" role="tab" aria-selected="false" aria-controls="slide-3" id="tab-3" data-slide="3">Браузер<br>и карточки</button>
+    <section id="story" class="scroll-story" aria-labelledby="story-heading">
+      <h2 class="sr-only" id="story-heading">Как работает Nyan message</h2>
+      <div class="story-stage">
+        <div class="story-halo" aria-hidden="true"></div>
+        <div class="wrap story-shell">
+          <div class="story-caption">
+            <div class="story-track" aria-live="polite" aria-atomic="true">
+              <article class="story-card">
+                <p class="story-topic">{edit_icon} Правки</p>
+                <h3>В семь<br><em>или в восемь?</em></h3>
+                <p>Аня перенесла встречу на час. Nyan покажет, что было в сообщении до правки и что стало после.</p>
+              </article>
+              <article class="story-card">
+                <p class="story-topic">{trash_icon} Удаления</p>
+                <h3>А если<br><em>удалить?</em></h3>
+                <p>Сообщение исчезнет из чата. Nyan пришлёт уведомление с текстом, который успел сохранить.</p>
+              </article>
+              <article class="story-card">
+                <p class="story-topic"><svg class="line-icon" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19v-6m7 6V4m7 15V9"/></svg> Статистика</p>
+                <h3>Вся неделя<br><em>в цифрах.</em></h3>
+                <p>Когда вы болтали больше всего? Выбери чат и посмотри, как менялось количество сообщений по дням.</p>
+              </article>
+            </div>
+            <div class="story-controls" role="group" aria-label="Эпизоды переписки" hidden>
+              <button type="button" aria-label="Правки" aria-pressed="true"><span></span></button>
+              <button type="button" aria-label="Удаления" aria-pressed="false"><span></span></button>
+              <button type="button" aria-label="Статистика" aria-pressed="false"><span></span></button>
+            </div>
           </div>
-
-          <div class="carousel-viewport">
-            <div class="carousel-track" id="carousel-track">
-              <div class="carousel-slide" role="tabpanel" id="slide-0" aria-labelledby="tab-0">
-                <div class="slide-visual">
-                  <div class="slide-msg">
-                    <span class="slide-tag tag-del">Удалено сообщение</span>
-                    <strong>Софья · @sofya</strong>
-                    <p>«Пришли, пожалуйста, ссылку до обеда»</p>
-                    <small>Отправлено в 11:42 · удалено в 11:45 МСК</small>
+          <div class="story-art" aria-hidden="true">
+            <div class="story-orbits"><i></i><i></i><i></i>
+              <span>{star}</span><span>{star}</span><span>{star}</span><span>{star}</span>
+            </div>
+            <div class="phone-rig">
+              <div class="phone">
+                <div class="phone-glass">
+                  <div class="phone-system">
+                    <b>18:42</b><i></i>
+                    <svg width="48" height="14" viewBox="0 0 48 14" fill="currentColor">
+                      <path d="M0 12V9h2v3zm3 0V7h2v5zm3 0V5h2v7zm3 0V3h2v9zm7-7q6-6 13 0l-1.4 1.6q-5.1-4.4-10.2 0zm2.5 3q4-4 8 0L25 9.5q-2.5-2.3-5 0zm2.4 2.6q1.6-1.6 3.2 0L22.5 13z"/>
+                      <rect x="33" y="4" width="13" height="7" rx="2" fill="none" stroke="currentColor"/><rect x="34.5" y="5.5" width="10" height="4" rx="1"/><path d="M47 6h1v3h-1z"/>
+                    </svg>
                   </div>
-                  <div class="slide-msg">
-                    <span class="slide-tag tag-edit">Изменено сообщение</span>
-                    <strong>Артём</strong>
-                    <p>Было: «Перенесём на пятницу»<br>Стало: «Созвонимся в четверг в 16:00»</p>
-                  </div>
-                </div>
-              </div>
-
-              <div class="carousel-slide" role="tabpanel" id="slide-1" aria-labelledby="tab-1">
-                <div class="slide-visual">
-                  <div class="slide-chart">
-                    <div class="slide-bars" aria-hidden="true">
-                      <span style="height:42%"></span><span style="height:68%"></span><span style="height:54%"></span>
-                      <span style="height:88%"></span><span style="height:76%"></span><span style="height:95%"></span>
-                      <span style="height:64%"></span>
+                  <div class="phone-chat">
+                    <div class="chat-bar">{chevron}<b>Аня<small>в сети</small></b><span>А</span></div>
+                    <div class="chat-log">
+                      <small>Сегодня</small>
+                      <p>Всё в силе? <time>18:36</time></p>
+                      <p>Конечно! <time>18:37</time></p>
+                      <p>Во сколько встречаемся? <time>18:40</time></p>
+                      <p class="last-bubble">Давай в <b>20:00</b>? <time>изм. 18:42</time></p>
                     </div>
-                    <div class="slide-metrics">
-                      <div><span>Время ответа</span><strong>5 мин</strong></div>
-                      <div><span>Голосовых</span><strong>48 · 1.2 ч</strong></div>
-                      <div><span>Инициатива</span><strong>61%</strong></div>
+                    <div class="phone-field">Сообщение <span>{plane}</span></div>
+                  </div>
+                  <div class="phone-stats">
+                    <div class="stat-profile"><span>А</span>Аня<small>Последние 7 дней</small></div>
+                    <div class="stat-chart">
+                      <strong>1 284</strong>сообщения за неделю
+                      <div class="stat-bars">{''.join(f'<div><i></i>{day}</div>' for day in ('Пн','Вт','Ср','Чт','Пт','Сб','Вс'))}</div>
                     </div>
+                    <div class="stat-details"><span>Больше всего <b>в субботу</b></span><strong>299</strong></div>
                   </div>
+                  <div class="home-line"></div>
                 </div>
               </div>
-
-              <div class="carousel-slide" role="tabpanel" id="slide-2" aria-labelledby="tab-2">
-                <div class="slide-visual">
-                  <div class="slide-msg">
-                    <span class="slide-tag tag-ok">Архив версий</span>
-                    <strong>Поиск по текстам и редакциям</strong>
-                    <p>Фильтры «Все», «Удалённые», «Изменённые» и выгрузка в JSONL.</p>
-                  </div>
-                  <div class="slide-msg">
-                    <span class="slide-tag tag-ok">Импорт Telegram Desktop</span>
-                    <strong>Статистика за прошлые годы</strong>
-                    <p>Загрузи JSON-экспорт чата до 128 МБ — повторы не считаются дважды.</p>
-                  </div>
-                </div>
+              <div class="float-note note-edit">
+                <div class="note-symbol">{edit_icon}</div>
+                <div><b>Время изменилось</b><span><s>19:00</s> {chevron} <strong>20:00</strong></span></div>
               </div>
-
-              <div class="carousel-slide" role="tabpanel" id="slide-3" aria-labelledby="tab-3">
-                <div class="slide-visual slide-visual-center">
-                  <p class="slide-lead">Открывай статистику на компьютере через браузер или собирай карточки итогов в PNG.</p>
-                  <a class="slide-circle-btn" href="/app">Открыть</a>
-                </div>
+              <div class="float-note note-delete">
+                <img width="48" height="48" src="/nyan-icon.webp?v={ASSET_VERSION}" alt="">
+                <div><b>Nyan message</b><span>Аня · Сообщение удалено</span><strong>Давай в 20:00?</strong></div>
+              </div>
+              <div class="float-note note-stats">
+                <div class="note-symbol">{star}</div>
+                <div><b>Самый активный день</b><strong>Суббота</strong></div>
               </div>
             </div>
-          </div>
-
-          <div class="carousel-dots" aria-hidden="true">
-            <button type="button" class="dot active" data-slide="0" tabindex="-1"></button>
-            <button type="button" class="dot" data-slide="1" tabindex="-1"></button>
-            <button type="button" class="dot" data-slide="2" tabindex="-1"></button>
-            <button type="button" class="dot" data-slide="3" tabindex="-1"></button>
           </div>
         </div>
       </div>
     </section>
 
-    <section class="features-sheet-wrap" id="more" aria-labelledby="more-heading">
-      <div class="features-sheet">
-        <h2 class="sr-only" id="more-heading">Подробно о возможностях Nyan message</h2>
-
-        <article class="feature-row">
-          <div class="feature-art">
-            <div class="art-card">
-              <div class="art-row"><span>Уведомления о правках</span><span class="art-switch on">Вкл</span></div>
-              <div class="art-row"><span>Уведомления об удалениях</span><span class="art-switch on">Вкл</span></div>
-              <div class="art-row"><span>Только чужие сообщения</span><span class="art-switch on">Вкл</span></div>
-              <div class="art-row"><span>Пауза доставки без остановки сбора</span><span class="art-switch">Выкл</span></div>
+    <section class="studio" id="features" aria-labelledby="features-title">
+      <div class="wrap">
+        <h2 id="features-title">Попробуй <em>сам</em><span class="title-spark" aria-hidden="true">{star}</span></h2>
+        <div class="carousel-tabs" role="tablist" aria-label="Возможности Nyan" hidden>
+          <button role="tab" id="tab-0" aria-controls="slide-0" aria-selected="true">Уведомления</button>
+          <button role="tab" id="tab-1" aria-controls="slide-1" aria-selected="false">Статистика</button>
+          <button role="tab" id="tab-2" aria-controls="slide-2" aria-selected="false">Архив</button>
+          <button role="tab" id="tab-3" aria-controls="slide-3" aria-selected="false">Итоги</button>
+        </div>
+        <div class="feature-deck light">
+          <article role="tabpanel" id="slide-0" class="feature" aria-labelledby="tab-0" tabindex="0">
+            <div class="feature-copy">
+              <h3>Что там было?</h3>
+              <p>Если собеседник исправит сообщение, бот покажет обе версии. Если удалит, пришлёт сохранённый текст.</p>
+              <p class="try">Измени или удали сообщение Ани в&nbsp;примере.</p>
             </div>
-          </div>
-          <div class="feature-copy">
-            <div class="feature-badge" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-            </div>
-            <h3>Уведомления под твой контроль</h3>
-            <p>Бот сохраняет сообщения только из тех личных чатов Telegram Business, которые ты выбрал сам. При правке приходит прежний и новый текст, при удалении — сохранённый оригинал и медиа. Пауза доставки не прерывает учёт статистики.</p>
-          </div>
-        </article>
-
-        <article class="feature-row feature-row-rev">
-          <div class="feature-art">
-            <div class="art-card">
-              <div class="art-kpi-grid">
-                <div><small>Сообщений</small><strong>8 420</strong></div>
-                <div><small>Активных дней</small><strong>29 / 30</strong></div>
-                <div><small>Частых слов</small><strong>Топ-50+</strong></div>
-                <div><small>Экспорт</small><strong>CSV · PNG</strong></div>
+            <div class="example chat-demo">
+              <div class="demo-chat">
+                <div class="bubble-wrap">
+                  <b>Аня</b>
+                  <p class="bubble">Встретимся в <span id="meeting">19:00</span>?</p>
+                  <p class="deleted-label" hidden>Сообщение удалено</p>
+                </div>
+                <div class="demo-actions">
+                  <button type="button" id="demo-edit">{edit_icon}Изменить</button>
+                  <button type="button" id="demo-delete">{trash_icon}Удалить</button>
+                </div>
               </div>
-              <p class="art-note">Несколько подключённых аккаунтов объединяются по собеседнику в одну карточку без потери отдельных диалогов.</p>
-            </div>
-          </div>
-          <div class="feature-copy">
-            <div class="feature-badge" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-4 4 3 5-6"/></svg>
-            </div>
-            <h3>Глубокая статистика и карточки</h3>
-            <p>Графики по дням до 90 суток, скорость ответа, инициатива, голосовые и медиа, рейтинги собеседников и сравнение с прошлым периодом. В один клик собираются аккуратные PNG-карточки итогов с опцией скрыть имена и фото.</p>
-          </div>
-        </article>
-
-        <article class="feature-row">
-          <div class="feature-art">
-            <div class="art-card">
-              <div class="art-auth-chips">
-                <span class="art-chip active">Telegram Login</span>
-                <span class="art-chip">Вход через бота</span>
-                <span class="art-chip">Почта (OTP)</span>
+              <div class="demo-feedback" aria-live="polite" aria-atomic="true">
+                <img src="/nyan-icon.webp?v={ASSET_VERSION}" alt="" width="42" height="42">
+                <div><strong>Nyan message</strong><p id="demo-result">Здесь появится уведомление от бота.</p></div>
               </div>
-              <div class="art-browser-bar"><span>https://</span><strong>Веб-статистика · /app</strong></div>
-              <p class="art-note">Открывай чаты, архив, графики и импорт с ноутбука или любого браузера — не ограничиваясь экраном Mini App.</p>
+              <button type="button" class="restart" id="demo-reset" disabled>
+                <svg class="line-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 1 7"/></svg>Начать заново
+              </button>
             </div>
-          </div>
-          <div class="feature-copy">
-            <div class="feature-badge" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 20h8"/><path d="M12 18v2"/></svg>
+          </article>
+          <article role="tabpanel" id="slide-1" class="feature" aria-labelledby="tab-1" tabindex="0">
+            <div class="feature-copy">
+              <h3>Как прошла неделя?</h3>
+              <p>Сколько сообщений вы отправили, изменили и удалили за семь дней? В Pro ещё видно, кто чаще пишет первым и как быстро вы отвечаете друг другу.</p>
+              <a class="text-link" href="/app">Открыть статистику {chevron}</a>
             </div>
-            <h3>Полноценный доступ из браузера</h3>
-            <p>Статистика и архив открываются не только внутри Telegram Mini App, но и прямо в обычном браузере. Авторизация работает через Telegram в один клик, а после привязки электронной почты — и по одноразовому 6-значному коду на email.</p>
-          </div>
-        </article>
-
-        <article class="feature-row feature-row-rev">
-          <div class="feature-art">
-            <div class="art-card">
-              <div class="art-row"><span>Шифрование текстов</span><strong>AES-256-GCM</strong></div>
-              <div class="art-row"><span>Хранение текстов / архива</span><strong>{retention_days} / {archive_days} дн.</strong></div>
-              <div class="art-row"><span>Удаление данных</span><strong>В один шаг (/data)</strong></div>
-              <div class="art-row"><span>Защита от воскрешения</span><strong>erasure-guard</strong></div>
+            <div class="example graph">
+              <div class="graph-count" aria-live="polite"><strong>1 284</strong><span>сообщения за неделю</span></div>
+              <div class="week" aria-label="Сообщения по дням">{days}</div>
+              <button class="restart" type="button" id="week-reset">Вся неделя</button>
             </div>
-          </div>
-          <div class="feature-copy">
-            <div class="feature-badge" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          </article>
+          <article role="tabpanel" id="slide-2" class="feature" aria-labelledby="tab-2" tabindex="0">
+            <div class="feature-copy">
+              <h3>Где встречаемся?</h3>
+              <p>В архиве Pro можно найти нужное слово в удалённых сообщениях и прошлых версиях. Записи можно выгрузить в файл JSONL.</p>
+              <p class="try">Попробуй найти «метро» или «Лесная».</p>
             </div>
-            <h3>Приватность и контроль хранения</h3>
-            <p>Сохраняются только события разрешённых чатов после подключения. Тексты и архивные версии зашифрованы AES-256-GCM. В любой момент ты можешь приостановить сбор или безвозвратно стереть всю историю, статистику и сессии.</p>
-          </div>
-        </article>
-
-        <div class="features-closing">
-          <h3>И ещё больше внутри</h3>
-          <p>Импорт JSON-экспортов до 128 МБ, 6 цветовых палитр и тёмная тема, реферальная программа «Приглашай» и мгновенная синхронизация между ботом и сайтом.</p>
-          <div class="hero-actions">
-            <a class="pill-cta pill-cta-primary" href="/app">Открыть статистику</a>
-            <a class="pill-cta pill-cta-soft" href="/pay">Выбрать Pro</a>
-          </div>
+            <div class="example archive-demo">
+              <label class="demo-search">
+                <svg class="line-icon" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 6 6"/></svg>
+                <input type="search" placeholder="Поиск в архиве" aria-label="Поиск в примере архива" maxlength="80" autocomplete="off">
+              </label>
+              <div class="search-results" aria-live="polite">
+                <p><b>Аня · сегодня</b><span>Встречаемся у метро «Лесная»</span></p>
+                <p><b>Макс · вчера</b><span>Улица Лесная, 12</span></p>
+                <p><b>Аня · вчера</b><span>Я уже в кафе, жду тебя</span></p>
+                <div hidden>Ничего не нашлось. Попробуй другое слово.</div>
+              </div>
+            </div>
+          </article>
+          <article role="tabpanel" id="slide-3" class="feature" aria-labelledby="tab-3" tabindex="0">
+            <div class="feature-copy">
+              <h3>Ваш месяц в&nbsp;цифрах</h3>
+              <p>Собери в Pro карточку с итогами переписки за выбранный период. Сохрани её в PNG и поделись с друзьями.</p>
+              <p class="try">Проверь, как выглядит карточка без&nbsp;имён.</p>
+            </div>
+            <div class="example highlights">
+              <div class="recap">
+                <span aria-hidden="true">{star}</span>
+                <b id="recap-names">Аня и Макс</b><strong>8 420</strong>сообщений за сентябрь
+              </div>
+              <label class="privacy-switch"><input type="checkbox" id="hide-names"><span></span>Скрыть имена</label>
+            </div>
+          </article>
         </div>
       </div>
     </section>
 
-    <section class="marquee-band" aria-hidden="true">
-      <div class="marquee-tilt">
-        <div class="marquee-row marquee-solid">
-          <span>Приватно &nbsp; Быстро &nbsp; Понятно &nbsp; Точно &nbsp; Удобно &nbsp; Приватно &nbsp; Быстро &nbsp; Понятно &nbsp; Точно &nbsp; Удобно</span>
+    <section id="more" class="connect light" aria-labelledby="connect-heading">
+      <div class="wrap split">
+        <div class="connect-copy">
+          <h2 id="connect-heading">Как подключить <em>Nyan?</em></h2>
+          <a class="text-link" href="/help#connect">Инструкция с картинками {chevron}</a>
+          <div class="flight" aria-hidden="true">
+            <svg viewBox="0 0 390 144" fill="none">
+              <path id="flight-path" pathLength="1" d="M6 106C61 142 176 134 191 68C204 8 136 24 151 71C168 124 266 112 363 24"/>
+              <g class="airplane" transform="translate(363 24)">
+                <circle r="29" fill="#8758cc"/>
+                <g transform="translate(-17 -16) scale(1.45)">{plane}</g>
+              </g>
+            </svg>
+          </div>
         </div>
-        <div class="marquee-row marquee-outline">
-          <span>Архив &nbsp; Статистика &nbsp; Уведомления &nbsp; Карточки &nbsp; Браузер &nbsp; Архив &nbsp; Статистика &nbsp; Уведомления &nbsp; Карточки &nbsp; Браузер</span>
-        </div>
+        <ol>
+          <li><h3>Открой <a href="{escape(bot_href, quote=True)}">бота в Telegram</a></h3>
+            <p>Нажми «Подключить аккаунт» и скопируй имя бота.</p></li>
+          <li><h3>Выбери личные чаты</h3>
+            <p>В настройках Telegram открой «Автоматизация чатов» или «Чат-боты» в Telegram Business. Вставь имя бота и выбери, к каким чатам дать доступ.</p></li>
+          <li><h3>Проверь уведомления</h3>
+            <p>Вернись в Nyan и нажми «Проверить сообщения». Бот подскажет, как провести тест.</p></li>
+        </ol>
       </div>
     </section>
 
-    <section class="section-block" id="pricing" aria-labelledby="pricing-heading">
-      <div class="section-head">
-        <h2 id="pricing-heading">Прозрачные тарифы</h2>
-        <p>Уведомления о правках и удалениях бесплатны всегда. Pro открывает архив, подробную аналитику, карточки и импорт.</p>
-      </div>
-
-      <div class="pricing-grid">
-        <article class="plan-card">
-          <div class="plan-top">
+    <section id="pricing" class="plans" aria-labelledby="pricing-heading">
+      <div class="wrap">
+        <h2 id="pricing-heading">Тарифы</h2>
+        <div class="plan-grid">
+          <article class="plan">
             <h3>Free</h3>
-            <p class="plan-price"><strong>0 ₽</strong> <span>навсегда</span></p>
-          </div>
-          <ul class="plan-list">
-            <li>Уведомления об удалениях и правках в выбранных чатах</li>
-            <li>Гибкие фильтры своих/чужих сообщений и пауза доставки</li>
-            <li>Три общих счётчика активности за последние 7 дней</li>
-            <li>Полный контроль сбора и удаления данных</li>
-          </ul>
-          <a class="plan-btn plan-btn-outline" href="{escape(bot_href, quote=True)}" rel="noopener">Подключить бесплатно</a>
-        </article>
-
-        <article class="plan-card plan-card-pro">
-          <div class="plan-top">
-            <h3>Pro</h3>
-            <p class="plan-price"><strong>{price_rub} ₽</strong> <span>/ 30 дней · или {price_stars} ⭐</span></p>
-          </div>
-          <ul class="plan-list">
-            <li>Всё из тарифа Free + разовый пробник 7 дней за {bonus_channel}</li>
-            <li>Архив сохранённых сообщений и правок с поиском и выгрузкой JSONL</li>
-            <li>Подробная статистика, рейтинги, частые слова, CSV и PNG-карточки</li>
-            <li>Импорт старой переписки из Telegram Desktop (JSON до 128 МБ)</li>
-            <li>Доступ через Mini App и в обычном браузере (Telegram + email)</li>
-          </ul>
-          <div class="plan-actions">
-            <a class="plan-btn plan-btn-primary" href="/pay">Оплатить на сайте · {price_rub} ₽</a>
-            <a class="plan-btn plan-btn-soft" href="{escape(pay_bot_href, quote=True)}" rel="noopener">Оплатить в платёжном боте</a>
-          </div>
-          <p class="plan-footnote">Оплата на сайте разовая, без автосписаний. В платёжном боте ({pay_bot_badge}) доступны Telegram Stars с управлением автопродлением и внешние способы.</p>
-        </article>
+            <p class="price"><strong>0 ₽</strong> навсегда</p>
+            <ul>
+              <li>Уведомления о правках и удалениях</li>
+              <li>Фильтры для своих и чужих сообщений, пауза уведомлений</li>
+              <li>Счётчики сообщений, правок и удалений за последние 7 дней</li>
+            </ul>
+            <a class="pill-cta" href="{escape(bot_href, quote=True)}">Подключить бесплатно</a>
+          </article>
+          <article class="plan pro">
+            <h3>Pro <span aria-hidden="true">{star}</span></h3>
+            <div class="pro-spark" aria-hidden="true">{star}{star}{star}</div>
+            <p class="price"><strong>{escape(price_rub)} ₽</strong> за 30 дней</p>
+            <ul>
+              <li>Все возможности Free</li>
+              <li>Архив с поиском и выгрузкой</li>
+              <li>Подробная статистика, рейтинги и частые слова</li>
+              <li>Карточки итогов и импорт переписки</li>
+            </ul>
+            <a class="pill-cta" href="/pay">Оформить Pro {chevron}</a>
+          </article>
+        </div>
+        <p class="payment-note">На сайте оплата разовая. <a href="{escape(pay_bot_href, quote=True)}">В Telegram</a> подписка за {escape(price_stars)} Stars продлевается каждые 30 дней.{trial_note}</p>
       </div>
     </section>
-
-    <section class="section-block" id="faq" aria-labelledby="faq-heading">
-      <div class="section-head">
-        <h2 id="faq-heading">Частые вопросы</h2>
-      </div>
-      <div class="faq-list">
-        {faq_html}
+    <section class="faq light" id="faq" aria-labelledby="faq-heading">
+      <div class="wrap split">
+        <h2 id="faq-heading">Частые <br><em>вопросы</em></h2>
+        <div class="faq-list">{faq_html}</div>
       </div>
     </section>
-
-    <section class="section-block" id="start" aria-labelledby="start-heading">
-      <div class="section-head">
-        <h2 id="start-heading">Начать пользоваться</h2>
-        <p>Выбери удобный вход: основной бот, статистика в браузере или отдельная оплата подписки.</p>
-      </div>
-      <div class="action-grid">
-        <a class="action-card" href="{escape(bot_href, quote=True)}" rel="noopener">
-          <span class="action-card-title">Основной бот</span>
-          <span class="action-card-desc">Подключение Telegram Business и уведомления</span>
-        </a>
-        <a class="action-card" href="/app">
-          <span class="action-card-title">Веб-статистика</span>
-          <span class="action-card-desc">Вход через Telegram или привязанную почту</span>
-        </a>
-        <a class="action-card" href="/pay">
-          <span class="action-card-title">Оплата Pro на сайте</span>
-          <span class="action-card-desc">СБП и криптовалюта · {price_rub} ₽ за 30 дней</span>
-        </a>
-        <a class="action-card" href="{escape(pay_bot_href, quote=True)}" rel="noopener">
-          <span class="action-card-title">Платёжный бот</span>
-          <span class="action-card-desc">Отдельный бот для подписки и Telegram Stars</span>
-        </a>
+    <section class="start" id="start" aria-labelledby="start-heading">
+      <div class="wrap">
+        <div class="last-copy">
+          <h2 id="start-heading">Открой <em>Nyan</em><br>в Telegram</h2>
+          <a class="pill-cta pill-cta-primary" href="{escape(bot_href, quote=True)}">{plane}Подключить бесплатно</a>
+        </div>
+        <div class="farewell" aria-hidden="true">
+          <span class="shine shine-a">{star}</span><span class="shine shine-d">{star}</span>
+          <img class="pro-art" loading="lazy" src="/nyan-pro.jpg?v={LANDING_VERSION}" width="736" height="736" alt="">
+        </div>
       </div>
     </section>
   </main>
-
-  <footer class="site-footer">
-    <div class="footer-top">
-      <div class="footer-brand">
-        <img src="/nyan-icon.webp?v={ASSET_VERSION}" alt="" width="56" height="56">
-        <div>
-          <strong class="footer-title">Nyan message</strong>
-          <p>статистика и история правок для Telegram Business</p>
-        </div>
+  <footer class="home-footer">
+    <div class="wrap">
+      <div class="footer-row">
+        <a href="#top" aria-label="Nyan message, в начало">{logo}</a>
+        <nav aria-label="Ссылки в подвале">
+          <a href="/app">Статистика</a><a href="/login">Вход</a><a href="/pay">Оплата Pro</a><a href="/help">Справка</a>
+          <a href="/privacy">Приватность</a><a href="/terms">Условия</a>
+          <a href="{escape(PROJECT_CHANNEL_URL, quote=True)}">Канал проекта</a>{support_footer}
+        </nav>
       </div>
-
-      <nav class="footer-links" aria-label="Ссылки в подвале">
-        <a class="ul-link" href="/app">Статистика</a>
-        <a class="ul-link" href="/login">Вход в браузере</a>
-        <a class="ul-link" href="/pay">Оплата Pro</a>
-        <a class="ul-link" href="/help">Помощь</a>
-        <a class="ul-link" href="/privacy">Приватность</a>
-        <a class="ul-link" href="/terms">Условия</a>
-        <a class="ul-link" href="{escape(PROJECT_CHANNEL_URL, quote=True)}" rel="noopener">Канал @nyanPJ</a>
-        {support_footer}
-      </nav>
-
-      <a class="up-circle" href="#top" aria-label="Вернуться в начало страницы">
-        <span class="up-text">вверх</span>
-        <span class="up-arrow" aria-hidden="true">↑</span>
-      </a>
+      <p>Nyan message работает независимо от Telegram FZ-LLC.</p>
     </div>
-    <p class="footer-copy">Nyan message · Сервис независим и не аффилирован с Telegram FZ-LLC.</p>
   </footer>
 </body>
 </html>'''
@@ -628,13 +591,13 @@ def render_login_page(origin=''):
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="color-scheme" content="light">
+  <meta name="color-scheme" content="dark light">
   <meta name="theme-color" content="#5E3CE8">
   <title>Вход в статистику · Nyan message</title>
   <meta name="description" content="Войди в веб-кабинет Nyan message через Telegram или привязанную электронную почту, чтобы смотреть статистику чатов и архив в браузере.">
   <link rel="canonical" href="{escape(base + '/login', quote=True)}">
   <link rel="icon" href="/nyan-icon.webp?v={ASSET_VERSION}">
-  <link rel="stylesheet" href="/landing.css?v={ASSET_VERSION}">
+  <link rel="stylesheet" href="/landing.css?v={LANDING_VERSION}">
   <script defer src="/site_app.js?v={ASSET_VERSION}"></script>
 </head>
 <body class="landing-body subpage-body" data-site-page="login" data-bot-username="{escape(bot_name, quote=True)}">
@@ -719,7 +682,7 @@ def render_pay_page(origin=''):
   <meta name="description" content="Оформи подписку Nyan message Pro на 30 дней прямо на сайте или в отдельном платёжном боте Telegram.">
   <link rel="canonical" href="{escape(base + '/pay', quote=True)}">
   <link rel="icon" href="/nyan-icon.webp?v={ASSET_VERSION}">
-  <link rel="stylesheet" href="/landing.css?v={ASSET_VERSION}">
+  <link rel="stylesheet" href="/landing.css?v={LANDING_VERSION}">
   <script defer src="/site_app.js?v={ASSET_VERSION}"></script>
 </head>
 <body class="landing-body subpage-body" data-site-page="pay" data-terms-version="{escape(TERMS_VERSION, quote=True)}">

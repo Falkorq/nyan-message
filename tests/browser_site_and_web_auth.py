@@ -56,6 +56,52 @@ def find_free_port():
         return s.getsockname()[1]
 
 
+def check_landing_tabs(page):
+    tabs = page.get_by_role('tablist').get_by_role('tab')
+    panel = page.get_by_role('tabpanel')
+    expect(tabs).to_have_count(4)
+    tabs.first.click()
+    for key, index in (('ArrowRight', 1), ('ArrowRight', 2), ('End', 3), ('ArrowLeft', 2), ('Home', 0)):
+        page.keyboard.press(key)
+        selected = tabs.nth(index)
+        expect(selected).to_be_focused()
+        expect(selected).to_have_attribute('aria-selected', 'true')
+        expect(page.get_by_role('tab', selected=True)).to_have_count(1)
+        expect(panel).to_have_count(1)
+        expect(panel).to_be_visible()
+        expect(panel).to_have_attribute('id', selected.get_attribute('aria-controls'))
+        expect(page.locator('[role="tabpanel"]:visible')).to_have_count(1)
+
+
+def check_landing_motion(page, base):
+    page.goto(base + '/', wait_until='networkidle')
+    story = page.locator('#story')
+    expect(story).to_have_class(re.compile(r'\bpinned\b'))
+    # Check progress in both directions, including jumping straight into a chapter.
+    for progress, step, sample in ((.04, 0, 'edit'), (.5, 1, 'delete'), (.95, 2, 'stats'), (.5, 1, 'delete')):
+        story.evaluate("""(el, progress) => {
+            const travel = el.offsetHeight - el.querySelector('.story-stage').offsetHeight;
+            scrollTo({top: scrollY + el.getBoundingClientRect().top + travel * progress, behavior: 'instant'});
+        }""", progress)
+        expect(story).to_have_attribute('data-step', str(step))
+        expect(story.locator('.story-card').nth(step)).to_have_css('opacity', '1')
+        expect(story.locator(f'.note-{sample}')).to_have_css('opacity', '1')
+        expect(story.locator('.story-stage')).to_be_in_viewport(ratio=.98)
+        expect(page.locator('.scroll-rail [aria-current="location"]')).to_have_attribute('href', '#story')
+    page.evaluate("scrollTo({top: 0, behavior: 'instant'})")
+    page.locator('.motion-toggle').click()
+    expect(story).not_to_have_class(re.compile(r'\bpinned\b'))
+    page.locator('#menu-toggle').click()
+    expect(page.locator('#mobile-drawer')).to_have_css('opacity', '1')
+    page.keyboard.press('Escape')
+    story.locator('.story-controls button').last.click()
+    expect(story.locator('.phone-stats')).to_have_css('opacity', '1')
+    expect(story.locator('.stat-chart strong')).to_have_text('1 284')
+    page.locator('#tab-1').click()
+    expect(page.locator('#slide-1')).to_have_css('opacity', '1')
+    assert page.evaluate('document.documentElement.scrollWidth === innerWidth')
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--output-dir')
@@ -167,7 +213,7 @@ def main():
                 expect(page.locator('h1')).to_contain_text('Nyan message')
                 assert not page.evaluate('document.documentElement.scrollWidth > innerWidth'), f'Overflow on landing {label}'
 
-                # Showcase carousel interaction
+                # Feature tabs
                 tabs = page.locator('.carousel-tabs button[role=tab]')
                 assert tabs.count() == 4
                 tabs.nth(1).click()
@@ -196,7 +242,82 @@ def main():
                 page.evaluate('scrollTo(0, 0)')
                 page.screenshot(path=str(out / f'landing-{label}.png'), full_page=True)
                 report['checks'].append(f'landing-{label}-passed')
+                if label == 'desktop':
+                    check_landing_tabs(page)
+                    report['checks'].append('landing-keyboard-tabs')
                 ctx.close()
+
+            for width, height in ((320, 568), (390, 844)):
+                ctx = browser.new_context(
+                    viewport={'width': width, 'height': height}, has_touch=True, is_mobile=True, reduced_motion='reduce',
+                )
+                page = ctx.new_page()
+                page.goto(base + '/', wait_until='networkidle')
+                artwork = page.locator('img.lead-art')
+                expect(artwork).to_have_attribute('src', '/nyan-menu.jpg?v=20261217-v7')
+                logo = page.locator('header img[src^="/nyan-message-logo.svg"]').first
+                for image in (artwork, logo):
+                    expect(image).to_be_visible()
+                    expect(image).to_have_js_property('complete', True)
+                    assert image.evaluate('img => img.naturalWidth > 0'), image.get_attribute('src')
+                widths = page.evaluate('[innerWidth, document.documentElement.scrollWidth]')
+                assert widths == [width, width], f'Unexpected mobile layout width at {width}px: {widths}'
+                toggle = page.locator('.menu-toggle')
+                drawer = page.locator('dialog#mobile-drawer')
+                toggle.tap()
+                expect(drawer).to_be_visible()
+                expect(drawer).to_have_js_property('open', True)
+                expect(toggle).to_have_attribute('aria-expanded', 'true')
+                page.keyboard.press('Escape')
+                expect(drawer).to_be_hidden()
+                expect(toggle).to_have_attribute('aria-expanded', 'false')
+                # The demo link must reselect the first panel even after browsing other features.
+                tabs = page.get_by_role('tab')
+                tabs.last.tap()
+                expect(tabs.last).to_have_attribute('aria-selected', 'true')
+                demo_link = page.get_by_role('link', name='Смотреть демо')
+                expect(demo_link).to_have_attribute('href', '#features')
+                demo_link.tap()
+                expect(tabs.first).to_have_attribute('aria-selected', 'true')
+                demo = page.locator('#features #slide-0')
+                expect(demo).to_be_in_viewport()
+                demo.get_by_role('button', name='Изменить').tap()
+                expect(demo.locator('#meeting')).to_have_text('20:00')
+                demo.get_by_role('button', name='Удалить').tap()
+                expect(demo.locator('#demo-result')).to_contain_text('20:00')
+                expect(demo.locator('.bubble')).to_be_hidden()
+                demo.get_by_role('button', name='Начать заново').tap()
+                expect(demo.locator('#meeting')).to_have_text('19:00')
+                expect(demo.locator('.bubble')).to_be_visible()
+                report['checks'].append(f'landing-demo-{width}-passed')
+                tabs.nth(1).tap()
+                panel = page.get_by_role('tabpanel')
+                panel.locator('.week button').nth(5).tap()
+                expect(panel.locator('.graph-count strong')).to_have_text('299')
+                panel.locator('#week-reset').tap()
+                expect(panel.locator('.graph-count strong')).to_have_text('1 284')
+                tabs.nth(2).tap()
+                search = panel.get_by_role('searchbox')
+                search.fill('ЛЕСНАЯ')
+                expect(panel.locator('mark')).to_have_count(2)
+                search.fill('несуществующая фраза')
+                expect(panel.get_by_text('Ничего не нашлось.', exact=False)).to_be_visible()
+                tabs.last.tap()
+                panel.locator('.privacy-switch').tap()
+                expect(panel.locator('#recap-names')).to_have_text('Моя переписка')
+                expect(tabs.last).to_have_attribute('aria-selected', 'true')
+                expect(demo).to_be_hidden()
+                expect(page.get_by_role('tabpanel')).to_be_visible()
+                report['checks'].append(f'landing-touch-{width}-passed')
+                ctx.close()
+
+            ctx = browser.new_context(viewport={'width': 390, 'height': 844}, is_mobile=True,
+                                      has_touch=True, reduced_motion='no-preference')
+            page = ctx.new_page()
+            page.on('pageerror', lambda e: errors.append(f'landing-motion: {e}'))
+            check_landing_motion(page, base)
+            report['checks'].append('landing-scroll-reverse-and-pause')
+            ctx.close()
 
             # 2. Pure Browser Flow (NO Telegram WebApp SDK!): /app -> /login -> bot approval -> /pay -> /app (Pro + 12 themes + email bind) -> /admin
             ctx = browser.new_context(viewport={'width': 1280, 'height': 900}, reduced_motion='reduce')
@@ -264,7 +385,7 @@ def main():
             report['checks'].append('12-themes-split-track-contrast-passed')
 
             # Email binding inside Settings -> Данные
-            page.locator('#navigation [data-screen=settings]').click()
+            page.locator('#desktop-navigation [data-screen=settings]').click()
             page.locator('#settings-segments').get_by_role('button', name='Данные', exact=True).click()
             expect(page.locator('#browser-account-panel')).to_be_visible()
             page.locator('#bind-email-input').fill('qa-user@example.test')
