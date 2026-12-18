@@ -49,8 +49,9 @@ with sync_playwright() as p:
         expect(page.locator('.archive-chat-row').first).to_be_visible()
         page.get_by_role('button',name='К чатам',exact=True).click()
         expect(page.locator('.chat-row').first).to_be_visible()
-        assert page.locator('#navigation [aria-current=page]').get_attribute('data-screen')=='chats'
-        page.locator('#navigation [data-screen=analytics]').click()
+        nav_id='#desktop-navigation' if width>=1024 else '#navigation'
+        expect(page.locator(f'{nav_id} [aria-current=page]')).to_have_attribute('data-screen','chats')
+        page.locator(f'{nav_id} [data-screen=analytics]').click()
         expect(page.locator('.analytics-hero')).to_be_visible()
         ctx.close()
     browser.close()

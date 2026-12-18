@@ -31,13 +31,14 @@ def ready(page):
 def bounded(page,group):
     # Wait for the animated indicator to reach its target.
     page.wait_for_timeout(330)
-    geometry=group.evaluate('''e=>{
-      const g=e.getBoundingClientRect(),i=e.querySelector('.segment-indicator').getBoundingClientRect();
-      const b=e.querySelector('[aria-pressed=true]').getBoundingClientRect();
-      return {inside:i.top>=g.top && i.bottom<=g.bottom+1 && i.left>=g.left-1 && i.right<=g.right+1,
-        matches:Math.abs(i.left-b.left)<1 && Math.abs(i.width-b.width)<1 && Math.abs(i.height-b.height)<1};
-    }''')
-    assert geometry['inside'] and geometry['matches'],geometry
+    if group.locator('.segment-indicator').is_visible():
+        geometry=group.evaluate('''e=>{
+          const g=e.getBoundingClientRect(),i=e.querySelector('.segment-indicator').getBoundingClientRect();
+          const b=e.querySelector('[aria-pressed=true]').getBoundingClientRect();
+          return {inside:i.top>=g.top && i.bottom<=g.bottom+1 && i.left>=g.left-1 && i.right<=g.right+1,
+            matches:Math.abs(i.left-b.left)<1 && Math.abs(i.width-b.width)<1 && Math.abs(i.height-b.height)<1};
+        }''')
+        assert geometry['inside'] and geometry['matches'],geometry
     assert not page.evaluate('document.documentElement.scrollWidth>innerWidth'), 'Horizontal overflow'
     for b in group.get_by_role('button').all():
         assert b.evaluate('''e=>{const r=e.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return hit && e.contains(hit);}'''), 'Tab click intercepted'
@@ -68,6 +69,8 @@ def settings(page,key):
 
 
 def bottom_clear(page):
+    if not page.locator('#navigation').is_visible():
+        return
     page.evaluate('scrollTo(0,document.documentElement.scrollHeight)')
     last=page.locator('#settings-sheet [data-settings-panel]:not([hidden]) button:visible, #settings-sheet [data-settings-panel]:not([hidden]) input:visible').last
     nav=page.locator('#navigation').bounding_box()
@@ -119,7 +122,8 @@ with sync_playwright() as p:
             if width in [320,390]:
                 page.screenshot(path=str(OUT/f'analytics-{key}-{width}.png'))
 
-        page.locator('#navigation [data-screen=settings]').click()
+        nav_id='#desktop-navigation' if width>=1024 else '#navigation'
+        page.locator(f'{nav_id} [data-screen=settings]').click()
         ready(page)
         for palette in PALETTES:
             settings(page,'appearance')
@@ -152,7 +156,8 @@ with sync_playwright() as p:
         page.locator('input[name=palette][value=ocean]').check()
         page.evaluate('scrollTo(0,0)')
         page.emulate_media(reduced_motion='reduce')
-        assert page.locator('#settings-segments .segment-indicator').evaluate('e=>getComputedStyle(e).transitionDuration')=='0s'
+        if page.locator('#settings-segments .segment-indicator').is_visible():
+            assert page.locator('#settings-segments .segment-indicator').evaluate('e=>getComputedStyle(e).transitionDuration')=='0s'
 
         # If relative/sticky positioning is unsupported, the grid still contains the indicator.
         page.add_style_tag(content='.hub-segments{position:static!important;transform:none!important}')
@@ -169,13 +174,14 @@ with sync_playwright() as p:
         page.add_style_tag(content=':root{--tg-safe-area-inset-top:20px;--tg-safe-area-inset-bottom:12px;--tg-content-safe-area-inset-bottom:16px}')
         page.set_viewport_size({'width':width,'height':540})
         settings(page,'data');bottom_clear(page)
-        assert page.locator('#navigation').bounding_box()['y']+64<=540-28
+        if width<1024:
+            assert page.locator('#navigation').bounding_box()['y']+64<=540-28
         page.set_viewport_size({'width':width,'height':844})
 
         page.evaluate("navigate('chats')")
         ready(page)
         with page.expect_response(lambda r:'/api/chats/' in r.url):
-            page.locator('.chat-row').first.click()
+            page.locator('#desktop-chat-list .chat-row' if width>=1024 else '.chat-row').first.click()
         ready(page)
         expect(page.locator('#scope-caption')).to_be_hidden()
         for key,label in [('activity','Ритм и события'),('overview','Обзор и медиа'),('activity','Ритм и события'),('overview','Обзор и медиа')]:

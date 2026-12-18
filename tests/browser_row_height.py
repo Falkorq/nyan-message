@@ -58,10 +58,11 @@ with sync_playwright() as p:
         page.route('**/api/avatars/**',lambda route:route.fulfill(body=PHOTO,content_type='image/webp'))
         page.goto(BASE+'/app#chats');page.wait_for_function("()=>$('content').getAttribute('aria-busy')==='false'")
         page.evaluate('document.fonts.ready');page.wait_for_timeout(400)
-        rows=page.locator('.mobile-list>.list>.chat-row');assert rows.count()>3
+        list_sel='#desktop-chat-list .list' if width>=1024 else '.mobile-list>.list'
+        rows=page.locator(f'{list_sel}>.chat-row');assert rows.count()>3
         # A clone within the real list class exercises :only-child separately.
-        page.evaluate('''()=>{const list=document.querySelector('.mobile-list>.list'),solo=list.cloneNode(false);
-          solo.id='single-row-regression';solo.append(list.children[1].cloneNode(true));list.after(solo);}''')
+        page.evaluate(f'''()=>{{const list=document.querySelector({list_sel!r}),solo=list.cloneNode(false);
+          solo.id='single-row-regression';solo.append(list.children[1].cloneNode(true));list.after(solo);}}''')
         positions=[('first',rows.first),('middle',rows.nth(1)),('last',rows.last),
                    ('only',page.locator('#single-row-regression>.chat-row'))]
         for density in ('comfortable','compact'):

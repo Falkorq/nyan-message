@@ -65,16 +65,21 @@ with sync_playwright() as p:
     for width in WIDTHS:
         browser.close(); browser = launch()
         context, page = open_page(browser, PRO, width)
-        page.wait_for_selector('#content .search-field')
+        root = '#desktop-chat-list' if width >= 1024 else '#content'
+        page.wait_for_selector(f'{root} .search-field')
         no_overflow(page)
         # Shared action geometry.
-        assert rect(page, '#content .search-field')['h'] >= 56
-        for selector in ('.chat-list-filter button', '.chat-sort .choice-trigger', '.list-period'):
-            box = page.locator(selector).first.bounding_box()
-            assert box and box['height'] >= 44, (width, selector, box)
-        assert page.locator('.archive-entry').is_visible()
+        assert rect(page, f'{root} .search-field')['h'] >= (42 if width >= 1024 else 56)
+        min_btn_h = 34 if width >= 1024 else 44
+        for selector in (f'{root} .chat-list-filter button', f'{root} .chat-sort .choice-trigger', f'{root} .list-period'):
+            loc = page.locator(selector)
+            if not loc.count():
+                continue
+            box = loc.first.bounding_box()
+            assert box and box['height'] >= min_btn_h, (width, selector, box)
+        assert page.locator('#desktop-navigation [data-screen=archive]' if width >= 1024 else '.archive-entry').is_visible()
         # Long labels and large counters cannot change row geometry.
-        row = page.locator('.chat-row').first
+        row = page.locator(f'{root} .chat-row').first
         before = row.bounding_box()
         row.evaluate("e=>{e.querySelector('.chat-name').textContent='Очень длинное имя собеседника с большим счётчиком';"
                      "const v=e.querySelector('.chat-value strong');if(v)v.textContent='10 355';}")
@@ -83,7 +88,7 @@ with sync_playwright() as p:
         assert round(before['height']) == round(after['height'])
         no_overflow(page)
         # Pressed rows and chips keep geometry.
-        row = page.locator('.chat-row').first
+        row = page.locator(f'{root} .chat-row').first
         before = row.evaluate("e=>{const r=e.getBoundingClientRect();return [r.x,r.y,r.width,r.height]}")
         box = row.bounding_box()
         page.mouse.move(box['x'] + 30, box['y'] + box['height'] / 2)

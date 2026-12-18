@@ -17,23 +17,28 @@ with sync_playwright() as p:
         ctx.add_init_script('localStorage.setItem("nyan-interface",\'{"avatars":false}\');window.Telegram={WebApp:{initData:'+json.dumps(urlencode(fields))+',ready(){},expand(){},BackButton:{onClick(){},show(){},hide(){}},isVersionAtLeast(){return false;}}};')
         page=ctx.new_page();page.on('pageerror',lambda e:errors.append(str(e)));page.route('https://telegram.org/**',lambda r:r.abort())
         page.goto(os.environ['UX_TEST_URL']+'/app#chats')
-        expect(page.locator('.chat-row').first).to_be_visible()
+        row_sel='#desktop-chat-list .chat-row' if width>=1024 else '.chat-row'
+        list_scope=page.locator('#desktop-chat-list' if width>=1024 else '#content')
+        expect(page.locator(row_sel).first).to_be_visible()
         expect(page.locator('#period-picker')).to_have_value('all')
-        expect(page.locator('.list-count')).to_contain_text('чат')
+        expect(list_scope.locator('.list-count')).to_contain_text('чат')
         # The "За вчера" stripe is deliberately absent: it duplicates bot notifications.
         assert page.locator('.event-summary').count()==0
         page.screenshot(path=str(out/f'chats-{width}.png'))
-        page.get_by_role('button',name='Архив переписки',exact=True).first.click()
+        if width>=1024:
+            page.locator('#desktop-navigation [data-screen=archive]').click()
+        else:
+            page.get_by_role('button',name='Архив переписки',exact=True).first.click()
         expect(page.locator('#title')).to_have_text('Архив переписки')
         page.evaluate("navigate('chats')")
-        expect(page.locator('.chat-row').first).to_be_visible()
+        expect(page.locator(row_sel).first).to_be_visible()
         page.evaluate("$('period-picker').value='30';$('period-picker').dispatchEvent(new Event('change'))")
         expect(page.locator('#period-picker')).to_have_value('30')
-        search=page.get_by_role('searchbox',name='Поиск по чатам')
+        search=list_scope.get_by_role('searchbox',name='Поиск по чатам')
         with page.expect_response(lambda r:'/api/overview?' in r.url and 'q=' in r.url):
             search.fill('Синтетический')
             page.locator('#title').click()
-        expect(page.get_by_role('searchbox',name='Поиск по чатам')).not_to_be_focused()
+        expect(list_scope.get_by_role('searchbox',name='Поиск по чатам')).not_to_be_focused()
         expect(page.locator('#period-picker')).to_have_value('30')
         page.evaluate("state.search='';state.analyticsView='rankings';state.rank='deleted';state.overviewAt=0;navigate('analytics')")
         expect(page.locator('.ranked-row').first).to_be_visible()

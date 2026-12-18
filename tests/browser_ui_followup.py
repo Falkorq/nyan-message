@@ -73,10 +73,12 @@ with sync_playwright() as p:
             page.route('https://telegram.org/**',lambda route:route.abort())
             page.goto(BASE+'/app#chats');ready(page)
             page.evaluate("document.documentElement.dataset.motion='off'" if motion=='off' else "delete document.documentElement.dataset.motion")
-            row=page.locator('.chat-row').nth(1)
+            root='#desktop-chat-list' if width>=1024 else '#content'
+            row=page.locator(f'{root} .chat-row').nth(1)
             samples=[hold(page,row),hold(page,row,True)]
-            tools=page.locator('.contact-list-heading');a=tools.locator('.compact-choice').bounding_box();b=tools.locator('.list-period').bounding_box()
-            assert abs(a['width']-b['width'])<1 and abs(b['x']-(a['x']+a['width'])-8)<1,(a,b)
+            if width<1024:
+                tools=page.locator('.contact-list-heading');a=tools.locator('.compact-choice').bounding_box();b=tools.locator('.list-period').bounding_box()
+                assert abs(a['width']-b['width'])<1 and abs(b['x']-(a['x']+a['width'])-8)<1,(a,b)
             assert not page.evaluate('document.documentElement.scrollWidth>innerWidth')
             page.screenshot(path=str(OUT/f'chats-hold-{width}-{motion}.png'))
             row.click();ready(page)

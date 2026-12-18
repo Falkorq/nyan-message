@@ -71,7 +71,7 @@ with sync_playwright() as p:
                 expect(page.locator('#status')).to_contain_text('Synthetic load failure')
                 page.locator('#status').get_by_role('button',name='Повторить',exact=True).click()
             else:pending.pop().continue_()
-            expect(page.locator('.chat-row').first).to_be_visible()
+            expect(page.locator('#desktop-chat-list .chat-row' if width>=1024 else '.chat-row').first).to_be_visible()
             expect(page.locator('.brand-loading')).to_have_count(0)
             assert '/nyan-icon.webp?v='+BUILD in page.locator('.brand-picture img').get_attribute('src')
             page.screenshot(path=str(OUT/f'header-{width}-{theme}.png'))
