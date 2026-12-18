@@ -65,7 +65,7 @@ class LandingSeoAndRoutingTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('cat-mark', html)
         self.assertNotIn('nyan-dusk.webp', html + css)
         self.assertRegex(html, r'<img\b[^>]*\bsrc="/nyan-message-logo\.svg(?:\?[^"]*)?"')
-        artwork = Path(__file__).resolve().parents[1] / 'design' / 'banners-20261108'
+        web_dir = Path(__file__).resolve().parents[1] / 'business_tools' / 'web'
         for name in ('nyan-menu.jpg', 'nyan-pro.jpg', 'nyan-menu-mask.webp', 'nyan-pro-mask.webp'):
             with self.subTest(image=name):
                 url = f'/{name}?v=20261217-v7'
@@ -80,8 +80,7 @@ class LandingSeoAndRoutingTests(unittest.IsolatedAsyncioTestCase):
                 else:
                     self.assertEqual(response.content_type, 'image/jpeg')
                     self.assertTrue(data.startswith(b'\xff\xd8\xff'))
-                    source = artwork / name.replace('nyan-', '').replace('.jpg', '-art.jpg')
-                    self.assertEqual(data, source.read_bytes())
+                    self.assertEqual(data, (web_dir / name).read_bytes())
 
     async def test_robots_and_sitemap(self):
         with patch.dict(os.environ, {'PUBLIC_SITE_URL': 'https://nyan.example.test'}):

@@ -1,6 +1,6 @@
 # Надёжность и эксплуатация Nyan message
 
-> Актуальный аудит таблиц, сроков хранения и предупреждений диска: [STORAGE_RETENTION.md](STORAGE_RETENTION.md). Сводный технический аудит и план исправлений: [PROJECT_REVIEW_2026-12-17.md](PROJECT_REVIEW_2026-12-17.md).
+> Сроки хранения таблиц и предупреждения по диску: [STORAGE_RETENTION.md](STORAGE_RETENTION.md).
 
 ## Приём событий
 

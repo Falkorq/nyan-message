@@ -1,4 +1,4 @@
-"""Shared user copy. See UX_VOICE.md before adding product terminology."""
+"""Shared user-facing bot copy."""
 from bot_design import premium_button
 PRO_ACTIVATED = ('Pro включён\n\nАрхив сохранённых удалённых сообщений, статистика по каждому чату, карточки и импорт — всё доступно. Открой статистику и выбери, с чего начать.')
 PRO_FEATURES = 'Архив удалённых сообщений, подробная статистика по каждому чату, карточки и импорт.'
