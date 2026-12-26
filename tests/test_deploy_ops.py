@@ -115,13 +115,18 @@ class DeployArtifactInvariantTests(unittest.TestCase):
         self.assertNotIn('$proxy_add_x_forwarded_for', nginx)
         for snippet in (
             'listen 443 ssl http2;',
+            'server_name nyaaa.moe;',
+            'server_name www.nyaaa.moe;',
+            'server_name web.nyaaa.moe;',
             'server_name stats.nyaaa.moe;',
+            'return 301 https://nyaaa.moe$request_uri;',
             '/etc/nginx/ssl/nyan/origin.pem',
             '/etc/nginx/ssl/nyan/origin.key',
             'client_max_body_size 96m;',
             'proxy_request_buffering on;',
             'proxy_read_timeout 120s;',
             'root /var/www/nyan;',
+            'root /var/www/nyan-web;',
             'try_files $uri @backend;',
             'proxy_pass http://127.0.0.1:8080;',
             'real_ip_header CF-Connecting-IP;',
@@ -130,6 +135,7 @@ class DeployArtifactInvariantTests(unittest.TestCase):
             '443',
         ):
             self.assertIn(snippet, nginx)
+        self.assertEqual(nginx.count('proxy_set_header X-Forwarded-For $remote_addr;'), 3)
 
     def test_disk_alert_service_and_script(self):
         service = read_text('deploy/nyan-disk-alert.service')
