@@ -6,14 +6,15 @@ import re
 
 from memberships import TERMS_VERSION
 from public_pages import PROJECT_CHANNEL_URL, bot_link, support_url
+from site_urls import public_site_url
 
 ASSET_VERSION = '20261217-v3'
 LANDING_VERSION = '20261217-v7'
 
 
 def _site_origin(request_origin=''):
-    base = (os.getenv('PUBLIC_SITE_URL') or os.getenv('WEBAPP_URL') or request_origin or 'https://stats.nyaaa.moe').strip().rstrip('/')
-    return base
+    origin = (request_origin or '').strip().rstrip('/')
+    return origin or public_site_url()
 
 
 def _bot_username():

@@ -27,7 +27,8 @@ def support_url():
 
 
 def public_url(page):
-    base = (os.getenv('PUBLIC_SITE_URL') or os.getenv('WEBAPP_URL') or '').strip().rstrip('/')
+    from site_urls import public_site_url
+    base = public_site_url().strip().rstrip('/')
     try:
         parsed = urlsplit(base)
     except ValueError:

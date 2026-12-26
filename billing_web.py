@@ -43,7 +43,7 @@ def _serialize_order(billing, order):
 def register_billing(app, billing):
     async def payment_return(request):
         url = bot_link()
-        actions = '<p><a class="bot-link" href="/app">Открыть статистику на сайте</a></p>'
+        actions = '<p><a class="bot-link" href="/chats">Открыть статистику на сайте</a></p>'
         if url:
             actions += '<p><a class="bot-link" href="' + escape(url, quote=True) + '">Открыть бота в Telegram</a></p>'
         else:

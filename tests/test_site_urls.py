@@ -52,5 +52,54 @@ class SiteUrlsTests(unittest.TestCase):
             self.assertEqual(site_urls.web_link('chats'), 'https://web.nyaaa.moe/chats')
 
 
+class ConsumerTests(unittest.TestCase):
+    def test_safe_next_defaults_and_rejects_external(self):
+        import web_auth
+        self.assertEqual(web_auth.safe_next('//evil.com'), '/chats')
+        self.assertEqual(web_auth.safe_next(''), '/chats')
+        self.assertEqual(web_auth.safe_next('/pay'), '/pay')
+        self.assertEqual(web_auth.safe_next('/pay?x=1'), '/pay?x=1')
+        self.assertEqual(web_auth.safe_next('https://evil.com'), '/chats')
+        self.assertEqual(web_auth.safe_next('/\\evil'), '/chats')
+
+    def test_platega_return_url_uses_web_url(self):
+        from types import SimpleNamespace
+        import billing
+        fake_db = None
+        memberships = SimpleNamespace(db=fake_db)
+        env = {
+            'PLATEGA_PAYMENTS_ENABLED': '1', 'PLATEGA_MERCHANT_ID': '123e4567-e89b-12d3-a456-426614174000',
+            'PLATEGA_SECRET': 's', 'WEBAPP_URL': 'https://stats.nyaaa.moe', 'BOT_USERNAME': 'nyan_bot', 'PRO_PRICE_RUB': '149',
+        }
+        with patch.dict(os.environ, env, clear=True):
+            result = billing.Billing.from_env(memberships, {})
+        self.assertEqual(result.base_url, 'https://stats.nyaaa.moe')
+        self.assertEqual(result.providers['platega'].return_url, 'https://web.nyaaa.moe/payments/return')
+
+    def test_landing_canonical_uses_public_site_url(self):
+        import site_pages
+        env = {'PUBLIC_SITE_URL': 'https://nyaaa.moe', 'WEBAPP_URL': 'https://stats.nyaaa.moe'}
+        with patch.dict(os.environ, env, clear=True):
+            html = site_pages.render_landing_page()
+        self.assertTrue('<link rel="canonical" href="https://nyaaa.moe/">' in html, 'canonical is not public site')
+        self.assertTrue('<meta property="og:url" content="https://nyaaa.moe/">' in html, 'og:url is not public site')
+
+    def test_landing_origin_prefers_request_origin(self):
+        import site_pages
+        env = {'PUBLIC_SITE_URL': 'https://nyaaa.moe', 'WEBAPP_URL': 'https://stats.nyaaa.moe'}
+        with patch.dict(os.environ, env, clear=True):
+            html = site_pages.render_landing_page('https://web.nyaaa.moe')
+        self.assertTrue('<link rel="canonical" href="https://web.nyaaa.moe/">' in html, 'request origin ignored')
+        self.assertTrue('<meta property="og:url" content="https://web.nyaaa.moe/">' in html, 'og:url ignores origin')
+
+    def test_browser_links_point_to_web_app(self):
+        from pathlib import Path
+        root = Path(__file__).resolve().parent.parent
+        return_page = (root / 'billing_web.py').read_text(encoding='utf-8')
+        self.assertIn('href="/chats"', return_page)
+        self.assertNotIn('href="/app"', return_page)
+        _ = root
+
+
 if __name__ == '__main__':
     unittest.main()

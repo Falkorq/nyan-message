@@ -13,8 +13,16 @@ import time
 
 from aiohttp import web
 from business_tools.web_keys import ACTOR_KEY, OWNER_KEY
+from site_urls import web_url
 
 log = logging.getLogger(__name__)
+
+
+def safe_next(raw):
+    raw = str(raw or '')
+    if raw.startswith('/') and not raw.startswith('//') and '\\' not in raw:
+        return raw
+    return '/chats'
 
 SESSION_COOKIE = 'nyan_session'
 SESSION_TTL = 30 * 86400
@@ -454,7 +462,8 @@ class WebAuth:
 
 
 def set_session_cookie(response, request, token):
-    secure = request.secure or request.headers.get('X-Forwarded-Proto', '').lower() == 'https' or os.getenv('WEBAPP_URL', '').startswith('https://')
+    secure = (request.secure or request.headers.get('X-Forwarded-Proto', '').lower() == 'https'
+              or os.getenv('WEBAPP_URL', '').startswith('https://') or os.getenv('WEB_URL', '').startswith('https://'))
     response.set_cookie(
         SESSION_COOKIE,
         token,
@@ -537,17 +546,11 @@ def register_web_auth(app, web_auth, memberships=None):
         set_session_cookie(response, request, session['token'])
         return response
 
-    def _safe_next(raw):
-        raw = str(raw or '')
-        if raw.startswith('/') and not raw.startswith('//') and '\\' not in raw:
-            return raw
-        return '/app'
-
     async def telegram_widget_callback(request):
         # Redirect flow for the Telegram Login Widget (data-auth-url). Unlike data-onauth,
         # it needs no eval(), so the page CSP can stay without 'unsafe-eval'.
         data = {key: value for key, value in request.query.items()}
-        next_path = _safe_next(data.pop('next', '/app'))
+        next_path = safe_next(data.pop('next', '/chats'))
         try:
             actor_id = verify_telegram_widget(data, web_auth.bot_token)
             session = web_auth.create_session(actor_id, 'telegram_widget', user_agent=request.headers.get('User-Agent', ''))

@@ -22,6 +22,7 @@ from telebot import asyncio_helper
 
 from access_control import AccessManager
 from billing import Billing
+from site_urls import web_link
 from billing_ui import BillingUI
 from bot_design import premium_button
 from memberships import Memberships, TERMS_VERSION
@@ -162,9 +163,9 @@ class PaymentBotApp:
             kb = types.InlineKeyboardMarkup()
             if re.fullmatch(r'[A-Za-z0-9_]{5,32}', self.main_bot_username):
                 kb.row(premium_button('Вернуться в основного бота', url=f'https://t.me/{self.main_bot_username}'))
-            web_url = public_url('') or os.getenv('WEBAPP_URL', '').strip().rstrip('/')
+            web_url = web_link('/chats')
             if web_url:
-                kb.row(premium_button('Открыть статистику на сайте', url=web_url.rstrip('/') + '/app'))
+                kb.row(premium_button('Открыть статистику на сайте', url=web_url))
             kb.row(self.ui.button('К подписке', 'bill:menu'))
             await self.bot.send_message(
                 call.from_user.id,

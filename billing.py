@@ -9,6 +9,7 @@ from decimal import Decimal, InvalidOperation
 
 from memberships import PERIOD_SECONDS, TERMS_VERSION
 from payment_providers import CryptoPay, XRocket, Platega, PlategaCrypto, PaymentError, payment_url
+from site_urls import web_url
 
 log = logging.getLogger(__name__)
 
@@ -33,14 +34,15 @@ class Billing:
                 providers['xrocket'] = XRocket(os.environ['XROCKET_TOKEN'], os.environ['XROCKET_WEBHOOK_SECRET'],
                                              os.getenv('XROCKET_TESTNET', '0') == '1')
         base = os.getenv('WEBAPP_URL', '').rstrip('/')
+        return_base = web_url()
         if os.getenv('PLATEGA_PAYMENTS_ENABLED', '0') == '1':
             providers['platega'] = Platega(os.environ['PLATEGA_MERCHANT_ID'], os.environ['PLATEGA_SECRET'],
-                os.getenv('PLATEGA_RETURN_URL') or base+'/payments/return', os.getenv('PLATEGA_FAILED_URL') or None,
+                os.getenv('PLATEGA_RETURN_URL') or return_base+'/payments/return', os.getenv('PLATEGA_FAILED_URL') or None,
                 buyer_fee_percent=os.getenv('PLATEGA_BUYER_FEE_PERCENT', '0'))
             log.info('Platega configured buyer_fee_percent=%s', providers['platega'].buyer_fee_percent)
         if os.getenv('PLATEGA_CRYPTO_PAYMENTS_ENABLED', '0') == '1':
             providers['platega_crypto'] = PlategaCrypto(os.environ['PLATEGA_MERCHANT_ID'], os.environ['PLATEGA_SECRET'],
-                os.getenv('PLATEGA_RETURN_URL') or base+'/payments/return', os.getenv('PLATEGA_FAILED_URL') or None,
+                os.getenv('PLATEGA_RETURN_URL') or return_base+'/payments/return', os.getenv('PLATEGA_FAILED_URL') or None,
                 buyer_fee_percent=os.getenv('PLATEGA_CRYPTO_BUYER_FEE_PERCENT', '0'))
             log.info('Platega crypto configured buyer_fee_percent=%s', providers['platega_crypto'].buyer_fee_percent)
         if providers:

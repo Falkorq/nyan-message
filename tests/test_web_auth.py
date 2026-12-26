@@ -138,7 +138,7 @@ class WebAuthApiTests(unittest.IsolatedAsyncioTestCase):
         offsite['next'] = '//evil.example/'
         off_res = await self.client.get('/api/auth/telegram/widget/callback', params=offsite, allow_redirects=False)
         self.assertEqual(off_res.status, 303)
-        self.assertEqual(off_res.headers['Location'], '/app')
+        self.assertEqual(off_res.headers['Location'], '/chats')
 
         # Signed Telegram users without an invitation are sent back to /login.
         stranger = await self.client.get('/api/auth/telegram/widget/callback', params=sign_widget(102), allow_redirects=False)
