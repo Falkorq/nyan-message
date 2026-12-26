@@ -43,7 +43,7 @@ class SiteUrlsTests(unittest.TestCase):
 
     def test_web_url_fallback_for_custom_webapp_url(self):
         with patch.dict(os.environ, {'WEBAPP_URL': 'https://example.org'}, clear=True):
-            self.assertEqual(site_urls.web_url(), 'https://example.org/app')
+            self.assertEqual(site_urls.web_url(), 'https://example.org')
 
     def test_web_url_default_without_env(self):
         with patch.dict(os.environ, {}, clear=True):
@@ -84,13 +84,16 @@ class ConsumerTests(unittest.TestCase):
         self.assertTrue('<link rel="canonical" href="https://nyaaa.moe/">' in html, 'canonical is not public site')
         self.assertTrue('<meta property="og:url" content="https://nyaaa.moe/">' in html, 'og:url is not public site')
 
-    def test_landing_origin_prefers_request_origin(self):
+    def test_landing_origin_uses_request_when_public_site_unset(self):
         import site_pages
-        env = {'PUBLIC_SITE_URL': 'https://nyaaa.moe', 'WEBAPP_URL': 'https://stats.nyaaa.moe'}
+        env = {'WEBAPP_URL': 'https://stats.nyaaa.moe'}
         with patch.dict(os.environ, env, clear=True):
             html = site_pages.render_landing_page('https://web.nyaaa.moe')
         self.assertTrue('<link rel="canonical" href="https://web.nyaaa.moe/">' in html, 'request origin ignored')
         self.assertTrue('<meta property="og:url" content="https://web.nyaaa.moe/">' in html, 'og:url ignores origin')
+        with patch.dict(os.environ, {'PUBLIC_SITE_URL': 'https://nyaaa.moe'}, clear=True):
+            explicit = site_pages.render_landing_page('https://web.nyaaa.moe')
+        self.assertTrue('<link rel="canonical" href="https://nyaaa.moe/">' in explicit, 'PUBLIC_SITE_URL must win')
 
     def test_browser_links_point_to_web_app(self):
         from pathlib import Path

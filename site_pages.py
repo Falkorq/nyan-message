@@ -13,6 +13,9 @@ LANDING_VERSION = '20261217-v7'
 
 
 def _site_origin(request_origin=''):
+    explicit = os.getenv('PUBLIC_SITE_URL', '').strip().rstrip('/')
+    if explicit:
+        return explicit
     origin = (request_origin or '').strip().rstrip('/')
     return origin or public_site_url()
 

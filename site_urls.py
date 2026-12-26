@@ -38,7 +38,7 @@ def web_url():
     if host.startswith('stats.'):
         replacement = 'web.' + host[len('stats.'):]
         return parsed._replace(netloc=replacement + (f':{parsed.port}' if parsed.port else '')).geturl().rstrip('/')
-    return base + '/app'
+    return base
 
 
 def public_site_url():

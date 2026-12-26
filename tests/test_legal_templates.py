@@ -39,7 +39,7 @@ class LegalTemplateTests(unittest.TestCase):
             self.assertEqual([h.split('.')[0] for h in parser.values],[str(i) for i in range(1,count+1)])
             self.assertIn('<h1>'+title+'</h1>',text)
             self.assertIn('6 ноября 2026 года',text)
-            self.assertIn('https://stats.nyaaa.moe',text)
+            self.assertIn('https://nyaaa.moe',text)
             self.assertIn('https://t.me/nyaaa_moe',text)
             for placeholder in ['ваш сайт','ваш бот','Укажите актуальную дату','16 октября 2026']:
                 self.assertNotIn(placeholder,text)

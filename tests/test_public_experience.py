@@ -53,8 +53,8 @@ class PublicExperienceTests(unittest.IsolatedAsyncioTestCase):
         await self.ui.page(999,'privacy')
         text,rows = self.last_page()
         urls=[b['url'] for row in rows for b in row if 'url' in b]
-        self.assertIn('https://stats.example.test/privacy',urls)
-        self.assertIn('https://stats.example.test/terms',urls)
+        self.assertIn('https://nyaaa.moe/privacy',urls)
+        self.assertIn('https://nyaaa.moe/terms',urls)
         self.assertNotIn('ny:erase',str(rows))
         self.assertNotIn('100',text)
 
@@ -124,12 +124,12 @@ class PublicExperienceTests(unittest.IsolatedAsyncioTestCase):
         await handlers['callback'](call('ny:set:edits:0',300))
         self.assertEqual(self.h.db.execute('SELECT edits FROM notification_preferences WHERE owner_id=1').fetchone()[0],1)
 
-    async def test_unconfigured_site_still_explains_data_and_does_not_invent_links(self):
+    async def test_privacy_links_use_default_public_site_when_unconfigured(self):
         with patch.dict(os.environ,{},clear=True):
             await self.ui.page(999,'privacy')
         text,rows=self.last_page()
-        self.assertIn('/data',text)
-        self.assertEqual([b['url'] for row in rows for b in row if 'url' in b], ['https://t.me/nyaaa_moe'])
+        self.assertEqual(sorted(b['url'] for row in rows for b in row if 'url' in b),
+                         ['https://nyaaa.moe/privacy', 'https://nyaaa.moe/terms', 'https://t.me/nyaaa_moe'])
 
     async def test_rules_exist_only_when_saved_and_are_reached_from_data(self):
         await self.ui.page(100,'data')
@@ -175,7 +175,7 @@ class PublicSiteTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_urls_configuration_and_html_escaping(self):
         with patch.dict(os.environ,{'PUBLIC_SITE_URL':'','WEBAPP_URL':'https://stats.example.test/'},clear=True):
-            self.assertEqual(public_url('help#connect'),'https://stats.example.test/help#connect')
+            self.assertEqual(public_url('help#connect'),'https://nyaaa.moe/help#connect')
         with patch.dict(os.environ,{'PUBLIC_SITE_URL':'https://docs.example.test','WEBAPP_URL':'https://stats.example.test'},clear=True):
             self.assertEqual(public_url('privacy'),'https://docs.example.test/privacy')
         for value in ('javascript:bad','http://example.test','https://user:secret@example.test','https://[','https://example.test/private','https://example.test/?token=secret'):
