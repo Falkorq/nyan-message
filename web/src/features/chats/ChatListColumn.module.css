@@ -1,0 +1,264 @@
+.pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  background: var(--surface);
+  border-right: 1px solid var(--line);
+}
+
+.header {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px 14px 10px;
+  flex: 0 0 auto;
+}
+
+.titleRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.titleRow h2 {
+  font-size: 20px;
+  letter-spacing: -0.02em;
+}
+
+.count {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.mobilePeriod {
+  display: none;
+}
+
+.search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--muted);
+  transition: border-color 0.14s var(--ease), box-shadow 0.14s var(--ease);
+}
+
+.search:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.search input::placeholder {
+  color: var(--muted);
+}
+
+.kbd {
+  display: none;
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+@media (min-width: 1024px) {
+  .kbd {
+    display: inline-block;
+  }
+}
+
+.filters {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.chips {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--subtle);
+}
+
+.chip {
+  min-height: 28px;
+  padding: 0 9px;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.chipActive {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+
+.sort {
+  min-width: 0;
+  max-width: 130px;
+  height: 30px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  outline: none;
+}
+
+.sort:hover,
+.sort:focus-visible {
+  background: var(--subtle);
+  color: var(--text);
+}
+
+.list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 8px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.message {
+  margin: 24px 12px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.more {
+  align-self: center;
+  margin: 10px 0 4px;
+  padding: 8px 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.more:hover:not(:disabled) {
+  background: var(--subtle);
+}
+
+.skeletons {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px;
+}
+
+.skeletonRow {
+  display: grid;
+  grid-template-columns: 40px 1fr;
+  gap: 12px;
+  align-items: center;
+  padding: 8px;
+}
+
+.skeletonAvatar,
+.skeletonLines span {
+  display: block;
+  background: var(--subtle);
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+
+.skeletonAvatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+}
+
+.skeletonLines {
+  display: grid;
+  gap: 7px;
+}
+
+.skeletonLines span {
+  height: 10px;
+  border-radius: 5px;
+}
+
+.skeletonLines span:first-child {
+  width: 55%;
+}
+
+.skeletonLines span:last-child {
+  width: 35%;
+}
+
+@keyframes shimmer {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (max-width: 1023px) {
+  .header {
+    padding: 14px 12px 8px;
+  }
+}
+
+@media (max-width: 639px) {
+  .pane {
+    height: auto;
+    border-right: 0;
+    background: transparent;
+  }
+
+  .header {
+    padding: 14px 14px 8px;
+    background: var(--bg);
+    position: sticky;
+    top: 0;
+    z-index: 3;
+  }
+
+  .mobilePeriod {
+    display: block;
+  }
+
+  .list {
+    overflow: visible;
+    padding: 4px 8px 8px;
+  }
+
+  .message {
+    padding: 28px 12px;
+  }
+}
