@@ -273,6 +273,7 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
                         'auth' if request.path.startswith('/api/auth/') else
                         'archive' if request.path.startswith('/api/archive') else
                         'import' if (request.path == '/api/import' or request.path.startswith('/api/import/')) else
+                        'avatar_status' if request.path == '/api/avatars/status' else
                         'avatars' if request.path.startswith('/api/avatars/') else
                         'cards' if request.path.startswith('/api/cards/') else
                         'preferences' if request.path in ('/api/preferences','/api/engagement') else 'stats'
@@ -281,7 +282,7 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
                     recent = limits[bucket]
                     now = time.monotonic()
                     while recent and recent[0] < now-60: recent.popleft()
-                    if len(recent) >= {'archive':240,'import':240,'admin':120,'avatars':120,'cards':60,'preferences':60,'auth':60,'billing':30,'stats':40}[group]:
+                    if len(recent) >= {'archive':240,'import':240,'admin':120,'avatars':120,'avatar_status':120,'cards':60,'preferences':60,'auth':60,'billing':30,'stats':40}[group]:
                         raise web.HTTPTooManyRequests(text='Слишком много запросов. Подожди минуту.', headers={'Retry-After':'60'})
                     recent.append(now)
                     if len(limits)>2048:
@@ -615,6 +616,52 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
         headers = {'Content-Type': 'image/webp'} if filename.endswith('.webp') else None
         return web.FileResponse(assets / filename, headers=headers)
 
+    async def avatar_status(request):
+        owner = request[OWNER_KEY]
+        try:
+            account = int(request.query.get('account', ''))
+            chat_ids = []
+            for value in request.query.get('chats', '').split(','):
+                value = value.strip()
+                if not value:
+                    continue
+                chat = int(value)
+                if chat not in chat_ids:
+                    chat_ids.append(chat)
+        except ValueError:
+            raise ValueError('avatars') from None
+        if not chat_ids or len(chat_ids) > 100:
+            raise ValueError('avatars')
+        repository.check_account(owner, account)
+        alternates = []
+        try:
+            for value in request.query.get('accounts', '').split(','):
+                value = value.strip()
+                if not value:
+                    continue
+                alternate = int(value)
+                repository.check_account(owner, alternate)
+                if alternate != account and alternate not in alternates:
+                    alternates.append(alternate)
+        except ValueError:
+            raise ValueError('avatars') from None
+        items = {}
+        for chat in chat_ids:
+            known = repository.db.execute(
+                'SELECT username FROM business_chat_stats WHERE owner_id=? AND account_id=? AND chat_id=?',
+                (owner, account, chat)).fetchone()
+            if known is None:
+                continue
+            result, image, mime, _ = avatars.request_any(owner, account, chat, known['username'], alternates)
+            if result == 'ready':
+                etag = '"' + hashlib.sha256(image).hexdigest() + '"'
+                items[str(chat)] = {'state': 'ready', 'etag': etag}
+            else:
+                state = result if result in ('pending', 'none', 'forbidden', 'retry') else 'retry'
+                items[str(chat)] = {'state': state, 'etag': None}
+        return web.json_response({'items': items},
+                                 headers={'Cache-Control': 'no-store', 'Vary': 'Authorization, Cookie'})
+
     async def avatar(request):
         owner = request[OWNER_KEY]
         account = int(request.query.get('account', '0'))
@@ -637,7 +684,9 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
             owner, account, chat, known['username'], alternates)
         if result == 'ready':
             etag = '"' + hashlib.sha256(image).hexdigest() + '"'
-            headers = {'ETag': etag, 'Cache-Control': 'private, no-cache', 'Vary': 'Authorization, Cookie',
+            cache = ('private, max-age=86400, immutable' if request.query.get('v') == etag
+                     else 'private, no-cache')
+            headers = {'ETag': etag, 'Cache-Control': cache, 'Vary': 'Authorization, Cookie',
                        'X-Avatar-State': header_state}
             tags = request.headers.get('If-None-Match', '').split(',')
             if any(tag.strip().removeprefix('W/') in (etag, '*') for tag in tags):
@@ -720,6 +769,7 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
     app.router.add_get('/api/health', health)
     app.router.add_get('/api/overview', overview)
     app.router.add_get('/api/chats/{chat}', detail)
+    app.router.add_get('/api/avatars/status', avatar_status)
     app.router.add_get('/api/avatars/{chat}', avatar)
     app.router.add_post('/api/avatars/refresh', refresh_avatars)
     app.router.add_get('/', landing_or_app)
