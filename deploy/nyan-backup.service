@@ -1,0 +1,20 @@
+[Unit]
+Description=Nyan Offsite SQLite Backup
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=nyan
+Group=nyan
+WorkingDirectory=/opt/nyan
+ExecStart=/usr/local/bin/nyan-backup.sh
+Environment=NYAN_ENV_FILE=/opt/nyan/.env
+Environment=NYAN_OFFSITE_ENV=/etc/nyan/offsite-backup.env
+TimeoutStartSec=30min
+Nice=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/opt/nyan

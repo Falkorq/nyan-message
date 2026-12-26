@@ -9,7 +9,7 @@ import re
 import time
 from collections import Counter
 
-MAX_BYTES = 128 * 1024 * 1024
+MAX_BYTES = 95 * 1024 * 1024
 MAX_RECORD = 2 * 1024 * 1024
 MAX_MESSAGES = 1_000_000
 
@@ -38,7 +38,7 @@ class _JSONStream:
         raw = self.source.read(65536)
         self.bytes += len(raw)
         if self.bytes > MAX_BYTES:
-            raise ExportError('Экспорт слишком большой. Максимум — 128 МБ.')
+            raise ExportError('Экспорт слишком большой. Максимум — 95 МБ.')
         try:
             self.buffer += self.utf8.decode(raw, final=not raw)
         except UnicodeError:
@@ -159,9 +159,12 @@ def normalize_message(message):
         raise ExportError('Неизвестный тип записи в экспорте.')
     mid = positive_id(message.get('id'))
     sender = message.get('from_id')
-    if not isinstance(sender, str) or not re.fullmatch(r'user[0-9]+', sender):
+    if not isinstance(sender, str) or not re.fullmatch(r'user[0-9]{1,19}', sender):
         raise ExportError('Поддерживаются сообщения пользователей в личных чатах.')
-    sender = positive_id(int(sender[4:]))
+    try:
+        sender = positive_id(int(sender[4:]))
+    except ValueError:
+        raise ExportError('Некорректный идентификатор отправителя в экспорте.') from None
     stamp = message.get('date_unixtime')
     if isinstance(stamp, str) and re.fullmatch(r'[0-9]{1,12}', stamp):
         stamp = int(stamp)
@@ -191,6 +194,7 @@ def inspect_export(source, account_id):
     positive_id(account_id)
     header, counts, has_account = {}, Counter(), False
     first = last = None
+    senders = set()
     for key, value in export_items(source):
         if key != 'message':
             header[key] = value
@@ -201,6 +205,9 @@ def inspect_export(source, account_id):
             counts[value['type']] += 1
             continue
         _, record = normalized
+        senders.add(record['sender_id'])
+        if len(senders) > 2:
+            raise ExportError('В экспорте найдены посторонние отправители.')
         has_account = has_account or record['sender_id'] == account_id
         counts['messages'] += 1
         counts['own' if record['sender_id']==account_id else 'peer'] += 1
@@ -217,6 +224,8 @@ def inspect_export(source, account_id):
         raise ExportError('В экспорте не найдено название чата.')
     if not has_account or not counts['messages']:
         raise ExportError('В этом экспорте нет сообщений выбранного аккаунта. Проверьте аккаунт.')
+    if not senders <= {account_id, chat_id}:
+        raise ExportError('Экспорт не соответствует выбранному аккаунту и этому личному чату.')
     return dict(chat_id=chat_id, name=name, first_at=first, last_at=last, **counts)
 
 

@@ -5,6 +5,7 @@ import tempfile
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
+from sqlite_pragmas import configure_sqlite
 
 
 def backup_database(db, tag="statistics-v2", cipher=None, directory=None):
@@ -36,7 +37,7 @@ def backup_database(db, tag="statistics-v2", cipher=None, directory=None):
             os.close(fd)
             try:
                 with closing(sqlite3.connect(staged)) as copy:
-                    copy.execute("PRAGMA temp_store=MEMORY")
+                    configure_sqlite(copy)
                     db.backup(copy, pages=256)
                     if copy.execute("PRAGMA quick_check").fetchone()[0] != "ok":
                         raise RuntimeError("SQLite backup verification failed")
@@ -49,7 +50,7 @@ def backup_database(db, tag="statistics-v2", cipher=None, directory=None):
         fd = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
         os.close(fd)
         with closing(sqlite3.connect(target)) as copy:
-            copy.execute("PRAGMA temp_store=MEMORY")
+            configure_sqlite(copy)
             db.backup(copy, pages=256)
             if copy.execute("PRAGMA quick_check").fetchone()[0] != "ok":
                 raise RuntimeError("SQLite backup verification failed")

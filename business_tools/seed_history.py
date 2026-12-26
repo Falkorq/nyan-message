@@ -5,8 +5,10 @@ signatures with multiplicity; preserve opaque legacy aggregates. No bodies or
 whole overlapping daily/word totals are copied.
 """
 import asyncio
+import json
 import sqlite3
 import time
+from . import cache_revision
 
 SEED_CONNECTION_PREFIX = 'seed:'
 BATCH_SIZE = 25
@@ -14,12 +16,15 @@ BATCH_SIZE = 25
 
 def migrate(db):
     db.executescript('''
+      DROP INDEX IF EXISTS business_seed_signature;
       CREATE TABLE IF NOT EXISTS business_history_seeds(
         account_id INTEGER NOT NULL,chat_id INTEGER NOT NULL,source_account_id INTEGER NOT NULL,
         seeded_at INTEGER NOT NULL,messages INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(account_id,chat_id));
       CREATE TABLE IF NOT EXISTS business_import_sources(
         account_id INTEGER NOT NULL,chat_id INTEGER NOT NULL,imported_at INTEGER NOT NULL,
         PRIMARY KEY(account_id,chat_id));
+      CREATE TABLE IF NOT EXISTS peer_seed_consents(
+        owner_id INTEGER PRIMARY KEY,granted_at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS business_seed_origins(
         account_id INTEGER NOT NULL,chat_id INTEGER NOT NULL,source_account_id INTEGER NOT NULL,
         source_connection TEXT NOT NULL,source_message INTEGER NOT NULL,
@@ -27,15 +32,40 @@ def migrate(db):
         PRIMARY KEY(account_id,chat_id,source_account_id,source_connection,source_message));
       CREATE INDEX IF NOT EXISTS business_seed_target
         ON business_seed_origins(account_id,chat_id,target_connection,target_message);
-      CREATE INDEX IF NOT EXISTS business_seed_signature
-        ON business_stats_seen(account_id,chat_id,sent_at,side,fingerprint);
+      CREATE INDEX IF NOT EXISTS business_seen_seed_cursor
+        ON business_stats_seen(account_id,chat_id)
+        WHERE counted=1 AND detailed=1 AND fingerprint IS NOT NULL;
     ''')
     columns={r[1] for r in db.execute('PRAGMA table_info(business_history_seeds)')}
     for name,kind in [('cursor','INTEGER NOT NULL DEFAULT 0'),('state',"TEXT NOT NULL DEFAULT 'legacy'"),
                       ('reason',"TEXT NOT NULL DEFAULT ''"),('words_cursor','INTEGER NOT NULL DEFAULT 0'),
+                      ('words_key',"TEXT NOT NULL DEFAULT ''"),
                       ('words_state',"TEXT NOT NULL DEFAULT 'unavailable'"),('words_eligible','INTEGER NOT NULL DEFAULT 0')]:
         if name not in columns:db.execute(f'ALTER TABLE business_history_seeds ADD COLUMN {name} {kind}')
     db.commit()
+
+
+def grant_consent(db, owner_id, now=None):
+    """Explicit opt-in: allow importing users to seed this owner's side of a personal chat."""
+    db.execute('CREATE TABLE IF NOT EXISTS peer_seed_consents(owner_id INTEGER PRIMARY KEY,granted_at INTEGER NOT NULL)')
+    db.execute('INSERT OR IGNORE INTO peer_seed_consents VALUES(?,?)', (int(owner_id), int(time.time()) if now is None else int(now)))
+    db.commit()
+
+
+def revoke_consent(db, owner_id):
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE name='peer_seed_consents'").fetchone():
+        return
+    db.execute('DELETE FROM peer_seed_consents WHERE owner_id=?', (int(owner_id),))
+    db.commit()
+
+
+def consented(repository, owner_id):
+    try:
+        return repository.db.execute('SELECT 1 FROM peer_seed_consents WHERE owner_id=?', (int(owner_id),)).fetchone() is not None
+    except sqlite3.OperationalError as exc:
+        if 'no such table' in str(exc).lower():
+            return False
+        raise
 
 
 def _source_has_import(repository, source, peer):
@@ -113,6 +143,10 @@ def seed_chat(repository, owner_id, account_id, chat_id, source_account_id, now=
     repository.check_account(owner_id,account_id)
     repository.check_chat_owner(owner_id,account_id,chat_id)
     if repository.routes.get(source_account_id) is None or not _source_has_import(repository,source_account_id,account_id):return 0
+    # Unverified export JSON from another owner must never inject history into this account
+    # unless the owner explicitly opted in to peer-import seeding.
+    if repository.routes.get(source_account_id) != owner_id and not consented(repository, owner_id):
+        return 0
     lifecycle=db.execute('SELECT collecting,erased_through FROM account_state WHERE account_id=?',(account_id,)).fetchone()
     if lifecycle and (not lifecycle['collecting'] or lifecycle['erased_through']):return 0
     now=int(time.time()) if now is None else int(now)
@@ -135,10 +169,9 @@ def seed_chat(repository, owner_id, account_id, chat_id, source_account_id, now=
         # Continue a running pass in rowid order. Recheck the whole pair at
         # the end so late details for earlier rows cannot be skipped.
         def next_rows(after=None):
-            scan = 'NOT INDEXED' if after is not None else ''
             cutoff = 'AND s.rowid>?' if after is not None else ''
             args = (source_account_id,account_id) + ((after,) if after is not None else ())
-            return db.execute(f'SELECT s.rowid AS source_rowid,s.* FROM business_stats_seen s {scan} '
+            return db.execute(f'SELECT s.rowid AS source_rowid,s.* FROM business_stats_seen s '
                 f"WHERE s.account_id=? AND s.chat_id=? {cutoff} AND counted=1 AND detailed=1 AND fingerprint IS NOT NULL AND connection_id NOT LIKE 'seed:%' "
                 'AND NOT EXISTS(SELECT 1 FROM business_seed_origins o WHERE o.account_id=? AND o.chat_id=? '
                 'AND o.source_account_id=s.account_id AND o.source_connection=s.connection_id AND o.source_message=s.message_id) '
@@ -213,19 +246,27 @@ def seed_chat(repository, owner_id, account_id, chat_id, source_account_id, now=
                    'words_eligible=excluded.words_eligible,words_state=excluded.words_state',
                    (account_id,chat_id,source_account_id,now,inserted,cursor,status,reason,words_eligible,words_state))
         if words_state=='pending':_copy_word_batch(db,account_id,chat_id,source_account_id)
+        cache_revision.bump(db, owner_id, commit=False)
         return inserted
 
 
 def _copy_word_batch(db,account,chat,source):
     """Full initial empty-recipient snapshot only; never add overlapping words."""
-    cursor=db.execute('SELECT words_cursor FROM business_history_seeds WHERE account_id=? AND chat_id=?',(account,chat)).fetchone()[0]
-    rows=db.execute('SELECT rowid AS cursor,* FROM business_stats_side_words WHERE account_id=? AND chat_id=? AND rowid>? '
-                    'ORDER BY rowid LIMIT 101',(source,account,cursor)).fetchall()
+    words_key=db.execute('SELECT words_key FROM business_history_seeds WHERE account_id=? AND chat_id=?',(account,chat)).fetchone()[0]
+    if words_key:
+        day,side,word=json.loads(words_key)
+        rows=db.execute('SELECT * FROM business_stats_side_words WHERE account_id=? AND chat_id=? AND (day,side,word)>(?,?,?) '
+                        'ORDER BY day,side,word LIMIT 101',(source,account,day,side,word)).fetchall()
+    else:
+        rows=db.execute('SELECT * FROM business_stats_side_words WHERE account_id=? AND chat_id=? '
+                        'ORDER BY day,side,word LIMIT 101',(source,account)).fetchall()
     for row in rows[:100]:
         side={'o':'p','p':'o'}[row['side']]
         db.execute('INSERT INTO business_stats_side_words VALUES(?,?,?,?,?,?) ON CONFLICT(account_id,chat_id,day,side,word) '
                    'DO UPDATE SET count=count+excluded.count',(account,chat,row['day'],side,row['word'],row['count']))
         db.execute('INSERT INTO business_stats_words VALUES(?,?,?,?) ON CONFLICT(account_id,chat_id,word) '
                    'DO UPDATE SET count=count+excluded.count',(account,chat,row['word'],row['count']))
-    db.execute('UPDATE business_history_seeds SET words_cursor=?,words_state=? WHERE account_id=? AND chat_id=?',
-               (rows[min(len(rows),100)-1]['cursor'] if rows else cursor,'pending' if len(rows)>100 else 'snapshot',account,chat))
+    last=rows[min(len(rows),100)-1] if rows else None
+    next_key=json.dumps([last['day'],last['side'],last['word']]) if last else words_key
+    db.execute('UPDATE business_history_seeds SET words_key=?,words_state=? WHERE account_id=? AND chat_id=?',
+               (next_key,'pending' if len(rows)>100 else 'snapshot',account,chat))

@@ -11,7 +11,7 @@ Includes a Telegram Mini App, browser workspace (`/app`), and encrypted SQLite s
 
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![Storage](https://img.shields.io/badge/storage-AES--256--GCM-5B7EC2?style=flat-square)](#storage-and-privacy)
-[![Tests](https://img.shields.io/badge/tests-752_passed-2ea44f?style=flat-square)](#tests)
+[![Tests](https://img.shields.io/badge/tests-824_passed-2ea44f?style=flat-square)](#tests)
 [![License](https://img.shields.io/badge/license-MIT-2ea44f?style=flat-square)](LICENSE)
 
 <img src="docs/cover.png" alt="Nyan message cover card" width="820" />
@@ -32,7 +32,7 @@ Statistics, archive search, and Telegram Desktop JSON import work in both the Te
 |---|---|
 | **Edit and delete alerts** | Saves incoming Business messages, shows before/after text on edits, notifies on deletions, supports quiet mode and per-chat filters |
 | **Mini App and `/app`** | Searchable archive, activity charts, response-time stats, multi-account view, and desktop/mobile layouts |
-| **Wrapped cards and import** | `/wrapped` generates top-contact summary cards; imports Telegram Desktop JSON exports up to 128 MB with deduplication |
+| **Wrapped cards and import** | `/wrapped` generates top-contact summary cards; imports Telegram Desktop JSON exports up to 95 MB with deduplication |
 | **Billing and Free/Pro** | Free tier (alerts + 7-day counters) and Pro tier (full stats, archive, import), Telegram Stars auto-renew and refunds, Platega SBP, optional Crypto Bot / xRocket, web checkout (`/pay`), and dedicated `payment_bot.py` |
 | **Encryption and retention** | Message bodies and raw updates encrypted with AES-256-GCM (`NYANDB2`); scheduled cleanup (`30d` messages, `20d` versions, `600d` stats); user erasure backed by `erasure-guard.aes` |
 | **Delivery queue** | Persistent `incoming_updates` and `outbox` SQLite tables, 429 retry backoff, quarantine for malformed events, graceful shutdown |
@@ -96,7 +96,7 @@ python -B -m pip install -r requirements-dev.txt
 python -B -W error::SyntaxWarning -m unittest discover -s tests
 ```
 
-`unittest` runs 752 unit and integration tests with warnings treated as errors. End-to-end Playwright checks (`tests/smoke_archive_statistics.py`, `tests/browser_site_and_web_auth.py`) run in [GitHub Actions](.github/workflows/ci.yml).
+`unittest` runs 824 unit and integration tests with warnings treated as errors. End-to-end Playwright checks (`tests/smoke_archive_statistics.py`, `tests/browser_site_and_web_auth.py`) run in [GitHub Actions](.github/workflows/ci.yml).
 
 ## Project layout
 
@@ -110,7 +110,7 @@ business_tools/                        Analytics, archive, JSON import, cards, w
 admin_*.py, growth*.py, referrals.py   Owner console, funnels, cohorts, referrals
 storage_*.py, encrypted_backup.py      Retention cleanup and encrypted offsite backups
 profile_monitor/                       Optional restricted Telethon profile watcher
-scripts/, tests/, docs/                Utilities, 752 tests, operator docs
+scripts/, tests/, docs/                Utilities, 824 tests, operator docs
 ```
 
 ## Documentation

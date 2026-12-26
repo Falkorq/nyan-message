@@ -35,6 +35,7 @@ from .web_preferences import register_preferences
 from .web_engagement import register_engagement
 from .web_archive import register_archive
 from . import cache_revision
+from sqlite_pragmas import configure_sqlite
 
 log = logging.getLogger(__name__)
 
@@ -86,13 +87,13 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
     if web_auth is None:
         web_auth = WebAuth(repository.db, routes, token)
 
-    pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix='statistics')
+    pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix='statistics')
     # Peer-history seeding can legitimately process a large imported archive.
-    # It must never occupy the two request workers or block the aiohttp loop.
+    # It must never occupy the request workers or block the aiohttp loop.
     seed_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='history-seed')
     seed_jobs = {}
     stop_seeds = threading.Event()
-    slots = asyncio.Semaphore(2)
+    slots = asyncio.Semaphore(4)
     limits = defaultdict(deque)
     cache = OrderedDict()
     database = next((r[2] for r in repository.db.execute('PRAGMA database_list') if r[1]=='main'), '')
@@ -103,10 +104,10 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
 
         # A separate connection must observe pauses, erasures and revocations
         # between batches. Never initialize or migrate the production DB here.
-        db = sqlite3.connect(Path(database).as_uri()+'?mode=rw', uri=True, timeout=.25)
+        db = sqlite3.connect(Path(database).as_uri()+'?mode=rw', uri=True, timeout=15.0)
         try:
             db.row_factory = sqlite3.Row
-            db.execute('PRAGMA secure_delete=ON')
+            configure_sqlite(db, wal=True, busy_timeout_ms=15000)
             worker = BusinessToolsRepository(db, dict(routes), repository.message_cipher, seed_history=False)
             asyncio.run(prepare_peer_seeds(worker, owner, stop=stop_seeds, live_routes=routes))
         finally:
@@ -140,7 +141,7 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
         key = (owner, function.__name__, request.path_qs, request.get(CACHE_VARIANT_KEY),
                membership['plan'] if membership else 'pro',
                membership['pro_until'] if membership else 0,
-               cache_revision.current(repository.db), tuple(routes.items()))
+               cache_revision.current(repository.db, owner), tuple(routes.items()))
         erase_row=repository.db.execute("SELECT 1 FROM sqlite_master WHERE name='account_state'").fetchone()
         erase_before=repository.db.execute('SELECT MAX(erased_through) FROM account_state WHERE owner_id=?',(owner,)).fetchone()[0] if erase_row else None
         cached = cache.get(key)
@@ -157,7 +158,7 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
                 from .seed_history import prepare_peer_seeds
                 await prepare_peer_seeds(repository, owner)
         try:
-            await asyncio.wait_for(slots.acquire(), .15)
+            await asyncio.wait_for(slots.acquire(), 2.0)
         except TimeoutError:
             raise web.HTTPTooManyRequests(text='Статистика занята. Повтори через несколько секунд.', headers={'Retry-After':'3'})
         def run():
@@ -166,11 +167,11 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
             from .repository import BusinessToolsRepository
             scope_routes=dict(routes)
             deadline=time.monotonic()+8
-            db = sqlite3.connect(Path(database).as_uri()+'?mode=ro', uri=True, timeout=2)
+            db = sqlite3.connect(Path(database).as_uri()+'?mode=ro', uri=True, timeout=15.0)
             db.row_factory = sqlite3.Row
             db.set_progress_handler(lambda:int(time.monotonic()>deadline),10000)
             try:
-                db.execute('PRAGMA query_only=ON')
+                configure_sqlite(db, read_only=True, busy_timeout_ms=15000)
                 db.execute('BEGIN')
                 return function(BusinessToolsRepository(db, scope_routes, seed_history=False), *args)
             finally:
@@ -267,6 +268,7 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
                         'billing' if request.path.startswith('/api/billing/') else
                         'auth' if request.path.startswith('/api/auth/') else
                         'archive' if request.path.startswith('/api/archive') else
+                        'import' if (request.path == '/api/import' or request.path.startswith('/api/import/')) else
                         'avatars' if request.path.startswith('/api/avatars/') else
                         'cards' if request.path.startswith('/api/cards/') else
                         'preferences' if request.path in ('/api/preferences','/api/engagement') else 'stats'
@@ -275,7 +277,7 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
                     recent = limits[bucket]
                     now = time.monotonic()
                     while recent and recent[0] < now-60: recent.popleft()
-                    if len(recent) >= {'archive':240,'admin':120,'avatars':120,'cards':60,'preferences':60,'auth':60,'billing':30,'stats':40}[group]:
+                    if len(recent) >= {'archive':240,'import':240,'admin':120,'avatars':120,'cards':60,'preferences':60,'auth':60,'billing':30,'stats':40}[group]:
                         raise web.HTTPTooManyRequests(text='Слишком много запросов. Подожди минуту.', headers={'Retry-After':'60'})
                     recent.append(now)
                     if len(limits)>2048:
@@ -604,6 +606,14 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
         pool.shutdown(wait=False, cancel_futures=True)
         stop_seeds.set()
         await asyncio.to_thread(seed_pool.shutdown, wait=True, cancel_futures=True)
+        tracker = getattr(product, 'growth', None)
+        if tracker is not None and callable(getattr(tracker, 'flush_api', None)):
+            try:
+                tracker.flush_api()
+            except sqlite3.ProgrammingError:
+                pass
+            except Exception:
+                log.warning('Growth API flush failed during web cleanup')
 
     app = web.Application(middlewares=[protect], client_max_size=MAX_BYTES)
     register_cards(app, repository, service, avatars, calculate, overview_data, filters)

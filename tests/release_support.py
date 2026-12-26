@@ -34,6 +34,9 @@ class Harness:
         self.db.executescript(schema)
         self.repo = BusinessToolsRepository(self.db,self.routes,self.cipher);self.repo.migrate()
         ProfileRepository(self.db).migrate()
+        # Synthetic fixtures represent owners who explicitly opted in to peer-import seeding.
+        self.db.executemany("INSERT OR IGNORE INTO peer_seed_consents VALUES(?,?)",
+                            [(owner, int(time.time())) for owner in set(self.routes.values())])
         self.db.execute("INSERT OR IGNORE INTO connections VALUES('c',100,1,1)")
         self.db.execute("INSERT OR IGNORE INTO connections VALUES('d',300,3,1)")
         self.db.commit()

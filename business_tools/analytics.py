@@ -5,16 +5,42 @@ select the date of the responding/starting message. All intervals are half-open.
 """
 import json
 import logging
+import re
 import time
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from message_crypto import text_metrics, content_fingerprint, content_identity
+from . import cache_revision
 
 log = logging.getLogger(__name__)
 
 MOSCOW = timezone(timedelta(hours=3), "Europe/Moscow")
 PERIODS = {"today": "Сегодня", "7": "7 дней", "30": "30 дней", "all": "Всё время", "month":"Прошлый месяц"}
 PAUSE = 4 * 3600
+_HISTOGRAM_KEY_RE = re.compile(r'^(reply|long|delete)_(o|p)_(\d+)$')
+
+
+def bucket_histogram_seconds(seconds: int) -> int:
+    s = max(0, int(seconds))
+    if s < 60:
+        return (s // 5) * 5
+    if s < 600:
+        return (s // 30) * 30
+    if s < 3600:
+        return (s // 120) * 120
+    if s < 14400:
+        return (s // 600) * 600
+    if s < 86400:
+        return (s // 3600) * 3600
+    return (s // 21600) * 21600
+
+
+def bucket_histogram_key(key: str) -> str:
+    match = _HISTOGRAM_KEY_RE.match(key)
+    if not match:
+        return key
+    prefix, side, raw_seconds = match.groups()
+    return f'{prefix}_{side}_{bucket_histogram_seconds(int(raw_seconds))}'
 
 
 def period_bounds(period="all", now=None):
@@ -94,6 +120,7 @@ class AnalyticsRepository:
             if name not in columns:
                 self.db.execute(f"ALTER TABLE business_stats_seen ADD COLUMN {name} {definition}")
         self.db.executescript("""
+        DROP INDEX IF EXISTS business_seen_longest;
         CREATE INDEX IF NOT EXISTS business_seen_identity
           ON business_stats_seen(account_id,chat_id,message_id);
         CREATE INDEX IF NOT EXISTS business_seen_order
@@ -101,7 +128,7 @@ class AnalyticsRepository:
         CREATE INDEX IF NOT EXISTS business_seen_last_live
           ON business_stats_seen(account_id,chat_id,sent_at DESC,message_id DESC) WHERE detailed=1 AND deleted_at IS NULL;
         CREATE INDEX IF NOT EXISTS business_seen_unknown ON business_stats_seen(account_id,chat_id) WHERE detailed=0;
-        CREATE INDEX IF NOT EXISTS business_seen_longest ON business_stats_seen(account_id,chat_id,side,chars DESC) WHERE detailed=1;
+        CREATE INDEX IF NOT EXISTS business_stats_imported_at ON business_stats_imported(imported_at);
         CREATE TABLE IF NOT EXISTS business_stats_daily(
           account_id INTEGER NOT NULL,chat_id INTEGER NOT NULL,day TEXT NOT NULL,
           metrics TEXT NOT NULL DEFAULT '{}', PRIMARY KEY(account_id,chat_id,day));
@@ -127,8 +154,28 @@ class AnalyticsRepository:
           updated_at INTEGER NOT NULL,PRIMARY KEY(actor_id,message_id));
         CREATE INDEX IF NOT EXISTS business_stats_ui_updated ON business_stats_ui(updated_at);
         """)
+        if self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='observation_intervals'").fetchone():
+            self.db.execute("CREATE INDEX IF NOT EXISTS observation_intervals_end_at ON observation_intervals(end_at)")
         self.db.execute("INSERT OR IGNORE INTO business_stats_progress VALUES('coverage_start',?)", (int(time.time()),))
         self.db.execute("INSERT OR IGNORE INTO business_stats_progress VALUES('schema',2)")
+        bucketed = self.db.execute("SELECT value FROM business_stats_progress WHERE name='chat_metrics_bucketed_v1'").fetchone()
+        if not bucketed or not bucketed[0]:
+            for row in self.db.execute("SELECT account_id, chat_id, metrics FROM business_stats_chat_metrics").fetchall():
+                raw = json.loads(row['metrics'] or '{}')
+                compacted = Counter()
+                for key, value in raw.items():
+                    bkey = bucket_histogram_key(key)
+                    if bkey.endswith('_max'):
+                        compacted[bkey] = max(compacted[bkey], value)
+                    else:
+                        compacted[bkey] += value
+                compacted = {k: v for k, v in compacted.items() if v}
+                if compacted != raw:
+                    self.db.execute(
+                        "UPDATE business_stats_chat_metrics SET metrics=? WHERE account_id=? AND chat_id=?",
+                        (json.dumps(compacted), row['account_id'], row['chat_id']),
+                    )
+            self.db.execute("INSERT OR REPLACE INTO business_stats_progress VALUES('chat_metrics_bucketed_v1',1)")
         self.db.commit()
 
     def _ensure_seed(self, owner_id, account_id=None, chat_id=None):
@@ -206,8 +253,9 @@ class AnalyticsRepository:
                               (account_id,chat_id)).fetchone()
         combined = Counter(json.loads(row[0]) if row else {})
         for key,value in values.items():
-            combined[key] = max(combined[key],value) if key.endswith('_max') else combined[key]+sign*value
-            if not combined[key]: del combined[key]
+            bkey = bucket_histogram_key(key)
+            combined[bkey] = max(combined[bkey],value) if bkey.endswith('_max') else combined[bkey]+sign*value
+            if not combined[bkey]: del combined[bkey]
         self.db.execute('INSERT INTO business_stats_chat_metrics VALUES(?,?,?) ON CONFLICT(account_id,chat_id) '
                         'DO UPDATE SET metrics=excluded.metrics',(account_id,chat_id,json.dumps(combined)))
 
@@ -325,6 +373,9 @@ class AnalyticsRepository:
         if row["edits"]:
             self._daily_add(account_id, record["chat_id"], day_of(stamp),
                             {f"{side}_edited": 1, f"{side}_edits": row["edits"]})
+        owner_id = self.routes.get(account_id)
+        if owner_id is not None:
+            cache_revision.bump(self.db, owner_id, commit=False)
         return True
 
     def record_event(self, owner_id, account_id, connection_id, chat_id, message_id,
@@ -379,6 +430,7 @@ class AnalyticsRepository:
                 if row and row["detailed"]:
                     self._daily_add(account_id, chat_id, day_of(row["sent_at"]),
                                     {f"{row['side']}_edited": int(not row["edits"]), f"{row['side']}_edits": 1})
+            cache_revision.bump(self.db, owner_id, commit=False)
         return True
 
     def daily_rows(self, owner_id, account_id=None, chat_id=None, period="all", now=None):

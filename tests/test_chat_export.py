@@ -213,6 +213,13 @@ class ImportApiTests(unittest.IsolatedAsyncioTestCase):
     async def upload(self,data=None):
         return await self.client.post('/api/import/preview?account=100',data=source(data or export()).read(),headers=self.auth())
 
+    async def wait_preview(self):
+        for _ in range(100):
+            response=await self.client.get('/api/import',headers=self.auth());job=await response.json()
+            if job.get('state')!='reading':return job
+            await asyncio.sleep(.01)
+        self.fail('preview did not finish')
+
     async def wait(self):
         for _ in range(100):
             response=await self.client.get('/api/import',headers=self.auth());job=await response.json()
@@ -222,13 +229,15 @@ class ImportApiTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_authenticated_preview_confirm_status_and_repeat(self):
         self.assertEqual((await self.client.post('/api/import/preview?account=100',data=b'{}')).status,401)
-        response=await self.upload();self.assertEqual(response.status,200)
-        job=await response.json();self.assertEqual(job['state'],'preview')
+        response=await self.upload();self.assertEqual(response.status,202)
+        initial=await response.json();self.assertEqual(initial['state'],'reading')
+        job=await self.wait_preview();self.assertEqual(job['state'],'preview')
         self.assertEqual(self.h.db.execute('SELECT COUNT(*) FROM business_chat_stats').fetchone()[0],0)
         self.assertEqual((await self.client.post('/api/import/'+job['id']+'/start',headers=self.auth(300))).status,404)
         self.assertEqual((await self.client.post('/api/import/'+job['id']+'/start',headers=self.auth())).status,200)
         result=await self.wait();self.assertEqual((result['state'],result['added']),('done',3))
-        job=await (await self.upload()).json()
+        second=await self.upload();self.assertEqual(second.status,202)
+        job=await self.wait_preview()
         await self.client.post('/api/import/'+job['id']+'/start',headers=self.auth())
         result=await self.wait();self.assertEqual((result['added'],result['skipped']),(0,3))
         self.assertEqual((await self.client.get('/api/import',headers=self.auth(300))).status,200)
@@ -240,8 +249,9 @@ class ImportApiTests(unittest.IsolatedAsyncioTestCase):
         data['messages'].append(dict(id=91, type='unsupported'))
         for added, skipped in ((3, 0), (0, 3)):
             response = await self.upload(data)
-            self.assertEqual(response.status, 200, await response.text())
-            job = await response.json()
+            self.assertEqual(response.status, 202, await response.text())
+            job = await self.wait_preview()
+            self.assertEqual(job['state'], 'preview')
             self.assertEqual(job['preview']['unsupported'], 2)
             self.assertEqual(job['preview']['messages'], 3)
             await self.client.post('/api/import/'+job['id']+'/start', headers=self.auth())
@@ -255,16 +265,22 @@ class ImportApiTests(unittest.IsolatedAsyncioTestCase):
         response=await self.client.post('/api/import/preview?account=300',data=source(export()).read(),headers=self.auth())
         self.assertEqual(response.status,400)
         response=await self.client.post('/api/import/preview?account=100',data=b'not json',headers=self.auth())
-        self.assertEqual(response.status,400)
-        job=await (await self.upload()).json()
+        self.assertEqual(response.status,202)
+        bad=await self.wait_preview()
+        self.assertEqual(bad['state'],'error');self.assertTrue(bad.get('error'))
+        await self.client.delete('/api/import/'+bad['id'],headers=self.auth())
+        self.assertEqual((await self.upload()).status,202)
+        job=await self.wait_preview()
         await self.client.delete('/api/import/'+job['id'],headers=self.auth())
         self.assertEqual(await (await self.client.get('/api/import',headers=self.auth())).json(),{})
-        job=await (await self.upload()).json()
+        self.assertEqual((await self.upload()).status,202)
+        job=await self.wait_preview()
         self.h.product.erase(1,self.h.inbox)
         self.assertEqual((await self.client.post('/api/import/'+job['id']+'/start',headers=self.auth())).status,404)
 
     async def test_erasure_during_import_cannot_recreate_statistics(self):
-        job=await (await self.upload(export(100))).json()
+        self.assertEqual((await self.upload(export(100))).status,202)
+        job=await self.wait_preview()
         real = import_batch
         def erase_after_first_batch(*args):
             result=real(*args)
@@ -276,10 +292,11 @@ class ImportApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.h.db.execute('SELECT COUNT(*) FROM business_chat_stats').fetchone()[0],0)
 
     async def test_unconfirmed_preview_expires_without_writing_statistics(self):
-        job=await (await self.upload()).json()
+        self.assertEqual((await self.upload()).status,202)
+        job=await self.wait_preview()
         future=time.monotonic()+601
         with patch('business_tools.export_web.time',SimpleNamespace(monotonic=lambda:future)):
             response=await self.client.post('/api/import/'+job['id']+'/start',headers=self.auth())
         self.assertEqual(response.status,404)
         self.assertEqual(self.h.db.execute('SELECT COUNT(*) FROM business_chat_stats').fetchone()[0],0)
-        self.assertEqual((await self.upload()).status,200)
+        self.assertEqual((await self.upload()).status,202)

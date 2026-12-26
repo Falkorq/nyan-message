@@ -283,6 +283,13 @@ class AdminStore:
     # -- web cache --------------------------------------------------------
     def touch_web_cache(self):
         if self.db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='web_owner_cache_revisions'"
+        ).fetchone():
+            self.db.execute(
+                'INSERT INTO web_owner_cache_revisions(owner_id, revision) VALUES(0, 1) '
+                'ON CONFLICT(owner_id) DO UPDATE SET revision=revision+1'
+            )
+        if self.db.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='web_stats_revision'"
         ).fetchone():
             self.db.execute('UPDATE web_stats_revision SET value=value+1 WHERE id=1')

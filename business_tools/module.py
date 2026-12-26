@@ -1,5 +1,6 @@
-import logging
 import asyncio
+import logging
+import time
 from pathlib import Path
 
 from telebot.asyncio_helper import ApiTelegramException
@@ -18,8 +19,23 @@ class BusinessToolsModule:
     def __init__(self, bot, db, routes, account_labels, data_dir, enqueue_notification, banner_path=None, message_cipher=None):
         self.repo = BusinessToolsRepository(db, routes, message_cipher=message_cipher)
         self.repo.migrate()
+        has_account_state = bool(
+            self.repo.db.execute("SELECT 1 FROM sqlite_master WHERE name='account_state'").fetchone()
+        )
+        now = int(time.time())
         for account_id in routes:
-            self.repo.reset_continuity(account_id)
+            since = None
+            if has_account_state:
+                row = self.repo.db.execute(
+                    'SELECT since FROM account_state WHERE account_id=?', (account_id,)
+                ).fetchone()
+                if row is not None and row[0] is not None:
+                    since = int(row[0])
+            self.repo.db.execute(
+                'INSERT OR IGNORE INTO business_stats_progress VALUES(?, ?)',
+                (f'continuous_{account_id}', since if since is not None else now),
+            )
+        self.repo.db.commit()
         self.service = BusinessToolsService(
             bot, self.repo, enqueue_notification, account_labels
         )

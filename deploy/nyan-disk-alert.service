@@ -1,0 +1,17 @@
+[Unit]
+Description=Nyan Disk Space Alert Check
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=nyan
+Group=nyan
+ExecStart=/usr/local/bin/nyan-disk-alert.sh
+StateDirectory=nyan-disk-alert
+StateDirectoryMode=0750
+ReadWritePaths=/var/lib/nyan-disk-alert
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes

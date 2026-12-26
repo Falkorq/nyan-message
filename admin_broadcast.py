@@ -26,15 +26,18 @@ class BroadcastService:
         self.memberships, self.store, self.bot = memberships, store, bot
         self.retry_after = 0
         self._now = now
+        self._cached_tables = None
 
     def now(self):
         return int(time.time()) if self._now is None else int(self._now)
 
     # -- audience ---------------------------------------------------------
-    def _tables(self):
-        return {row[0] for row in self.db.execute(
-            "SELECT name FROM sqlite_master WHERE type='table'"
-        )}
+    def _tables(self, refresh=False):
+        if self._cached_tables is None or refresh:
+            self._cached_tables = {row[0] for row in self.db.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            )}
+        return self._cached_tables
 
     def _route_owners(self):
         return set(self.routes.values())
@@ -43,7 +46,7 @@ class BroadcastService:
         if audience not in AUDIENCES:
             raise ValueError('Неизвестная аудитория.')
         now = self.now() if now is None else int(now)
-        tables = self._tables()
+        tables = self._tables(refresh=True)
         if 'growth_users' not in tables:
             return []
         route_owners = self._route_owners()
@@ -92,6 +95,23 @@ class BroadcastService:
                 getattr(self.growth, 'operators', set())):
             return False, 'internal'
         tables = self._tables()
+        if ('blocked_accounts' in tables and 'broadcast_optouts' in tables
+                and 'growth_users' in tables):
+            row = self.db.execute(
+                'SELECT '
+                '(SELECT 1 FROM blocked_accounts WHERE user_id=?) AS blocked, '
+                '(SELECT 1 FROM broadcast_optouts WHERE owner_id=?) AS optout, '
+                '(SELECT erased_at FROM growth_users WHERE user_id=?) AS erased_at, '
+                '(SELECT 1 FROM growth_users WHERE user_id=?) AS has_user',
+                (owner, owner, owner, owner),
+            ).fetchone()
+            if row['blocked']:
+                return False, 'blocked'
+            if row['optout']:
+                return False, 'optout'
+            if not row['has_user'] or row['erased_at'] is not None:
+                return False, 'erased'
+            return True, None
         if 'blocked_accounts' in tables and self.db.execute(
                 'SELECT 1 FROM blocked_accounts WHERE user_id=?', (owner,)).fetchone():
             return False, 'blocked'
@@ -250,28 +270,45 @@ class BroadcastService:
         return dict(job=job, counts=self.counts(job_id))
 
     def _finish_if_done(self, job_id, now):
-        job = self.get(job_id)
-        counts = self.counts(job_id)
-        if job['status'] == 'running' and not (counts['pending'] or counts['sending'] or counts['retry']):
-            self.db.execute("UPDATE broadcast_jobs SET status='done',finished_at=?,updated_at=? WHERE id=?",
-                            (now, now, job_id))
+        self.db.execute(
+            "UPDATE broadcast_jobs SET status='done',finished_at=?,updated_at=? "
+            "WHERE id=? AND status='running' AND NOT EXISTS("
+            "SELECT 1 FROM broadcast_recipients r WHERE r.job_id=broadcast_jobs.id "
+            "AND r.state IN ('pending','retry','sending'))",
+            (now, now, job_id),
+        )
 
     def _set_state(self, item, state, error_code=None, retry_at=0,
                    message_id=None, now=None):
         now = self.now() if now is None else int(now)
+        job_id = item['job_id']
         with self.db:
+            prev = self.db.execute(
+                'SELECT state FROM broadcast_recipients WHERE job_id=? AND owner_id=?',
+                (job_id, item['owner_id']),
+            ).fetchone()
+            old_state = prev[0] if prev else None
             self.db.execute(
                 'UPDATE broadcast_recipients SET state=?,error_code=?,retry_at=?,'
                 'message_id=COALESCE(?,message_id),updated_at=? WHERE job_id=? AND owner_id=?',
-                (state, error_code, retry_at, message_id, now, item['job_id'], item['owner_id']),
+                (state, error_code, retry_at, message_id, now, job_id, item['owner_id']),
             )
-            counts = self.counts(item['job_id'])
+            d_sent = int(state == 'sent') - int(old_state == 'sent')
+            d_failed = int(state == 'failed') - int(old_state == 'failed')
+            d_unknown = int(state == 'unknown') - int(old_state == 'unknown')
             self.db.execute(
-                'UPDATE broadcast_jobs SET sent=?,failed=?,unknown=?,updated_at=?,last_error=? WHERE id=?',
-                (counts['sent'], counts['failed'], counts['unknown'], now,
-                 error_code, item['job_id']),
+                'UPDATE broadcast_jobs SET '
+                'sent=sent+?,failed=failed+?,unknown=unknown+?,'
+                'updated_at=?,last_error=?,'
+                "status=CASE WHEN status='running' AND NOT EXISTS("
+                "SELECT 1 FROM broadcast_recipients r WHERE r.job_id=broadcast_jobs.id "
+                "AND r.state IN ('pending','retry','sending')) THEN 'done' ELSE status END,"
+                "finished_at=CASE WHEN status='running' AND NOT EXISTS("
+                "SELECT 1 FROM broadcast_recipients r WHERE r.job_id=broadcast_jobs.id "
+                "AND r.state IN ('pending','retry','sending')) THEN ? ELSE finished_at END "
+                'WHERE id=?',
+                (d_sent, d_failed, d_unknown, now, error_code, now, job_id),
             )
-            self._finish_if_done(item['job_id'], now)
 
     def claim(self, now=None):
         now = self.now() if now is None else int(now)
@@ -279,7 +316,7 @@ class BroadcastService:
             return None
         with self.db:
             row = self.db.execute(
-                'SELECT r.*,j.text,j.audience FROM broadcast_recipients r '
+                'SELECT r.*,j.text,j.audience,j.status AS job_status FROM broadcast_recipients r '
                 'JOIN broadcast_jobs j ON j.id=r.job_id '
                 "WHERE j.status='running' AND r.state IN ('pending','retry') AND r.retry_at<=? "
                 'ORDER BY r.job_id,r.rowid LIMIT 1', (now,)
@@ -295,21 +332,50 @@ class BroadcastService:
                 return None
         return dict(row, attempts=row['attempts'] + 1)
 
+    def _release_claimed(self, item, now, exc):
+        """After an unexpected post-claim error a row must not stay 'sending' until restart."""
+        try:
+            if self.db.in_transaction:
+                self.db.rollback()
+            self._set_state(item, 'unknown', 'internal:' + type(exc).__name__, now=now)
+        except Exception:
+            try:
+                if self.db.in_transaction:
+                    self.db.rollback()
+                with self.db:
+                    self.db.execute(
+                        "UPDATE broadcast_recipients SET state='retry',error_code=?,retry_at=?,updated_at=? "
+                        "WHERE job_id=? AND owner_id=? AND state='sending'",
+                        ('internal:' + type(exc).__name__, now, now, item['job_id'], item['owner_id']),
+                    )
+            except Exception:
+                log.exception('Broadcast claim cleanup failed job=%s owner=%s',
+                              item.get('job_id'), item.get('owner_id'))
+
     async def deliver_one(self, now=None):
         now = self.now() if now is None else int(now)
         item = self.claim(now)
         if item is None:
             return False
-        job = self.get(item['job_id'])
-        if job['status'] != 'running':
+        try:
+            return await self._deliver_claimed(item, now)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            self._release_claimed(item, now, exc)
+            raise
+
+    async def _deliver_claimed(self, item, now):
+        job_status = item.get('job_status') or self.get(item['job_id'])['status']
+        if job_status != 'running':
             # Pause/cancel can race with an already claimed row. Never send
             # after the operator stopped the job.
             ok, reason = self.eligibility(item['owner_id'])
-            if job['status'] == 'paused' and ok:
+            if job_status == 'paused' and ok:
                 self._set_state(item, 'pending', None, 0, now=now)
             else:
                 self._set_state(item, 'skipped',
-                                reason or ('cancelled' if job['status'] == 'cancelled' else job['status']),
+                                reason or ('cancelled' if job_status == 'cancelled' else job_status),
                                 now=now)
             return True
         ok, reason = self.eligibility(item['owner_id'])
@@ -380,10 +446,19 @@ class BroadcastService:
     def recover(self, now=None):
         now = self.now() if now is None else int(now)
         with self.db:
+            affected = [r[0] for r in self.db.execute(
+                "SELECT DISTINCT job_id FROM broadcast_recipients WHERE state='sending'"
+            ).fetchall()]
             self.db.execute(
                 "UPDATE broadcast_recipients SET state='unknown',error_code='restart_during_send',"
                 'updated_at=? WHERE state=\'sending\'', (now,),
             )
+            for job_id in affected:
+                counts = self.counts(job_id)
+                self.db.execute(
+                    'UPDATE broadcast_jobs SET sent=?,failed=?,unknown=?,updated_at=? WHERE id=?',
+                    (counts['sent'], counts['failed'], counts['unknown'], now, job_id),
+                )
             self.db.execute(
                 "UPDATE broadcast_jobs SET status='done',finished_at=?,updated_at=? "
                 "WHERE status='running' AND NOT EXISTS(SELECT 1 FROM broadcast_recipients r "
@@ -417,6 +492,9 @@ class BroadcastService:
             ).rowcount
             if not changed:
                 raise ValueError('Продолжить можно только приостановленную рассылку.')
+            # All rows may have finished while the job was paused (e.g. the last in-flight row):
+            # resuming must finish the job instead of leaving it 'running' with nothing to claim.
+            self._finish_if_done(job_id, now)
             self.store.audit(actor, 'broadcast_resume', target_owner=None,
                              after={'job': job_id}, request_id=request_id, now=now)
         return self.get(job_id)
@@ -454,9 +532,11 @@ class BroadcastService:
             ).rowcount
             if not changed:
                 raise ValueError('Нет получателей для повтора.')
+            counts = self.counts(job_id)
             self.db.execute(
-                "UPDATE broadcast_jobs SET status='running',finished_at=NULL,updated_at=?,"
-                'last_error=NULL WHERE id=?', (now, job_id),
+                "UPDATE broadcast_jobs SET status='running',sent=?,failed=?,unknown=?,"
+                'finished_at=NULL,updated_at=?,last_error=NULL WHERE id=?',
+                (counts['sent'], counts['failed'], counts['unknown'], now, job_id),
             )
             self.store.audit(actor, 'broadcast_retry', target_owner=None,
                              after={'job': job_id, 'kind': kind, 'count': changed},

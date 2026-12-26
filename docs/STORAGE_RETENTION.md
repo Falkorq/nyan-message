@@ -25,14 +25,17 @@ SQLite остаётся. Очистка `maintain_storage` выполняетс�
 | `referral_day_grants` | 90 дней; maintenance. Для лимита нужны 30 дней; activated_at в attribution сохраняет однократность пары |
 | `growth_events` | 90 дней; `Growth.prune(batch=250)` (батчированное удаление по индексу `growth_events_at`) |
 | `growth_visits`, `growth_daily` | 180 дней; `Growth.prune(batch=250)` (по индексу `growth_visits_at`) |
-| `message_versions` | Компактные ключи версии/удаления до удаления владельцем; не очищать по сроку тел сообщений |
-| `business_chat_stats`, `business_stats_days`, `business_stats_words`, `business_stats_daily`, `business_stats_chat_metrics`, `business_stats_imported`, `business_import_sources`, `business_history_seeds` | Накопленные итоги, защита от повторного импорта, факт импорта чата и одна отметка бесшовной копии истории на пару чатов — до удаления владельцем. Временное окно графика не является сроком хранения агрегатов. `business_stats_side_words` живёт 600 дней, затем остаётся `business_stats_words` |
-| `account_state`, `observation_intervals`, `connections` | Состояние доступа, интервалы покрытия и минимальные ID; удаление переписки сохраняет барьер повторного сбора |
+| `message_versions` | `deleted=0` — RETENTION_DAYS (30 дней); `deleted=1` (tombstone) — STATS_DETAIL_RETENTION_DAYS (600 дней); maintenance по индексу `message_versions_changed_at` и до удаления владельцем |
+| `business_chat_stats`, `business_stats_days`, `business_stats_words`, `business_stats_daily`, `business_stats_chat_metrics`, `business_import_sources`, `business_history_seeds` | Накопленные итоги, защита от повторного импорта и одна отметка бесшовной копии истории на пару чатов — до удаления владельцем. Временное окно графика не является сроком хранения агрегатов. `business_stats_chat_metrics` использует бакетирование гистограмм (`bucket_histogram_key`). `business_stats_side_words` и `business_stats_imported` живут STATS_DETAIL_RETENTION_DAYS (600 дней), затем остаётся агрегированная статистика |
+| `business_stats_imported` | STATS_DETAIL_RETENTION_DAYS (по умолчанию — 600 дней); maintenance по индексу `business_stats_imported_at` |
+| `account_state`, `connections` | Состояние доступа и минимальные ID; удаление переписки сохраняет барьер повторного сбора |
+| `observation_intervals` | Открытые интервалы (`end_at IS NULL`) сохраняются; закрытые (`end_at IS NOT NULL`) очищаются через STATS_DETAIL_RETENTION_DAYS (600 дней) в maintenance по индексу `observation_intervals_end_at` |
 | `storage_meta` | Зашифрованный барьер удаления; постоянный, не удалять при очистке |
-| `polling_checkpoint`, `receiver_runtime`, `mtproto_runtime`, `web_stats_revision` | Ограниченные singleton-состояния; обновляются на месте |
+| `polling_checkpoint`, `receiver_runtime`, `mtproto_runtime`, `web_stats_revision` | Ограниченные singleton-состояния; обновляются на месте (`web_stats_revision` сохраняется только для совместимости старых баз, триггеры `web_revision_*` удалены) |
+| `web_owner_cache_revisions` | Построчный счётчик ревизий веб-кеша на владельца (`owner_id`, global epoch `owner_id=0`); обновляется на месте без глобальных row-level триггеров |
 | `business_stats_progress`, `growth_meta`, `subscription_notice_meta` | Малые ключи миграции/обслуживания; сохраняются |
 | `settings`, `style_emojis`, `notification_preferences`, `notification_ui_state`, `notification_drops`, `notification_unseen_stats`, `avatar_refresh_limits` | Текущее состояние на владельца/получателя, не история событий; пассивный счётчик удалений без сохранённого текста не содержит тел; публичные настройки удаляются через /data |
-| `delivery_cooldowns` | Последний срок ограничения на получателя, обновление на месте; не журнал попыток |
+| `delivery_cooldowns` | Последний срок ограничения на получателя, обновление на месте; истёкшие (`until_at < now - 86400`) очищаются в maintenance |
 | `business_mutes`, `profile_watchers`, `profile_settings` | Действующие пользовательские настройки/снимки; явное управление и удаление данных |
 | `invited_accounts`, `public_accounts`, `blocked_accounts`, `initial_access_seeds` | Долговременные минимальные ID прав/запретов и новизны; возраст не должен отменять revoke или повторно выдавать доступ |
 | `memberships`, `membership_bonuses`, `membership_referral_bonuses`, `star_subscriptions` | Права на срок, однократный пробник и состояние нативных подписок; сохраняются после удаления переписки |
@@ -41,12 +44,14 @@ SQLite остаётся. Очистка `maintain_storage` выполняетс�
 | `growth_users` | Профиль до удаления данных; после — минимальный барьер без прежних имени/источника. Повторный /start не отменяет удаление |
 | `referral_attributions`, `referral_start_intents` | Связь и доказательство первого запуска, однократность пары; сохраняются после удаления истории |
 | `referral_wallet_entries`, `referral_reward_state`, `referral_withdrawals`, `referral_withdrawal_events` | Финансовые права и аудит. Ledger и события неизменяемы; коррекции только новыми записями, отрицательного баланса нет |
-| `subscription_notices` | Ключи однократной доставки: чеки, D5, отмена, срок. Не удалять по возрасту, иначе возможна повторная отправка после рестарта |
+| `subscription_notices` | Ключи однократной доставки: чеки (`paid`), `soon3`, `expired`, `canceled`, `monthly`, `d14`. В maintenance удаляются только `kind IN ('d1','quiet7','soon3','expired')` с `attempted_at` старше 365 дней; чеки, отмены, ежемесячные и `d14` по возрасту не удаляются, иначе возможна повторная отправка после рестарта |
 | `web_sessions` | Браузерные сессии (только SHA-256 хеш токена и CSRF-токен); 30 дней TTL (`expires_at`), очистка в `maintain_storage`, мгновенный сброс при logout / отзыве доступа / `/data` стирании |
 | `web_login_challenges` | Одноразовые запросы входа через бота (`/start weblogin_<token>`); 5 минут TTL (`expires_at`), очистка в `maintain_storage` и при `/data` стирании |
 | `user_emails` | Привязанный e-mail для входа в браузерную статистику; хранится до отвязки пользователем или удаления данных (`/data`) |
 | `email_otp_codes` | Одноразовые 6-значные HMAC-хеши кодов входа/привязки почты; 10 минут TTL (`expires_at`), очистка в `maintain_storage` и при `/data` стирании |
 | `payment_bot_checkpoint` | Singleton-строка `last_update_id` для отдельного платёжного бота (`payment_bot.py`); обновляется на месте |
+| `payment_bot_dead_letters` | Карантин отравленных критичных обновлений платёжного бота (`update_id`, `error` до 500 символов, `created_at`) после исчерпания попыток; нужен, чтобы пропускать их при повторном polling; автоматически по возрасту не удаляется, разбор вручную |
+| `peer_seed_consents` | Явное согласие владельца (`owner_id`, `granted_at`) на seed своей стороны чата при импорте другим пользователем; не история событий, снимается `revoke_consent` |
 
 Временный импорт не имеет отдельной SQL-таблицы: зашифрованный TemporaryFile,
 ключ в памяти, закрытие после обработки/отмены и тайм-аут ожидания 10 минут.
@@ -66,7 +71,7 @@ SQLite `sqlite_sequence` — внутренний счётчик AUTOINCREMENT, 
 проверенный бэкап вне диска. VACUUM требует отдельного окна и достаточного
 временного места; не запускать его автоматически на почти полном диске.
 
-Очистка `delete_batches` удаляет по 250 строк за проход с `asyncio.sleep(0)`.
+Очистка `delete_batches` в `maintain_storage` удаляет по 250 строк за проход с `asyncio.sleep(0)`; стирание владельца (`ProductState.erase`) использует `ERASE_BATCH_SIZE = 500`.
 Для всех 11 колонок плановой очистки созданы ведущие индексы, а `Growth.prune()` также работает батчами по 250 строк.
 
 Проверки: реальная maintenance-функция на синтетической БД; сохранение

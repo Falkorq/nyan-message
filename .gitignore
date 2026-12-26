@@ -17,6 +17,7 @@ ssl/
 outputs/
 migration/
 .superpowers/
+.opencode/
 
 *.aes
 *.session

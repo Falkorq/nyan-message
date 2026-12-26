@@ -41,8 +41,11 @@
     if(job.state==='preview')progress.textContent='Файл проверен. Подтверди добавление в статистику.';
     if(job.state==='importing')progress.textContent=`Обработано ${fmt(job.processed)} из ${fmt(p?.messages)} · добавлено ${fmt(job.added)}`;
     if(job.state==='done')progress.textContent=`Готово. Добавлено ${fmt(job.added)}, уже были учтены: ${fmt(job.skipped)}.`;
-    if(['stopped','error'].includes(job.state)){progress.textContent=`Импорт остановлен. Добавлено ${fmt(job.added)}.`;message(job.error);}
-    if(dialog.open && ['reading','importing'].includes(job.state))timer=setTimeout(poll,3500);
+    if(['stopped','error'].includes(job.state)){
+      progress.textContent=job.state==='error' && !p ? 'Не удалось проверить экспорт.' : `Импорт остановлен. Добавлено ${fmt(job.added)}.`;
+      message(job.error);
+    }
+    if(dialog.open && ['reading','importing'].includes(job.state))timer=setTimeout(poll,job.state==='reading'?1000:3500);
   }
   async function poll(){
     if(!dialog.open)return;
@@ -64,7 +67,7 @@
     const selected=file.files[0];
     if(!selected || busy)return;
     if(!/\.json$/i.test(selected.name)){message('Выбери JSON-файл экспорта одного чата.');return;}
-    if(selected.size>128*1024*1024){message('Максимальный размер файла — 128 МБ. Экспортируй один чат без медиа.');return;}
+    if(selected.size>95*1024*1024){message('Максимальный размер файла — 95 МБ. Экспортируй один чат без медиа.');return;}
     if(!account.value){message('Для импорта нужно подключение к боту.');return;}
     busy=true;message('');$('import-upload').disabled=true;progress.textContent='Загружаем файл…';
     const xhr=new XMLHttpRequest();xhr.open('POST',`/api/import/preview?account=${encodeURIComponent(account.value)}`);

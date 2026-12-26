@@ -185,15 +185,17 @@ class Memberships:
         """Idempotently mark a paid order as refunded and recompute paid entitlement."""
         now = int(time.time()) if now is None else int(now)
         row = None
-        if order_id:
-            row = self.db.execute(
-                'SELECT * FROM purchase_orders WHERE id=? AND provider=?',
-                (order_id, provider)).fetchone()
-        if row is None and telegram_charge_id:
+        # A recurring Stars charge reuses the root invoice_payload, so the charge id
+        # identifies the actual credited order; the payload is only a fallback.
+        if telegram_charge_id:
             row = self.db.execute(
                 'SELECT * FROM purchase_orders WHERE provider=? AND (telegram_charge_id=? OR invoice_id=?) '
                 'ORDER BY credited_at DESC LIMIT 1',
                 (provider, str(telegram_charge_id), str(telegram_charge_id))).fetchone()
+        if row is None and order_id:
+            row = self.db.execute(
+                'SELECT * FROM purchase_orders WHERE id=? AND provider=?',
+                (order_id, provider)).fetchone()
         if row is None or row['credited_at'] is None:
             return False
         if row['status'] == 'refunded' or row['refunded_at'] is not None:

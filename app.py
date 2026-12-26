@@ -28,7 +28,8 @@ from telebot.util import content_type_media, content_type_service
 from access_control import AccessManager
 from message_crypto import MessageCipher, EncryptionError, is_record_blob
 from business_notifications import chat_identity
-from business_tools import BusinessToolsModule
+from business_tools import BusinessToolsModule, cache_revision
+from sqlite_pragmas import configure_sqlite
 from profile_monitor import ProfileMonitorModule
 from profile_monitor.access import MTProtoAccess
 
@@ -123,8 +124,7 @@ db_path = Path(os.getenv("DB_PATH", "messages.sqlite3"))
 db_path.parent.mkdir(parents=True, exist_ok=True)
 db = sqlite3.connect(db_path, factory=AtomicConnection)
 db.row_factory = sqlite3.Row
-db.execute("PRAGMA synchronous=FULL")
-db.execute("PRAGMA secure_delete=ON")
+configure_sqlite(db, wal=True)
 try:
     from startup_config import tighten_permissions
     tighten_permissions(db_path, Path(str(db_path) + "-wal"), Path(str(db_path) + "-shm"),
@@ -141,7 +141,6 @@ erasure_guard.initialize(db, allow_empty=os.getenv('ALLOW_EMPTY_ERASURE_LEDGER')
 from business_tools.backup import backup_database
 if not db.execute("SELECT 1 FROM sqlite_master WHERE name='business_stats_progress'").fetchone():
     backup_database(db, "before-update", cipher=message_cipher)
-db.execute("PRAGMA journal_mode=WAL")
 db.executescript("""
 CREATE TABLE IF NOT EXISTS connections (
     connection_id TEXT PRIMARY KEY,
@@ -342,13 +341,20 @@ def route_target(payload):
 
 def refresh_saved_routes():
     """Apply the current allowlist to connections and queued notifications."""
-    for row in db.execute("SELECT connection_id, account_id FROM connections").fetchall():
+    affected_owners = set()
+    for row in db.execute("SELECT connection_id, account_id, recipient_id FROM connections").fetchall():
         recipient_id = routes.get(row["account_id"])
+        new_recipient = recipient_id or 0
+        if row["recipient_id"] != new_recipient:
+            if row["recipient_id"]:
+                affected_owners.add(row["recipient_id"])
+            if new_recipient:
+                affected_owners.add(new_recipient)
         db.execute(
             "UPDATE connections SET recipient_id=? WHERE connection_id=?",
-            (recipient_id or 0, row["connection_id"]),
+            (new_recipient, row["connection_id"]),
         )
-    for row in db.execute("SELECT id, data FROM outbox").fetchall():
+    for row in db.execute("SELECT id, recipient_id, data FROM outbox").fetchall():
         try:
             payload = json.loads(row["data"])
         except (ValueError, KeyError, TypeError):
@@ -357,7 +363,13 @@ def refresh_saved_routes():
         if recipient_id is None:
             db.execute("UPDATE outbox SET failed=1, last_error=? WHERE id=?", ("Доступ или источник уведомления не подтверждён", row["id"]))
         else:
+            if row["recipient_id"] != recipient_id:
+                if row["recipient_id"]:
+                    affected_owners.add(row["recipient_id"])
+                affected_owners.add(recipient_id)
             db.execute("UPDATE outbox SET recipient_id=? WHERE id=?", (recipient_id, row["id"]))
+    for owner_id in affected_owners:
+        cache_revision.bump(db, owner_id, commit=False)
     db.commit()
 
 
@@ -552,6 +564,8 @@ async def store_connection(connection, telemetry_key=None):
         db.execute('UPDATE account_state SET rights=? WHERE account_id=?',
                    (json.dumps({name:bool(getattr(rights,name,False)) for name in ('can_reply','can_read_messages','can_delete_sent_messages','can_delete_all_messages')} if rights else {}), account_id))
         db.commit()
+        from business_tools import cache_revision
+        cache_revision.bump(db, recipient_id)
         if not known or known['enabled'] != int(connection.is_enabled):
             tracker = getattr(product, 'growth', None)
             if tracker is not None:
@@ -648,6 +662,7 @@ async def on_access(msg):
             if newly_admitted:
                 product.collection(user_id, True)
                 business_tools.repo.reset_continuity(user_id)
+            cache_revision.bump(db, routes.get(user_id, user_id))
             try:
                 await public_ui.welcome(user_id, invited=True)
             except Exception:
@@ -658,6 +673,7 @@ async def on_access(msg):
                 "затем открыть «Подключение». Уведомления придут в его личный чат.",
             )
         else:
+            revoked_owner = routes.get(user_id, user_id)
             removed = access.revoke(user_id)
             if removed:
                 memberships.complimentary(user_id, False)
@@ -666,6 +682,7 @@ async def on_access(msg):
                 db.commit()
                 business_tools.repo.reset_continuity(user_id)
                 refresh_saved_routes()
+                cache_revision.bump(db, revoked_owner)
             await bot.send_message(msg.chat.id, "Доступ отозван" if removed else "ID не найден в списке")
     except ValueError as exc:
         await bot.send_message(msg.chat.id, str(exc))
@@ -928,11 +945,27 @@ async def durable_polling():
         kwargs['allowed_updates'] = list(dict.fromkeys([*kwargs.get('allowed_updates', []), 'subscription', 'inline_query']))
         return await asyncio_helper.get_updates(TOKEN, **kwargs)
     processor = asyncio.create_task(inbox.work(dispatch_incoming, normalize_update), name='incoming-worker')
+    poll_task = asyncio.create_task(
+        inbox.poll(get_updates, normalize_update, priority=stars_payments.prioritize), name='incoming-poll'
+    )
     try:
-        await inbox.poll(get_updates, normalize_update, priority=stars_payments.prioritize)
+        while not poll_task.done():
+            done, _ = await asyncio.wait({poll_task, processor}, return_when=asyncio.FIRST_COMPLETED)
+            if processor in done and not poll_task.done():
+                # Polling must never keep advancing the checkpoint with no live consumer.
+                if not processor.cancelled():
+                    exc = processor.exception()
+                    if exc is not None:
+                        poll_task.cancel()
+                        await asyncio.gather(poll_task, return_exceptions=True)
+                        raise exc
+                processor = asyncio.create_task(inbox.work(dispatch_incoming, normalize_update), name='incoming-worker')
+        await poll_task
     finally:
-        processor.cancel()
-        await asyncio.gather(processor, return_exceptions=True)
+        for task in (processor, poll_task):
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(processor, poll_task, return_exceptions=True)
 
 
 
@@ -1294,13 +1327,18 @@ async def maintain_storage():
             side_cutoff=(datetime.now(timezone(timedelta(hours=3)))-timedelta(days=stats_detail_retention_days)).strftime('%Y-%m-%d')
             policies = [
                 ('messages','created_at<?',(now-retention_days*86400,)),
+                ('message_versions','deleted=0 AND changed_at<?',(now-retention_days*86400,)),
+                ('message_versions','deleted=1 AND changed_at<?',(now-stats_detail_retention_days*86400,)),
                 ('archive_versions','observed_at<?',(now-archive_retention_days*86400,)),
                 ('archive_messages','created_at<? AND NOT EXISTS(SELECT 1 FROM archive_versions v WHERE v.entry_id=archive_messages.id)',(now-archive_retention_days*86400,)),
                 ('outbox','created_at<?',(now-7*86400,)),
+                ('delivery_cooldowns','until_at<?',(now-86400,)),
                 ('notification_storm','at<? AND buffered=0',(now-180,)),
                 ('unseen_deletions','last_at<? AND (pending_id IS NULL OR NOT EXISTS(SELECT 1 FROM outbox WHERE id=pending_id))',(now-86400,)),
                 ('business_stats_events','detected_at<?',(now-stats_detail_retention_days*86400,)),
                 ('business_stats_seen','observed_at<?',(now-stats_detail_retention_days*86400,)),
+                ('business_stats_imported','imported_at<?',(now-stats_detail_retention_days*86400,)),
+                ('observation_intervals','end_at IS NOT NULL AND end_at<?',(now-stats_detail_retention_days*86400,)),
                 ('business_stats_side_words','day<?',(side_cutoff,)),
                 ('profile_changes','created_at<?',(now-90*86400,)),
                 ('business_stats_ui','updated_at<?',(now-7*86400,)),
@@ -1314,9 +1352,14 @@ async def maintain_storage():
                 ('email_otp_codes','expires_at<?',(now-3600,)),
                 ('subscription_notices',"kind IN ('d1','quiet7','soon3','expired') AND attempted_at<?",(now-365*86400,)),
             ]
+            removed = 0
             for table,where,args in policies:
                 if db.execute('SELECT 1 FROM sqlite_master WHERE name=?',(table,)).fetchone():
-                    await delete_batches(db,table,where,args)
+                    removed += await delete_batches(db,table,where,args)
+            if removed:
+                # Triggers were replaced by explicit per-owner revision bumps; a retention
+                # delete must invalidate cached statistics for every affected owner.
+                cache_revision.bump(db, 0, commit=False)
             from profile_monitor.retention import retire_photos
             with db:
                 retire_photos(db,now-90*86400)
@@ -1325,7 +1368,10 @@ async def maintain_storage():
             inbox.prune()
             tracker = getattr(product,'growth',None)
             if tracker is not None:
-                tracker.prune()
+                if callable(getattr(tracker,'prune_async',None)):
+                    await tracker.prune_async()
+                else:
+                    tracker.prune()
             # Pending inbox is never aged out: health reports the oldest event for operator action.
             db.execute("INSERT OR REPLACE INTO business_stats_progress VALUES('maintenance_at',?)",(int(time.time()),))
             db.commit()
@@ -1337,6 +1383,18 @@ async def maintain_storage():
 
 
 async def main():
+    async def flush_growth_api():
+        while True:
+            await asyncio.sleep(15)
+            try:
+                tracker = getattr(globals().get('product'), 'growth', None)
+                if tracker is not None:
+                    tracker.flush_api()
+            except Exception as exc:
+                log.error('Сброс API-телеметрии отложен (%s)',
+                          getattr(exc, 'sqlite_errorname', type(exc).__name__))
+                db.rollback()
+
     from notification_capabilities import probe
     await probe(bot, db, my_chat_id)
     from offsite_backup import backup_loop
@@ -1344,6 +1402,7 @@ async def main():
     worker = asyncio.create_task(supervise_outbox())
     recovery = asyncio.create_task(business_tools.recover_history())
     maintenance = asyncio.create_task(maintain_storage())
+    growth_flush = asyncio.create_task(flush_growth_api())
     payment_worker = asyncio.create_task(billing.reconcile())
     subscription_worker = asyncio.create_task(subscription_notices.run())
     admin_worker = asyncio.create_task(admin_console.run())
@@ -1390,11 +1449,12 @@ async def main():
         worker.cancel()
         recovery.cancel()
         maintenance.cancel()
+        growth_flush.cancel()
         offsite.cancel()
         payment_worker.cancel()
         subscription_worker.cancel()
         admin_worker.cancel()
-        tasks_to_await = [worker, recovery, maintenance, offsite, payment_worker, subscription_worker, admin_worker]
+        tasks_to_await = [worker, recovery, maintenance, growth_flush, offsite, payment_worker, subscription_worker, admin_worker]
         if payment_bot_task is not None:
             tasks_to_await.append(payment_bot_task)
         await asyncio.gather(*tasks_to_await, return_exceptions=True)
@@ -1407,6 +1467,15 @@ async def main():
                 await web_runner.cleanup()
         finally:
             try:
+                tracker = getattr(globals().get('product'), 'growth', None)
+                if tracker is not None:
+                    try:
+                        tracker.flush_api()
+                    except Exception:
+                        log.error('Финальный сброс API-телеметрии не удался')
+                closer = getattr(billing, 'close', None)
+                if callable(closer):
+                    await closer()
                 growth_admin.close()
                 await profile_monitor.close()
             finally:

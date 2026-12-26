@@ -4,6 +4,7 @@ import sqlite3
 import time
 from .analytics import AnalyticsRepository
 from .backup import backup_database
+from . import cache_revision
 from datetime import datetime, timedelta, timezone
 from message_crypto import text_metrics
 
@@ -98,6 +99,7 @@ class BusinessToolsRepository(AnalyticsRepository):
         self.migrate_analytics()
         from .seed_history import migrate as migrate_seed_history
         migrate_seed_history(self.db)
+        cache_revision.install(self.db)
 
     def record_message(self, connection_id, account_id, owner_id, message_id, record, commit=True):
         record = self.stats_source(record)
@@ -178,8 +180,10 @@ class BusinessToolsRepository(AnalyticsRepository):
                     "ON CONFLICT(account_id,chat_id,word) DO UPDATE SET count=count+excluded.count",
                     (account_id, chat_id, word, count),
                 )
-            self.record_details(connection_id, account_id, message_id, record)
+            details_added = self.record_details(connection_id, account_id, message_id, record)
             self.update_first_observed(account_id,chat_id,now)
+            if not details_added:
+                cache_revision.bump(self.db, owner_id, commit=False)
         except Exception:
             # Без rollback строка seen осталась бы в транзакции и сохранилась бы позже
             # без статистики — сообщение считалось бы обработанным, но не посчитанным.
@@ -351,6 +355,7 @@ class BusinessToolsRepository(AnalyticsRepository):
             (owner_id, row["account_id"], row["chat_id"], row["display_name"], row["username"],
              until_at, int(time.time())),
         )
+        cache_revision.bump(self.db, owner_id, commit=False)
         self.db.commit()
 
     def unmute(self, owner_id, account_id, chat_id):
@@ -359,6 +364,8 @@ class BusinessToolsRepository(AnalyticsRepository):
             "DELETE FROM business_mutes WHERE owner_id=? AND account_id=? AND chat_id=?",
             (owner_id, account_id, chat_id),
         )
+        if result.rowcount:
+            cache_revision.bump(self.db, owner_id, commit=False)
         self.db.commit()
         return bool(result.rowcount)
 

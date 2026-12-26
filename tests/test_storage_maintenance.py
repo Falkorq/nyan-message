@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, patch
 
+from business_tools import cache_revision
 from growth import Growth
 from memberships import Memberships
 from referrals import Referrals
@@ -50,7 +51,7 @@ class MaintenanceTests(IsolatedAsyncioTestCase):
         tree=ast.parse(Path('app.py').read_text(encoding='utf-8'))
         function=next(n for n in tree.body if isinstance(n,ast.AsyncFunctionDef) and n.name=='maintain_storage')
         ctx=dict(h.ctx,retention_days=30,archive_retention_days=20,stats_detail_retention_days=600,
-                 datetime=datetime,timedelta=timedelta,timezone=timezone)
+                 datetime=datetime,timedelta=timedelta,timezone=timezone,cache_revision=cache_revision)
         exec(compile(ast.Module(body=[function],type_ignores=[]),'real-maintenance','exec'),ctx)
         await self.run_one_cycle(ctx['maintain_storage'])
         self.assertEqual(h.db.execute("SELECT COUNT(*) FROM business_stats_seen").fetchone()[0],1)
@@ -75,7 +76,7 @@ class MaintenanceTests(IsolatedAsyncioTestCase):
         from datetime import datetime,timedelta,timezone
         ctx=dict(h.ctx,retention_days=30,archive_retention_days=20,
                  stats_detail_retention_days=600,datetime=datetime,timedelta=timedelta,
-                 timezone=timezone)
+                 timezone=timezone,cache_revision=cache_revision)
         exec(compile(ast.Module(body=[function],type_ignores=[]),'real-maintenance','exec'),ctx)
         await self.run_one_cycle(ctx['maintain_storage'])
         self.assertEqual(h.db.execute('SELECT COUNT(*) FROM referral_day_grants').fetchone()[0],0)

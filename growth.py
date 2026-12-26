@@ -1,6 +1,8 @@
 """Product telemetry: IDs, counters and attribution only; never message bodies."""
+import asyncio
 import json
 import secrets
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
@@ -28,6 +30,8 @@ class Growth:
         self.operators = set(operators)
         self.internal_ids = set(internal_ids) | {routes.get(a,a) for a in operators}
         self.bot_username = bot_username.strip().lstrip('@')
+        self._api_lock = threading.Lock()
+        self._api_buffer = {}
         db.executescript('''
           CREATE TABLE IF NOT EXISTS growth_meta(name TEXT PRIMARY KEY,value INTEGER NOT NULL);
           CREATE TABLE IF NOT EXISTS growth_campaigns(
@@ -202,13 +206,66 @@ class Growth:
 
     def api(self, owner, now=None):
         now = int(time.time()) if now is None else int(now)
-        self.ensure(owner,now)
-        if self.db.execute('SELECT erased_at FROM growth_users WHERE user_id=?',(owner,)).fetchone()[0]:
-            return
-        self.db.execute('INSERT INTO growth_daily(user_id,day,ui_actions,api_reads) VALUES(?,?,1,1) '
-            'ON CONFLICT(user_id,day) DO UPDATE SET ui_actions=ui_actions+1,api_reads=api_reads+1',(owner,day_of(now)))
-        self.db.execute('UPDATE growth_users SET last_ui=MAX(COALESCE(last_ui,0),?) WHERE user_id=?',(now,owner))
-        self.db.commit()
+        key = (owner, day_of(now))
+        with self._api_lock:
+            entry = self._api_buffer.get(key)
+            if entry is None:
+                self._api_buffer[key] = [1, now]
+            else:
+                entry[0] += 1
+                if now > entry[1]:
+                    entry[1] = now
+
+    def flush_api(self):
+        with self._api_lock:
+            if not self._api_buffer:
+                return 0
+            drained = self._api_buffer
+            self._api_buffer = {}
+        try:
+            owners = {}
+            for (owner, _day), (_count, max_ts) in drained.items():
+                prev = owners.get(owner)
+                if prev is None or max_ts > prev:
+                    owners[owner] = max_ts
+            with self.db:
+                active_owners = set()
+                for owner, max_ts in owners.items():
+                    self.db.execute(
+                        'INSERT OR IGNORE INTO growth_users(user_id,known_since,first_seen) VALUES(?,?,?)',
+                        (owner, max_ts, max_ts),
+                    )
+                    row = self.db.execute(
+                        'SELECT erased_at FROM growth_users WHERE user_id=?', (owner,)
+                    ).fetchone()
+                    if row and row[0] is None:
+                        active_owners.add(owner)
+                for (owner, day), (count, _max_ts) in drained.items():
+                    if owner not in active_owners:
+                        continue
+                    self.db.execute(
+                        'INSERT INTO growth_daily(user_id,day,ui_actions,api_reads) VALUES(?,?,?,?) '
+                        'ON CONFLICT(user_id,day) DO UPDATE SET '
+                        'ui_actions=ui_actions+excluded.ui_actions,api_reads=api_reads+excluded.api_reads',
+                        (owner, day, count, count),
+                    )
+                for owner in active_owners:
+                    self.db.execute(
+                        'UPDATE growth_users SET last_ui=MAX(COALESCE(last_ui,0),?) WHERE user_id=?',
+                        (owners[owner], owner),
+                    )
+            return sum(count for count, _ in drained.values())
+        except Exception:
+            with self._api_lock:
+                for key, (count, max_ts) in drained.items():
+                    entry = self._api_buffer.get(key)
+                    if entry is None:
+                        self._api_buffer[key] = [count, max_ts]
+                    else:
+                        entry[0] += count
+                        if max_ts > entry[1]:
+                            entry[1] = max_ts
+            raise
 
     def delivered(self, owner, key, now=None):
         """Join the outbox completion transaction; this is not a user UI action."""
@@ -249,25 +306,45 @@ class Growth:
         self.db.commit()
 
     def erase(self, owner):
+        with self._api_lock:
+            for key in [k for k in self._api_buffer if k[0] == owner]:
+                del self._api_buffer[key]
         with self.db:
             for table in ('growth_visits','growth_events','growth_daily'):
                 self.db.execute(f'DELETE FROM {table} WHERE user_id=?',(owner,))
             self.db.execute("UPDATE growth_users SET username='',display_name='',first_campaign=NULL,registered_at=NULL,"
                 'first_seen=NULL,last_ui=NULL,last_business=NULL,connected_at=NULL,activated_at=NULL,'
                 'business_messages=0,edits=0,deletions=0,erased_at=? WHERE user_id=?',(int(time.time()),owner))
+        with self._api_lock:
+            for key in [k for k in self._api_buffer if k[0] == owner]:
+                del self._api_buffer[key]
 
-    def prune(self, now=None, batch=250):
+    def _prune_policies(self, now=None):
         now = int(time.time()) if now is None else int(now)
-        policies = [
+        return [
             ('growth_events', 'at<?', (now - 90 * 86400,)),
             ('growth_visits', 'at<?', (now - 180 * 86400,)),
             ('growth_daily', 'day<?', (day_of(now - 180 * 86400),)),
         ]
-        for table, where, args in policies:
+
+    def prune(self, now=None, batch=250):
+        for table, where, args in self._prune_policies(now):
             while True:
                 removed = self.db.execute(
                     f'DELETE FROM {table} WHERE rowid IN (SELECT rowid FROM {table} WHERE {where} LIMIT ?)',
                     (*args, batch)).rowcount
                 self.db.commit()
+                if removed < batch:
+                    break
+
+    async def prune_async(self, now=None, batch=250):
+        for table, where, args in self._prune_policies(now):
+            while True:
+                removed = self.db.execute(
+                    f'DELETE FROM {table} WHERE rowid IN (SELECT rowid FROM {table} WHERE {where} LIMIT ?)',
+                    (*args, batch)).rowcount
+                self.db.commit()
+                if removed > 0:
+                    await asyncio.sleep(0)
                 if removed < batch:
                     break

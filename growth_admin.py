@@ -16,6 +16,7 @@ from billing_icons import payment_button
 from referral_wallet import WalletError
 from mini_app_links import mini_app_url
 from business_tools.web_keys import ACTOR_KEY
+from sqlite_pragmas import configure_sqlite
 
 
 class GrowthAdmin:
@@ -35,12 +36,12 @@ class GrowthAdmin:
         def run():
             if not self.database:
                 return getattr(GrowthReport(self.growth.db,internal,routes),method)(*args,**kwargs)
-            db = sqlite3.connect(Path(self.database).as_uri()+'?mode=ro',uri=True,timeout=2)
+            db = sqlite3.connect(Path(self.database).as_uri()+'?mode=ro',uri=True,timeout=15)
             db.row_factory=sqlite3.Row
             deadline=time.monotonic()+10
             db.set_progress_handler(lambda:int(time.monotonic()>deadline),10000)
             try:
-                db.execute('PRAGMA query_only=ON')
+                configure_sqlite(db, read_only=True)
                 db.execute('BEGIN')
                 return getattr(GrowthReport(db,internal,routes),method)(*args,**kwargs)
             finally:

@@ -262,3 +262,9 @@ class Billing:
                     log.warning('Payment reconciliation deferred code=%s',type(exc).__name__)
                 await asyncio.sleep(1)
             await asyncio.sleep(30)
+
+    async def close(self):
+        for provider in self.providers.values():
+            closer = getattr(provider, 'close', None)
+            if callable(closer):
+                await closer()

@@ -1,0 +1,31 @@
+[Unit]
+Description=Nyan Payment Bot
+After=network-online.target nyan.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=nyan
+Group=nyan
+WorkingDirectory=/opt/nyan
+# PAYMENT_BOT_EMBEDDED=1 in /opt/nyan/.env runs the payment bot inside app.py.
+# Do not run this standalone unit at the same time: both would poll the same
+# PAYMENT_BOT_TOKEN (Telegram 409 Conflict). ExecCondition skips this unit when
+# embedded mode is enabled; payment_bot.py also refuses standalone startup in that case.
+# Choose exactly one mode:
+#   embedded:  PAYMENT_BOT_EMBEDDED=1, leave nyan-payment.service disabled/stopped;
+#   standalone: PAYMENT_BOT_EMBEDDED=0, enable nyan-payment.service.
+EnvironmentFile=-/opt/nyan/.env
+ExecCondition=/bin/sh -c 'test "${PAYMENT_BOT_EMBEDDED:-0}" != "1"'
+ExecStart=/opt/nyan/.venv/bin/python payment_bot.py
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/opt/nyan
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

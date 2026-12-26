@@ -1,20 +1,55 @@
-"""Invalidate statistics for data changes, independently of avatar cache writes."""
+"""Per-owner statistics cache revisions, independent of avatar cache writes."""
+import sqlite3
 
 
 def install(db):
-    db.execute('CREATE TABLE IF NOT EXISTS web_stats_revision(id INTEGER PRIMARY KEY CHECK(id=1),value INTEGER NOT NULL)')
-    db.execute('INSERT OR IGNORE INTO web_stats_revision VALUES(1,0)')
-    tables = [r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")]
-    for table in tables:
-        if not (table.startswith('business_stats_') or table in ('business_history_seeds','business_import_sources','archive_messages','archive_versions','business_chat_stats','business_mutes','account_state','observation_intervals','connections')):
-            continue
-        # Table names originate only from SQLite's schema and are quoted as identifiers.
-        name = table.replace('"', '""')
-        for event in ('INSERT','UPDATE','DELETE'):
-            trigger = f'web_revision_{table}_{event}'.replace('"', '""')
-            db.execute(f'CREATE TRIGGER IF NOT EXISTS "{trigger}" AFTER {event} ON "{name}" BEGIN UPDATE web_stats_revision SET value=value+1 WHERE id=1; END')
+    db.execute(
+        'CREATE TABLE IF NOT EXISTS web_owner_cache_revisions('
+        'owner_id INTEGER PRIMARY KEY,'
+        'revision INTEGER NOT NULL DEFAULT 0)'
+    )
+    triggers = [
+        r[0]
+        for r in db.execute(
+            "SELECT name FROM sqlite_master WHERE type='trigger' AND name LIKE 'web_revision_%'"
+        )
+    ]
+    for trigger in triggers:
+        name = trigger.replace('"', '""')
+        db.execute(f'DROP TRIGGER IF EXISTS "{name}"')
     db.commit()
 
 
-def current(db):
-    return db.execute('SELECT value FROM web_stats_revision WHERE id=1').fetchone()[0]
+def bump(db, owner_id=0, *, commit=None):
+    was_in_tx = db.in_transaction
+    try:
+        db.execute(
+            'INSERT INTO web_owner_cache_revisions(owner_id, revision) VALUES(?, 1) '
+            'ON CONFLICT(owner_id) DO UPDATE SET revision=revision+1',
+            (int(owner_id or 0),),
+        )
+    except sqlite3.OperationalError as exc:
+        if 'no such table' in str(exc).lower():
+            return
+        raise
+    if commit is True or (commit is None and not was_in_tx):
+        db.commit()
+
+
+def current(db, owner_id=None):
+    try:
+        if owner_id is not None:
+            row = db.execute(
+                'SELECT COALESCE(SUM(revision), 0) FROM web_owner_cache_revisions '
+                'WHERE owner_id IN (0, ?)',
+                (int(owner_id),),
+            ).fetchone()
+        else:
+            row = db.execute(
+                'SELECT COALESCE(SUM(revision), 0) FROM web_owner_cache_revisions'
+            ).fetchone()
+        return int(row[0] or 0) if row else 0
+    except sqlite3.OperationalError as exc:
+        if 'no such table' in str(exc).lower():
+            return 0
+        raise

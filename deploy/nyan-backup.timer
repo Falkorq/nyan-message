@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily Nyan Offsite SQLite Backup
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+RandomizedDelaySec=15min
+Persistent=true
+Unit=nyan-backup.service
+
+[Install]
+WantedBy=timers.target

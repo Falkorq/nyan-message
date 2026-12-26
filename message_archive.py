@@ -2,6 +2,7 @@
 import json
 import time
 import unicodedata
+from business_tools import cache_revision
 
 
 class MessageArchive:
@@ -41,6 +42,8 @@ class MessageArchive:
                                (entry['id'],str(event_key)+':'+str(key[2]),kind,now,data)).rowcount
         if changed and kind=='delete':
             self.db.execute('UPDATE archive_messages SET deleted_at=? WHERE id=?',(now,entry['id']))
+        if changed:
+            cache_revision.bump(self.db, owner, commit=False)
 
     def seed_existing(self):
         """Legacy migration is handled by scripts/migrate_storage_v2.py."""

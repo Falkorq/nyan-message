@@ -1,10 +1,13 @@
 """Small, private avatar cache with one bounded background download queue."""
 import asyncio
+import logging
 import time
 from collections import deque
 from io import BytesIO
 
 from PIL import Image
+
+log = logging.getLogger(__name__)
 
 
 MAX_IMAGE_BYTES = 48 * 1024
@@ -35,17 +38,19 @@ def retry_seconds(error):
 
 
 class AvatarCache:
-    def __init__(self, bot, db, profile_module=None, *, job_interval=1, mt_interval=10,
-                 mt_hour_limit=30, queue_size=24, max_entries=500, clock=time.time):
+    def __init__(self, bot, db, profile_module=None, *, job_interval=0.05, mt_interval=10,
+                 mt_hour_limit=30, queue_size=64, max_entries=500, bot_workers=4, clock=time.time):
         self.bot, self.db, self.profile_module = bot, db, profile_module
         self.clock = clock
         self.job_interval, self.mt_interval = job_interval, mt_interval
         self.mt_hour_limit, self.max_entries = mt_hour_limit, max_entries
+        self.bot_workers = max(1, int(bot_workers))
         self.queue = asyncio.Queue(maxsize=queue_size)
         self.pending = set()
         self.mt_attempts = deque()
         self.bot_until = self.mt_until = 0
         self.worker = None
+        self._mt_lock = asyncio.Lock()
         self.touches = {}
         self.db.execute('''CREATE TABLE IF NOT EXISTS business_avatar_cache (
             account_id INTEGER NOT NULL, chat_id INTEGER NOT NULL,
@@ -83,6 +88,13 @@ class AvatarCache:
         self.db.commit()
         return 0
 
+    def _worker_alive(self):
+        worker = self.worker
+        if worker is None:
+            return False
+        done = getattr(worker, 'done', None)
+        return not done() if callable(done) else True
+
     def state(self, account, chat):
         if (account,chat) in self.pending:return 'pending'
         row=self.db.execute('SELECT status,image FROM business_avatar_cache WHERE account_id=? AND chat_id=?',(account,chat)).fetchone()
@@ -91,7 +103,7 @@ class AvatarCache:
         # No row and no queued job is not "still loading".  A missing cache row can
         # happen after a failed write or during startup; report a retryable state
         # instead of keeping the client on a 202 loop forever.
-        return 'busy' if self.worker is None else 'retry'
+        return 'retry' if self._worker_alive() else 'busy'
 
     def _mt_allowed(self, owner):
         check = getattr(self.profile_module, 'can_access_owner', None)
@@ -125,8 +137,9 @@ class AvatarCache:
             self.touches[key]=now
             if len(self.touches)>=100:self._flush_touches()
             return ('ready', bytes(row['image']), row['mime']) if row['image'] else (row['status'], None, None)
+        worker_alive = self._worker_alive()
         if key not in self.pending:
-            if self.queue.full() or self.worker is None:
+            if self.queue.full() or not worker_alive:
                 if row and row['image'] and row['last_good_at']>=now-STALE_PHOTO_SECONDS:
                     return 'ready',bytes(row['image']),row['mime']
                 return 'busy', None, None
@@ -285,7 +298,7 @@ class AvatarCache:
             if image_type(data):
                 self._save(key, data, 86400)
                 return
-            transient = transient or data is not None
+            transient = transient or data is not None or self.clock() < self.bot_until
         except Exception as error:
             forbidden = getattr(error, 'error_code', None) == 403
             transient = not forbidden
@@ -294,58 +307,84 @@ class AvatarCache:
                 self.bot_until = max(self.bot_until, self.clock() + retry + 1)
 
         module = self.profile_module
-        now = self.clock()
         allowed = self._mt_allowed(owner)
         if allowed and module and module.enabled and not module.telegram.client.is_connected():
             transient = True
-        while self.mt_attempts and self.mt_attempts[0] <= now - 3600:
-            self.mt_attempts.popleft()
         if allowed and module and module.enabled and module.telegram.client.is_connected() and chat > 0:
-            if now < self.mt_until or len(self.mt_attempts) >= self.mt_hour_limit:
-                self._save(key, None, max(900, self.mt_until - now), access_hash, status='retry')
-                return
-            # Budget accounts for lookup + download as one avatar attempt, at most 30/hour.
-            wait = self.mt_interval - (now - self.mt_attempts[-1]) if self.mt_attempts else 0
-            if wait > 0:
-                await asyncio.sleep(wait)
-            if not self._mt_allowed(owner):
-                self._save(key, None, 900)
-                return
-            self.mt_attempts.append(self.clock())
-            known = module.repo.get(owner, chat)
-            if known:
-                access_hash = known['access_hash'] or access_hash
-            try:
-                async with asyncio.timeout(10):
-                    data, access_hash = await module.telegram.avatar(
-                        chat, username=username, access_hash=access_hash)
-                if image_type(data):
+            async with self._mt_lock:
+                now = self.clock()
+                if not module.telegram.client.is_connected():
+                    transient = True
+                while self.mt_attempts and self.mt_attempts[0] <= now - 3600:
+                    self.mt_attempts.popleft()
+                if module.telegram.client.is_connected():
+                    if now < self.mt_until or len(self.mt_attempts) >= self.mt_hour_limit:
+                        self._save(key, None, max(900, self.mt_until - now), access_hash, status='retry')
+                        return
+                    # Budget accounts for lookup + download as one avatar attempt, at most 30/hour.
+                    wait = self.mt_interval - (now - self.mt_attempts[-1]) if self.mt_attempts else 0
+                    if wait > 0:
+                        await asyncio.sleep(wait)
                     if not self._mt_allowed(owner):
                         self._save(key, None, 900)
                         return
-                    self._save(key, data, 86400, access_hash, source='mtproto')
-                    return
-                transient = transient or data is not None
-            except Exception as error:
-                transient = True
-                # A timeout can include Telethon's internal short FloodWait sleep.
-                retry = retry_seconds(error)
-                if retry or isinstance(error, TimeoutError):
-                    self.mt_until = max(self.mt_until, self.clock() + max(300, retry + 1))
+                    self.mt_attempts.append(self.clock())
+                    known = module.repo.get(owner, chat)
+                    if known:
+                        access_hash = known['access_hash'] or access_hash
+                    try:
+                        async with asyncio.timeout(10):
+                            data, access_hash = await module.telegram.avatar(
+                                chat, username=username, access_hash=access_hash)
+                        if image_type(data):
+                            if not self._mt_allowed(owner):
+                                self._save(key, None, 900)
+                                return
+                            self._save(key, data, 86400, access_hash, source='mtproto')
+                            return
+                        transient = transient or data is not None
+                    except Exception as error:
+                        transient = True
+                        # A timeout can include Telethon's internal short FloodWait sleep.
+                        retry = retry_seconds(error)
+                        if retry or isinstance(error, TimeoutError):
+                            self.mt_until = max(self.mt_until, self.clock() + max(300, retry + 1))
         self._save(key, None, max(30, self.bot_until-self.clock(), self.mt_until-self.clock()) if transient else 21600,
                    access_hash, status='retry' if transient else 'forbidden' if forbidden else 'none')
 
-    async def _run(self):
+    async def _worker_loop(self):
         while True:
             job = await self.queue.get()
             key = job[1], job[2]
             try:
                 await self._load(*job)
+            except asyncio.CancelledError:
+                raise
             except Exception:
-                # Avatar failure must never stop statistics or leak Telegram credentials.
-                self.db.rollback()
-                self._save(key, None, 30, status='retry')
+                # Avatar failure must never stop statistics or leak Telegram credentials,
+                # and a failing fallback save must not kill the whole worker pool.
+                try:
+                    self.db.rollback()
+                except Exception:
+                    pass
+                try:
+                    self._save(key, None, 30, status='retry')
+                except Exception:
+                    log.warning('Avatar retry state could not be saved for chat=%s', key[1])
             finally:
                 self.pending.discard(key)
                 self.queue.task_done()
             await asyncio.sleep(self.job_interval)
+
+    async def _run(self):
+        workers = [
+            asyncio.create_task(self._worker_loop(), name=f'web-avatars-{index}')
+            for index in range(self.bot_workers)
+        ]
+        try:
+            await asyncio.gather(*workers)
+        finally:
+            for task in workers:
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(*workers, return_exceptions=True)

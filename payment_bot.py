@@ -36,6 +36,9 @@ from test_subscription_ui import TestSubscriptionUI, DEFAULT_TEST_ACCOUNT
 log = logging.getLogger(__name__)
 
 PAYMENT_ALLOWED_UPDATES = ['message', 'callback_query', 'pre_checkout_query', 'subscription']
+# A critical payment update that keeps failing deterministically must not stall the
+# whole payment bot forever: after this many attempts it is dead-lettered and skipped.
+CRITICAL_UPDATE_MAX_ATTEMPTS = 3
 
 
 def payment_bot_url(start_param='pay'):
@@ -80,6 +83,8 @@ class PaymentBotApp:
         else:
             self.test_controls = None
         self._init_checkpoint_table()
+        self._dead_letters = self._load_dead_letters()
+        self._critical_attempts = {}
         self._register_handlers()
 
     def _init_checkpoint_table(self):
@@ -87,7 +92,24 @@ class PaymentBotApp:
             'CREATE TABLE IF NOT EXISTS payment_bot_checkpoint('
             'id INTEGER PRIMARY KEY CHECK(id=1), offset INTEGER, updated_at INTEGER NOT NULL DEFAULT 0)'
         )
+        self.db.execute(
+            'CREATE TABLE IF NOT EXISTS payment_bot_dead_letters('
+            'update_id INTEGER PRIMARY KEY, error TEXT NOT NULL, created_at INTEGER NOT NULL)'
+        )
         self.db.commit()
+
+    def _load_dead_letters(self):
+        return {int(row[0]) for row in self.db.execute('SELECT update_id FROM payment_bot_dead_letters')}
+
+    def _dead_letter(self, update_id, exc):
+        uid = int(update_id)
+        self.db.execute(
+            'INSERT OR REPLACE INTO payment_bot_dead_letters(update_id, error, created_at) VALUES(?,?,?)',
+            (uid, f'{type(exc).__name__}: {exc}'[:500], int(time.time())),
+        )
+        self.db.commit()
+        self._dead_letters.add(uid)
+        self._critical_attempts.pop(uid, None)
 
     def _offset(self):
         row = self.db.execute('SELECT offset FROM payment_bot_checkpoint WHERE id=1').fetchone()
@@ -158,6 +180,15 @@ class PaymentBotApp:
         if self.test_controls is not None:
             self.test_controls.register()
 
+    @staticmethod
+    def _is_payment_critical(raw):
+        if not isinstance(raw, dict):
+            return False
+        if raw.get('subscription'):
+            return True
+        msg = raw.get('message')
+        return isinstance(msg, dict) and bool(msg.get('successful_payment') or msg.get('refunded_payment'))
+
     async def process_raw_update(self, raw):
         if raw.get('pre_checkout_query') and self.stars is not None:
             await self.stars.pre_checkout(types.PreCheckoutQuery.de_json(raw['pre_checkout_query']))
@@ -196,22 +227,79 @@ class PaymentBotApp:
                 )
                 if not batch:
                     continue
-                if self.stars is not None:
-                    await self.stars.prioritize(batch)
-                for raw in batch:
-                    if raw.get('pre_checkout_query'):
+                ordered = sorted(batch, key=lambda u: int(u.get('update_id', 0)))
+                batch_failed = False
+                for raw in ordered:
+                    uid = int(raw['update_id'])
+                    if uid in self._dead_letters:
+                        log.error('Платёжное событие update_id=%s пропущено: ранее помечено как необратимое', uid)
+                        self._save_offset(uid + 1)
                         continue
+                    if raw.get('pre_checkout_query'):
+                        # Answer strictly after earlier updates in this batch succeeded;
+                        # answering later queries upfront replayed answers on batch retry.
+                        try:
+                            if self.stars is not None:
+                                await self.process_raw_update(raw)
+                        except asyncio.CancelledError:
+                            raise
+                        except Exception as exc:
+                            if self.db.in_transaction:
+                                self.db.rollback()
+                            log.warning(
+                                'Ответ на pre_checkout_query update_id=%s не отправлен (%s)',
+                                uid, type(exc).__name__,
+                            )
+                        self._save_offset(uid + 1)
+                        continue
+                    critical = self._is_payment_critical(raw)
                     try:
                         await self.process_raw_update(raw)
                     except asyncio.CancelledError:
                         raise
+                    except sqlite3.Error as exc:
+                        if self.db.in_transaction:
+                            self.db.rollback()
+                        log.error(
+                            'Ошибка БД при обработке события платёжного бота update_id=%s (%s)',
+                            uid, getattr(exc, 'sqlite_errorname', type(exc).__name__),
+                        )
+                        batch_failed = True
+                        break
                     except Exception as exc:
-                        log.error('Ошибка обработки события платёжного бота update_id=%s (%s)',
-                                  raw.get('update_id'), type(exc).__name__)
-                self._save_offset(max(u['update_id'] for u in batch) + 1)
+                        if self.db.in_transaction:
+                            self.db.rollback()
+                        if critical:
+                            attempts = self._critical_attempts.get(uid, 0) + 1
+                            self._critical_attempts[uid] = attempts
+                            if attempts >= CRITICAL_UPDATE_MAX_ATTEMPTS:
+                                log.error(
+                                    'Платёжное событие update_id=%s помечено необратимым после %s попыток (%s)',
+                                    uid, attempts, type(exc).__name__,
+                                )
+                                self._dead_letter(uid, exc)
+                                self._save_offset(uid + 1)
+                                continue
+                            log.error(
+                                'Ошибка обработки платёжного события update_id=%s (%s); попытка %s/%s',
+                                uid, type(exc).__name__, attempts, CRITICAL_UPDATE_MAX_ATTEMPTS,
+                            )
+                            batch_failed = True
+                            break
+                        log.error(
+                            'Ошибка обработки события платёжного бота update_id=%s (%s)',
+                            uid, type(exc).__name__,
+                        )
+                    else:
+                        self._critical_attempts.pop(uid, None)
+                    self._save_offset(uid + 1)
+                if batch_failed:
+                    await asyncio.sleep(2)
             except asyncio.CancelledError:
                 raise
             except ApiTelegramException as exc:
+                if self.db.in_transaction:
+                    self.db.rollback()
                 if exc.error_code == 409:
                     log.error('409 Conflict в платёжном боте: запущен второй экземпляр PAYMENT_BOT_TOKEN; пауза 15с')
                     await asyncio.sleep(15)
@@ -219,12 +307,21 @@ class PaymentBotApp:
                     log.error('Ошибка polling платёжного бота (HTTP %s)', exc.error_code)
                     await asyncio.sleep(5)
             except Exception as exc:
-                log.error('Polling платёжного бота приостановлен (%s)', type(exc).__name__)
+                if self.db.in_transaction:
+                    self.db.rollback()
+                log.error('Polling платёжного бота приостановлен (%s)',
+                          getattr(exc, 'sqlite_errorname', type(exc).__name__))
                 await asyncio.sleep(5)
 
     async def close(self):
         await self.ui.close()
-        await self.bot.close_session()
+        if hasattr(self.billing, 'close'):
+            await self.billing.close()
+        try:
+            await self.bot.close_session()
+        except AttributeError:
+            if getattr(asyncio_helper.session_manager, 'session', None) is not None:
+                raise
 
 
 def _parse_ids(name, required=False):
@@ -239,6 +336,11 @@ def _parse_ids(name, required=False):
 async def run_standalone():
     env_path = Path(__file__).with_name('.env')
     load_dotenv(env_path)
+    if os.getenv('PAYMENT_BOT_EMBEDDED') == '1':
+        raise SystemExit(
+            'PAYMENT_BOT_EMBEDDED=1: платёжный бот уже запускается внутри app.py. '
+            'Останови отдельный сервис nyan-payment.service или установи PAYMENT_BOT_EMBEDDED=0.'
+        )
     token = os.getenv('PAYMENT_BOT_TOKEN', '').strip()
     if not token:
         raise SystemExit('Заполни PAYMENT_BOT_TOKEN в .env для запуска платёжного бота.')
@@ -254,16 +356,28 @@ async def run_standalone():
 
     db_path = Path(os.getenv('DB_PATH', 'messages.sqlite3'))
     lock = InstanceLock(db_path.with_name(db_path.name + '.payment.lock')).acquire()
-    db = sqlite3.connect(db_path, timeout=10)
+    db = sqlite3.connect(db_path, timeout=15)
     db.row_factory = sqlite3.Row
-    db.execute('PRAGMA busy_timeout=10000')
-    db.execute('PRAGMA journal_mode=WAL')
-    db.execute('PRAGMA synchronous=FULL')
-    tighten_permissions(db_path, env_path)
+    try:
+        from sqlite_pragmas import configure_sqlite
+        configure_sqlite(db, wal=True, busy_timeout_ms=15000)
+    except ImportError:
+        db.execute('PRAGMA busy_timeout=15000')
+        db.execute('PRAGMA journal_mode=WAL')
+        db.execute('PRAGMA synchronous=FULL')
+        db.execute('PRAGMA cache_size=-65536')
+        db.execute('PRAGMA temp_store=MEMORY')
+        db.execute('PRAGMA secure_delete=ON')
+    wal_path = Path(str(db_path) + '-wal')
+    shm_path = Path(str(db_path) + '-shm')
+    tighten_permissions(db_path, wal_path, shm_path, env_path)
 
     try:
         access = AccessManager(db, routes, account_labels, set(routes))
-        product = ProductState(db, routes)
+        try:
+            product = ProductState(db, routes, manage_intervals=False)
+        except TypeError:
+            product = ProductState(db, routes)
         legacy = set(access.protected_ids) | {row['user_id'] for row in access.list()}
         memberships = Memberships(db, {routes[a] for a in legacy if a in routes})
         product.memberships = memberships
@@ -287,6 +401,7 @@ async def run_standalone():
             await app.close()
     finally:
         db.close()
+        tighten_permissions(db_path, wal_path, shm_path, env_path)
         lock.release()
 
 

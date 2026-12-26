@@ -11,7 +11,7 @@
 
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![Storage](https://img.shields.io/badge/storage-AES--256--GCM-5B7EC2?style=flat-square)](#хранение-и-приватность)
-[![Tests](https://img.shields.io/badge/tests-752_passed-2ea44f?style=flat-square)](#тесты)
+[![Tests](https://img.shields.io/badge/tests-824_passed-2ea44f?style=flat-square)](#тесты)
 [![License](https://img.shields.io/badge/license-MIT-2ea44f?style=flat-square)](LICENSE)
 
 <img src="docs/cover.png" alt="Обложка Nyan message" width="820" />
@@ -32,7 +32,7 @@ Nyan message подключается к аккаунту Telegram Business че
 |---|---|
 | **Правки и удаления** | Сохраняет входящие Business-сообщения, показывает «было / стало» при правке, шлёт уведомления об удалениях, поддерживает фильтры и паузу доставки |
 | **Mini App и `/app`** | Поиск по архиву, графики активности, время ответа, объединение по нескольким аккаунтам, мобильная и десктопная версии |
-| **Карточки и импорт** | `/wrapped` рисует карточки с топом собеседников; импорт экспортов Telegram Desktop JSON до 128 МБ с защитой от дублей |
+| **Карточки и импорт** | `/wrapped` рисует карточки с топом собеседников; импорт экспортов Telegram Desktop JSON до 95 МБ с защитой от дублей |
 | **Биллинг Free / Pro** | Free (уведомления и счётчики за 7 дней) и Pro (полная статистика, архив, импорт), Telegram Stars с автопродлением и возвратами, Platega СБП, опциональные Crypto Bot / xRocket, веб-оплата (`/pay`) и отдельный `payment_bot.py` |
 | **Шифрование и очистка** | Тексты сообщений и конверты шифруются AES-256-GCM (`NYANDB2`); автоочистка (`30д` сообщения, `20д` версии, `600д` статистика); удаление данных пользователя через `erasure-guard.aes` |
 | **Очередь доставки** | Постоянные таблицы `incoming_updates` и `outbox`, повторы при 429, карантин битых событий, мягкая остановка по сигналам |
@@ -96,7 +96,7 @@ python -B -m pip install -r requirements-dev.txt
 python -B -W error::SyntaxWarning -m unittest discover -s tests
 ```
 
-`unittest` прогоняет 752 юнит- и интеграционных теста без предупреждений. Браузерные проверки Playwright (`tests/smoke_archive_statistics.py`, `tests/browser_site_and_web_auth.py`) запускаются в [GitHub Actions](.github/workflows/ci.yml).
+`unittest` прогоняет 824 юнит- и интеграционных тестов без предупреждений. Браузерные проверки Playwright (`tests/smoke_archive_statistics.py`, `tests/browser_site_and_web_auth.py`) запускаются в [GitHub Actions](.github/workflows/ci.yml).
 
 ## Структура
 
@@ -110,7 +110,7 @@ business_tools/                        Статистика, архив, имп�
 admin_*.py, growth*.py, referrals.py   Панель владельца, воронки, когорты, рефералы
 storage_*.py, encrypted_backup.py      Очистка БД и зашифрованные бэкапы в Telegram
 profile_monitor/                       Опциональный закрытый мониторинг профилей (Telethon)
-scripts/, tests/, docs/                Утилиты, 752 теста, документация
+scripts/, tests/, docs/                Утилиты, 824 тестов, документация
 ```
 
 ## Документация

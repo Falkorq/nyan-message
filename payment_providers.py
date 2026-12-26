@@ -1,4 +1,5 @@
 """Payment provider adapters; no withdrawals or transfers."""
+import asyncio
 import hashlib
 import hmac
 import logging
@@ -63,12 +64,63 @@ def payment_url(value):
     return value
 
 
-class Platega:
+class _HttpSessionMixin:
+    _timeout_seconds = 10
+
+    def _init_session(self):
+        self._session = None
+        self._session_loop = None
+
+    @staticmethod
+    async def _close_session(session, session_loop):
+        if session is None or session.closed:
+            return
+        try:
+            running = asyncio.get_running_loop()
+        except RuntimeError:
+            running = None
+        if session_loop is None or session_loop is running:
+            await session.close()
+            return
+        is_closed = getattr(session_loop, 'is_closed', None)
+        is_running = getattr(session_loop, 'is_running', None)
+        if not callable(is_closed) or not callable(is_running) or is_closed() or not is_running():
+            # The owning loop is gone; release references without touching its transports.
+            detach = getattr(session, 'detach', None)
+            if callable(detach):
+                detach()
+            return
+        future = asyncio.run_coroutine_threadsafe(session.close(), session_loop)
+        await asyncio.wrap_future(future)
+
+    async def _get_session(self):
+        loop = asyncio.get_running_loop()
+        session = getattr(self, '_session', None)
+        session_loop = getattr(self, '_session_loop', None)
+        if session is not None and not session.closed and session_loop is loop:
+            return session
+        if session is not None and not session.closed:
+            await self._close_session(session, session_loop)
+        self._session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=self._timeout_seconds))
+        self._session_loop = loop
+        return self._session
+
+    async def close(self):
+        session = getattr(self, '_session', None)
+        session_loop = getattr(self, '_session_loop', None)
+        self._session = None
+        self._session_loop = None
+        await self._close_session(session, session_loop)
+
+
+class Platega(_HttpSessionMixin):
     name = 'platega'
     label = 'СБП НСПК'
     payment_method = 2
+    _timeout_seconds = 30
 
     def __init__(self, merchant_id, secret, return_url, failed_url=None, buyer_fee_percent='0'):
+        self._init_session()
         self.merchant_id, self.secret = str(UUID(merchant_id)), secret
         if not secret:
             raise ValueError('PLATEGA_SECRET is required')
@@ -100,27 +152,27 @@ class Platega:
 
     async def request(self, method, path, **params):
         try:
-            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30)) as session:
-                async with session.request(method, self.base+path,
-                        headers={'X-MerchantId': self.merchant_id, 'X-Secret': self.secret},
-                        allow_redirects=False, **({'json': params} if method == 'POST' else {})) as response:
-                    if not 200 <= response.status < 300:
-                        code = {400: 'request_invalid', 401: 'unauthorized', 403: 'forbidden', 404: 'invoice_not_found',
-                                429: 'rate_limit'}.get(response.status, 'provider_unavailable')
-                        if response.status == 400:
-                            try:
-                                problem = await response.json()
-                                if isinstance(problem, dict) and problem.get('message') == 'No available requisites':
-                                    code = 'no_requisites'
-                            except (aiohttp.ContentTypeError, ValueError):
-                                pass
-                        # A timeout response may still leave a transaction at the provider.
-                        raise PaymentError(code, http_status=response.status,
-                                           definitive=400 <= response.status < 500 and response.status != 408)
-                    data = await response.json()
-                    if not isinstance(data, dict):
-                        raise PaymentError('invalid_invoice_response')
-                    return data
+            session = await self._get_session()
+            async with session.request(method, self.base+path,
+                    headers={'X-MerchantId': self.merchant_id, 'X-Secret': self.secret},
+                    allow_redirects=False, **({'json': params} if method == 'POST' else {})) as response:
+                if not 200 <= response.status < 300:
+                    code = {400: 'request_invalid', 401: 'unauthorized', 403: 'forbidden', 404: 'invoice_not_found',
+                            429: 'rate_limit'}.get(response.status, 'provider_unavailable')
+                    if response.status == 400:
+                        try:
+                            problem = await response.json()
+                            if isinstance(problem, dict) and problem.get('message') == 'No available requisites':
+                                code = 'no_requisites'
+                        except (aiohttp.ContentTypeError, ValueError):
+                            pass
+                    # A timeout response may still leave a transaction at the provider.
+                    raise PaymentError(code, http_status=response.status,
+                                       definitive=400 <= response.status < 500 and response.status != 408)
+                data = await response.json()
+                if not isinstance(data, dict):
+                    raise PaymentError('invalid_invoice_response')
+                return data
         except TimeoutError:
             raise PaymentError('provider_timeout') from None
         except (aiohttp.ClientError, ValueError):
@@ -220,23 +272,25 @@ class PlategaCrypto(Platega):
     payment_method = 13
 
 
-class CryptoPay:
+class CryptoPay(_HttpSessionMixin):
     name = 'cryptobot'
     label = 'Crypto Bot'
+    _timeout_seconds = 10
 
     def __init__(self, token, testnet=False):
+        self._init_session()
         self.token = token
         self.base = 'https://testnet-pay.crypt.bot/api' if testnet else 'https://pay.crypt.bot/api'
 
     async def request(self, method, **params):
         try:
-            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as session:
-                async with session.post(self.base+'/'+method, json=params,
-                        headers={'Crypto-Pay-API-Token': self.token}, allow_redirects=False) as response:
-                    data = await response.json()
-                    if response.status != 200 or not data.get('ok'):
-                        raise PaymentError('provider_unavailable')
-                    return data['result']
+            session = await self._get_session()
+            async with session.post(self.base+'/'+method, json=params,
+                    headers={'Crypto-Pay-API-Token': self.token}, allow_redirects=False) as response:
+                data = await response.json()
+                if response.status != 200 or not data.get('ok'):
+                    raise PaymentError('provider_unavailable')
+                return data['result']
         except (aiohttp.ClientError, TimeoutError, ValueError, KeyError):
             raise PaymentError('provider_unavailable') from None
 
@@ -282,11 +336,13 @@ class CryptoPay:
         return self.parse(data['payload'])
 
 
-class XRocket:
+class XRocket(_HttpSessionMixin):
     name = 'xrocket'
     label = 'xRocket'
+    _timeout_seconds = 10
 
     def __init__(self, token, webhook_secret, testnet=False):
+        self._init_session()
         self.token, self.webhook_secret = token, webhook_secret
         self.base = ('https://pay.api.testnet.xrocket.exchange' if testnet
                      else 'https://pay.api.xrocket.exchange')
@@ -296,26 +352,26 @@ class XRocket:
         if time.monotonic() < self.cooldown_until:
             raise PaymentError('rate_limit', http_status=429, definitive=True)
         try:
-            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as session:
-                async with session.request(method, self.base+path,
-                        headers={'Authorization': 'Bearer '+self.token}, allow_redirects=False,
-                        **({'params': params} if method == 'GET' else {'json': params})) as response:
-                    try:
-                        data = await response.json()
-                    except (aiohttp.ContentTypeError, ValueError):
-                        data = {}
-                    if not 200 <= response.status < 300:
-                        problem = data.get('type', '') if isinstance(data, dict) else ''
-                        match = re.fullmatch(r'/api/problems/([a-z][a-z0-9_]{0,63})', problem)
-                        code = match[1] if match else {401: 'unauthorized', 403: 'forbidden', 429: 'rate_limit'}.get(response.status, 'provider_unavailable')
-                        if response.status == 429:
-                            code = 'rate_limit'
-                            try: delay = min(3600, max(1, float(response.headers.get('Retry-After', '60'))))
-                            except ValueError: delay = 60
-                            self.cooldown_until = time.monotonic()+delay
-                        raise PaymentError(code, http_status=response.status,
-                                           definitive=400 <= response.status < 500 and code != 'client_id_already_taken')
-                    return data
+            session = await self._get_session()
+            async with session.request(method, self.base+path,
+                    headers={'Authorization': 'Bearer '+self.token}, allow_redirects=False,
+                    **({'params': params} if method == 'GET' else {'json': params})) as response:
+                try:
+                    data = await response.json()
+                except (aiohttp.ContentTypeError, ValueError):
+                    data = {}
+                if not 200 <= response.status < 300:
+                    problem = data.get('type', '') if isinstance(data, dict) else ''
+                    match = re.fullmatch(r'/api/problems/([a-z][a-z0-9_]{0,63})', problem)
+                    code = match[1] if match else {401: 'unauthorized', 403: 'forbidden', 429: 'rate_limit'}.get(response.status, 'provider_unavailable')
+                    if response.status == 429:
+                        code = 'rate_limit'
+                        try: delay = min(3600, max(1, float(response.headers.get('Retry-After', '60'))))
+                        except ValueError: delay = 60
+                        self.cooldown_until = time.monotonic()+delay
+                    raise PaymentError(code, http_status=response.status,
+                                       definitive=400 <= response.status < 500 and code != 'client_id_already_taken')
+                return data
         except (aiohttp.ClientError, TimeoutError, ValueError):
             raise PaymentError('provider_unavailable') from None
 

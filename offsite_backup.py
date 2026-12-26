@@ -16,6 +16,7 @@ from telebot.asyncio_helper import RequestTimeout
 
 from business_tools.backup import backup_database
 from erasure_guard import ErasureGuard
+from sqlite_pragmas import configure_sqlite
 
 PART_BYTES = 45 * 1024 * 1024
 log = logging.getLogger(__name__)
@@ -35,6 +36,7 @@ def prepare_bundle(db_path, cipher, directory, part_bytes=PART_BYTES):
         raise ValueError('Part size must be positive')
     db_path, directory = Path(db_path).resolve(), Path(directory)
     with closing(sqlite3.connect(db_path.as_uri() + '?mode=ro', uri=True, timeout=30)) as db:
+        configure_sqlite(db, read_only=True, busy_timeout_ms=30000)
         snapshot = backup_database(db, 'offsite', cipher=cipher, directory=directory)
     guard = ErasureGuard(db_path.with_name('erasure-guard.aes'), cipher)
     # Missing ledgers must not silently turn into an apparently recoverable backup.

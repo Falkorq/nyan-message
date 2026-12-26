@@ -20,8 +20,8 @@ def register_cards(app, repository, service, avatars, calculate, overview_data, 
     previews = OrderedDict()
     recent = {}
     pending = set()
-    pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='share-cards')
-    rendering = asyncio.Semaphore(1)
+    pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix='share-cards')
+    rendering = asyncio.Semaphore(2)
     bot_username = ''
 
     async def card_caption():
@@ -99,8 +99,6 @@ def register_cards(app, repository, service, avatars, calculate, overview_data, 
             metric = 'messages'
         if actor in pending or time.monotonic()-recent.get(actor, -100) < 1:
             raise web.HTTPTooManyRequests(text='Подожди несколько секунд перед созданием следующей карточки.', headers={'Retry-After':'1'})
-        if rendering.locked():
-            raise web.HTTPTooManyRequests(text='Карточки сейчас создаются. Повтори через несколько секунд.', headers={'Retry-After':'1'})
         pending.add(actor)
         recent[actor] = time.monotonic()
         before = policy(owner)
@@ -140,10 +138,23 @@ def register_cards(app, repository, service, avatars, calculate, overview_data, 
                                       'voice':'По числу голосовых','voice_seconds':'По длительности голосовых',
                                       'deleted':'По удалениям у собеседника','own_deleted':'По твоим удалениям'}[metric],
                         scope_label=next((a['name'] for a in data['accounts'] if a['id']==account),'Все аккаунты'))
-            await rendering.acquire()
-            future = asyncio.get_running_loop().run_in_executor(pool, render_card, data, config, photos)
-            future.add_done_callback(lambda done: (rendering.release(), done.exception() if not done.cancelled() else None))
-            image = await asyncio.shield(future)
+            try:
+                await asyncio.wait_for(rendering.acquire(), 2.0)
+            except TimeoutError:
+                raise web.HTTPTooManyRequests(
+                    text='Карточки сейчас создаются. Повтори через несколько секунд.',
+                    headers={'Retry-After': '2'},
+                )
+            released = False
+            try:
+                future = asyncio.get_running_loop().run_in_executor(pool, render_card, data, config, photos)
+                future.add_done_callback(lambda done: (rendering.release(), done.exception() if not done.cancelled() else None))
+                released = True
+                image = await asyncio.shield(future)
+            except BaseException:
+                if not released:
+                    rendering.release()
+                raise
             if policy(owner) != before or repository.routes.get(actor) != owner:
                 raise web.HTTPConflict(text='Доступ или данные изменились. Создайте карточку заново.')
             for key, old in list(previews.items()):

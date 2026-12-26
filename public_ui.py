@@ -729,7 +729,10 @@ class PublicUI:
                 row = self.db.execute('SELECT * FROM data_confirmations WHERE owner_id=?',(owner,)).fetchone()
                 if not row or row['expires_at'] < time.time() or not secrets.compare_digest(row['nonce'],action[8:]):
                     return await self.send(actor, 'Время подтверждения истекло. Если ты всё ещё хочешь удалить данные, открой «Мои данные» заново.', reply_markup=self.back(types.InlineKeyboardMarkup(),'data','Открыть мои данные'))
-                self.product.erase(owner, self.inbox)
+                if hasattr(self.product, 'erase_async'):
+                    await self.product.erase_async(owner, self.inbox)
+                else:
+                    self.product.erase(owner, self.inbox)
                 self.db.execute('DELETE FROM data_confirmations WHERE owner_id=?',(owner,))
                 self.db.commit()
                 return await self.send(actor, 'Данные удалены. Сохранение новых сообщений остановлено.\n\nЕсли захочешь пользоваться Nyan снова, открой «Мои данные» и возобнови сохранение. Статистика начнётся заново.', banner='erase', reply_markup=self.back(types.InlineKeyboardMarkup(),'data','Открыть мои данные'))
