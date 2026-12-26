@@ -30,6 +30,7 @@
 - Только **AyuGram Full APK**: в полной сборке есть встроенный движок плагинов.
 - **AyuGram Lite плагины не поддерживает** — установить плагин в Lite невозможно.
 - В Full: включить плагины в настройках AyuGram, открыть `hide_bot_banner.plugin` через AyuGram / импортировать и включить плагин.
+- В части сборок AyuGram сообщают об отсутствии `hook_utils.get_method`. На этот случай плагин сначала пробует `get_method`, а затем Java-рефлексию `Class.forName("org.telegram.ui.ChatActivity").getDeclaredMethod("createBizBotButton")`; если и это недоступно — пишет предупреждение в лог и не падает. На живой сборке AyuGram не проверялось.
 
 ### exteraless
 
@@ -42,18 +43,19 @@
 
 ### exDesktop (ПК: Windows / Linux / macOS)
 
-- Включить движок плагинов в настройках exDesktop и установить `hide_bot_banner.plugin`.
+- Включить движок плагинов в настройках exDesktop и установить `hide_bot_banner.plugin`. exDesktop по умолчанию блокирует плагины из неизвестных источников — включите «Неизвестные источники» в настройках движка плагинов (или установите файл как доверенный).
 - Плагин объявляет `__permissions__ = ["hooks"]`; подтвердить `hooks` при установке, если exDesktop запросит.
-- Работает через поддерживаемый Xposed-алиас `AnimatedLinearLayout.setViewVisible` → `HistoryView::BusinessBotStatus::show`, без неподдерживаемых Android-хуков (пометка «Работает частично» не выставляется).
-- Ограничение проверки: алиас подтверждён по исходникам exDesktop (`exd_alias.py`, `base_plugin.py`), но на живом exDesktop плагин не запускался. В сборках exDesktop, где этот алиас отсутствует или изменён, панель останется видимой — в логе будет предупреждение.
+- Работает через Xposed-алиас `AnimatedLinearLayout.setViewVisible` → `HistoryView::BusinessBotStatus::show`, без неподдерживаемых Android-хуков.
+- Статический анализатор совместимости exDesktop (`compat_scan.py`) не учитывает таблицу алиасов `exd_alias.TABLE`, поэтому может занизить оценку совместимости/показать предупреждение. На установку и работу хука это не влияет.
+- Ограничение проверки: алиас подтверждён по исходникам exDesktop (`exd_alias.py`, `base_plugin.py`), но на живом exDesktop плагин не запускался. В сборках без алиаса движок вернёт `exd_unsupported` — плагин распознает это, очистит хук, напишет предупреждение в лог и не будет утверждать, что панель скрыта.
 
 ## Поведение
 
 - **Определение платформы**: `client_utils.IS_DESKTOP` (в exDesktop равно `True`, в Android-клиентах атрибута нет). Внутренний модуль `exd_runtime` не импортируется.
 - **Загрузка (`on_plugin_load`)**:
-  - `self._unhook = None`;
-  - **Android**: `hook_utils.get_method("org.telegram.ui.ChatActivity", "createBizBotButton")` → `self.hook_method(method, _CreateBizBotButtonReplacement())`; при отсутствии метода/модуля или ошибке — запись в лог, плагин не падает, панель остаётся;
-  - **exDesktop**: `self.hook_all_methods("org.telegram.ui.Components.AnimatedLinearLayout", "setViewVisible", _SuppressBizBotBarShow())`; при пустом результате или ошибке — запись в лог, плагин не падает;
+  - сначала снимается предыдущий хук, если он был (`_release_unhook`), затем `self._unhook = None`;
+  - **Android**: метод `org.telegram.ui.ChatActivity.createBizBotButton` ищется через `hook_utils.get_method`; если его нет/вызов не удался — через Java-рефлексию `Class.forName` + `getDeclaredMethod` + `setAccessible(True)`; затем `self.hook_method(method, _CreateBizBotButtonReplacement())`; при неудаче — предупреждение в лог, плагин не падает, панель остаётся;
+  - **exDesktop**: `self.hook_all_methods("org.telegram.ui.Components.AnimatedLinearLayout", "setViewVisible", _SuppressBizBotBarShow())`; пустой результат, исключение или handle с `exd_unsupported` считаются неудачей (с очисткой, если что-то установилось) и логируются предупреждением;
   - полученный handle сохраняется в `self._unhook`.
 - **Замена**:
   - Android: `_CreateBizBotButtonReplacement(MethodReplacement).replace_hooked_method(param)` возвращает `None`;
@@ -68,11 +70,13 @@
 - [ ] В чате с подключённым бизнес-ботом (Chat Automation) панель управления не отображается и не занимает место.
 - [ ] В обычном чате без бизнес-бота интерфейс не изменился.
 - [ ] После выгрузки плагина панель возвращается (сразу или после повторного открытия чата).
-- [ ] На exDesktop в логе есть сообщение об успешном хуке алиаса `BusinessBotStatus::show`, панель не появляется; пометки «Работает частично» нет.
+- [ ] На exDesktop в логе есть сообщение об успешном хуке алиаса `BusinessBotStatus::show`, панель не появляется; если в сборке нет алиаса — в логе предупреждение (`exd_unsupported`), плагин не падает и не пишет ложный успех.
+- [ ] На exDesktop принят запрос про неизвестный источник (или включены «Неизвестные источники»); заниженный статический индикатор совместимости не мешает установке.
 - [ ] На клиенте без метода/алиаса плагин не падает и пишет предупреждение в лог.
+- [ ] В AyuGram Full (если `hook_utils.get_method` отсутствует) в логе успешный хук через рефлексию либо понятное предупреждение.
 - [ ] Локально: `py_compile` для `.py`, `.plugin` и тестов, `python test_hide_bot_banner.py`, SHA-256 у `.py` и `.plugin` совпадают.
 
-Статус проверки: пройдены только локальные автотесты на заглушках (`test_hide_bot_banner.py`); на реальных Android-клиентах и exDesktop плагин не запускался.
+Статус проверки: пройдены только локальные автотесты на заглушках (`test_hide_bot_banner.py`, 22 теста); на реальных Android-клиентах и exDesktop плагин не запускался.
 
 ## Файлы
 

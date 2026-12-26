@@ -91,7 +91,7 @@ def make_base_plugin_stub():
     return module
 
 
-def make_hook_utils_stub(method=None, error=None):
+def make_hook_utils_stub(method=None, error=None, with_get_method=True):
     module = types.ModuleType("hook_utils")
     module.calls = []
 
@@ -101,7 +101,8 @@ def make_hook_utils_stub(method=None, error=None):
             raise error
         return method
 
-    module.get_method = get_method
+    if with_get_method:
+        module.get_method = get_method
     return module
 
 
@@ -112,14 +113,44 @@ def make_client_utils_stub(desktop=False):
     return module
 
 
+def make_java_reflection_stub():
+    """Fake java.lang.Class + method for testing the AyuGram reflection fallback."""
+    fake_method = types.SimpleNamespace(accessible=False)
+
+    def set_accessible(flag):
+        fake_method.accessible = bool(flag)
+
+    fake_method.setAccessible = set_accessible
+    calls = []
+
+    class FakeClazz:
+        def getDeclaredMethod(self, name, *args):
+            calls.append(("getDeclaredMethod", name, args))
+            return fake_method
+
+    class FakeClass:
+        @staticmethod
+        def forName(name):
+            calls.append(("forName", name))
+            return FakeClazz()
+
+    java_module = types.ModuleType("java")
+    lang_module = types.ModuleType("java.lang")
+    lang_module.Class = FakeClass
+    java_module.lang = lang_module
+    return java_module, lang_module, fake_method, calls
+
+
 def load_plugin(desktop=False, method=None, error=None, hook_error=None,
-                hook_all_error=None, hook_all_result=None, with_hook_utils=True):
+                hook_all_error=None, hook_all_result=None, with_hook_utils=True,
+                with_get_method=True, with_java_reflection=False):
     """Load the plugin by path with stubbed SDK modules; no real Java is touched."""
     base_stub = make_base_plugin_stub()
-    hook_stub = make_hook_utils_stub(method=method, error=error)
+    hook_stub = make_hook_utils_stub(method=method, error=error, with_get_method=with_get_method)
+    reflection = make_java_reflection_stub() if with_java_reflection else None
     saved = {
         name: sys.modules.get(name)
-        for name in ("base_plugin", "hook_utils", "client_utils")
+        for name in ("base_plugin", "hook_utils", "client_utils", "java", "java.lang")
     }
 
     sys.modules["base_plugin"] = base_stub
@@ -128,6 +159,11 @@ def load_plugin(desktop=False, method=None, error=None, hook_error=None,
         sys.modules["hook_utils"] = hook_stub
     else:
         sys.modules.pop("hook_utils", None)
+    if reflection is not None:
+        sys.modules["java"], sys.modules["java.lang"] = reflection[0], reflection[1]
+    else:
+        sys.modules.pop("java", None)
+        sys.modules.pop("java.lang", None)
 
     module_name = "_hide_bot_banner_under_test"
     try:
@@ -159,6 +195,7 @@ def load_plugin(desktop=False, method=None, error=None, hook_error=None,
         plugin=plugin,
         base_stub=base_stub,
         hook_stub=hook_stub,
+        reflection=reflection,
     )
 
 
@@ -189,8 +226,13 @@ class MetadataTests(unittest.TestCase):
                 getattr(loaded.module, key)
 
     def test_no_exd_runtime_import_in_source(self):
-        source = PLUGIN_PY.read_text(encoding="utf-8")
-        self.assertNotIn("import exd_runtime", source)
+        tree = ast.parse(PLUGIN_PY.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                self.assertNotIn("exd_runtime", [alias.name.split(".")[0] for alias in node.names])
+            elif isinstance(node, ast.ImportFrom):
+                self.assertNotEqual(node.module, "exd_runtime")
+                self.assertNotIn("exd_runtime", [alias.name for alias in node.names])
 
     def test_exactly_one_base_plugin_subclass(self):
         loaded = load_plugin(desktop=False, method=object())
@@ -276,6 +318,73 @@ class AndroidPathTests(unittest.TestCase):
         self.assertIsNone(loaded.plugin._unhook)
         self.assertTrue(any("hook boom" in line for line in loaded.plugin.logs))
 
+    def test_hook_utils_without_get_method_falls_back_to_java_reflection(self):
+        loaded = load_plugin(
+            desktop=False, with_get_method=False, with_java_reflection=True
+        )
+        self.assertFalse(hasattr(loaded.hook_stub, "get_method"))
+        sys.modules["java"], sys.modules["java.lang"] = loaded.reflection[0], loaded.reflection[1]
+        try:
+            loaded.plugin.on_plugin_load()
+        finally:
+            sys.modules.pop("java", None)
+            sys.modules.pop("java.lang", None)
+
+        self.assertEqual(len(loaded.plugin.hook_calls), 1)
+        hooked_method, _replacement = loaded.plugin.hook_calls[0]
+        self.assertIs(hooked_method, loaded.reflection[2])
+        self.assertTrue(hooked_method.accessible)
+        self.assertEqual(loaded.reflection[3][0], ("forName", "org.telegram.ui.ChatActivity"))
+        self.assertTrue(any("hooked" in line.lower() for line in loaded.plugin.logs))
+
+    def test_hook_utils_without_get_method_and_no_java_logs_warning(self):
+        loaded = load_plugin(desktop=False, with_get_method=False, with_java_reflection=False)
+
+        loaded.plugin.on_plugin_load()
+
+        self.assertEqual(loaded.plugin.hook_calls, [])
+        self.assertIsNone(loaded.plugin._unhook)
+        self.assertTrue(any("not found" in line for line in loaded.plugin.logs))
+
+    def test_missing_hook_utils_with_reflection_still_hooks(self):
+        loaded = load_plugin(
+            desktop=False, with_hook_utils=False, with_java_reflection=True
+        )
+        sys.modules["java"], sys.modules["java.lang"] = loaded.reflection[0], loaded.reflection[1]
+        try:
+            loaded.plugin.on_plugin_load()
+        finally:
+            sys.modules.pop("java", None)
+            sys.modules.pop("java.lang", None)
+
+        self.assertIsNone(loaded.module.hook_utils)
+        self.assertEqual(len(loaded.plugin.hook_calls), 1)
+        self.assertIs(loaded.plugin.hook_calls[0][0], loaded.reflection[2])
+
+    def test_missing_hook_utils_without_java_logs_and_does_not_crash(self):
+        loaded = load_plugin(desktop=False, with_hook_utils=False, with_java_reflection=False)
+
+        loaded.plugin.on_plugin_load()
+
+        self.assertIsNone(loaded.module.hook_utils)
+        self.assertEqual(loaded.plugin.hook_calls, [])
+        self.assertIsNone(loaded.plugin._unhook)
+        self.assertTrue(any("not found" in line for line in loaded.plugin.logs))
+
+    def test_reload_releases_previous_hook_first(self):
+        loaded = load_plugin(desktop=False, method=object())
+        first_token = object()
+        second_token = object()
+        loaded.plugin.unhook_result = first_token
+        loaded.plugin.on_plugin_load()
+
+        loaded.plugin.unhook_result = second_token
+        loaded.plugin.on_plugin_load()
+
+        self.assertEqual(loaded.plugin.unhook_calls, [first_token])
+        self.assertIs(loaded.plugin._unhook, second_token)
+        self.assertEqual(len(loaded.plugin.hook_calls), 2)
+
 
 class DesktopPathTests(unittest.TestCase):
     def test_desktop_hooks_alias_and_suppresses_show(self):
@@ -314,6 +423,17 @@ class DesktopPathTests(unittest.TestCase):
         self.assertIsNone(loaded.plugin._unhook)
         self.assertEqual(loaded.plugin.hook_calls, [])
         self.assertTrue(any("was not hooked" in line for line in loaded.plugin.logs))
+
+    def test_desktop_unsupported_handle_is_failure_and_cleaned_up(self):
+        unsupported = ["exd_unsupported"]
+        loaded = load_plugin(desktop=True, method=object(), hook_all_result=unsupported)
+
+        loaded.plugin.on_plugin_load()
+
+        self.assertIsNone(loaded.plugin._unhook)
+        self.assertTrue(any("was not hooked" in line for line in loaded.plugin.logs))
+        self.assertFalse(any("is hidden" in line for line in loaded.plugin.logs))
+        self.assertEqual(loaded.plugin.unhook_calls, [unsupported])
 
     def test_desktop_hook_all_exception_logs_and_does_not_crash(self):
         loaded = load_plugin(desktop=True, hook_all_error=RuntimeError("alias boom"))
