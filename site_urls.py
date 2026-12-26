@@ -32,7 +32,7 @@ def web_url():
         return explicit
     base = mini_app_url()
     if not base:
-        return ''
+        return 'https://web.nyaaa.moe'
     parsed = _split(base)
     host = (parsed.hostname or '').lower()
     if host.startswith('stats.'):

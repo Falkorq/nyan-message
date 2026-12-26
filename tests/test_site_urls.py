@@ -45,11 +45,11 @@ class SiteUrlsTests(unittest.TestCase):
         with patch.dict(os.environ, {'WEBAPP_URL': 'https://example.org'}, clear=True):
             self.assertEqual(site_urls.web_url(), 'https://example.org/app')
 
-    def test_web_url_empty_without_env(self):
+    def test_web_url_default_without_env(self):
         with patch.dict(os.environ, {}, clear=True):
             self.assertEqual(site_urls.mini_app_url(), '')
-            self.assertEqual(site_urls.web_url(), '')
-            self.assertEqual(site_urls.web_link('chats'), '/chats')
+            self.assertEqual(site_urls.web_url(), 'https://web.nyaaa.moe')
+            self.assertEqual(site_urls.web_link('chats'), 'https://web.nyaaa.moe/chats')
 
 
 if __name__ == '__main__':

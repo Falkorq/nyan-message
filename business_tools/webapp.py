@@ -23,6 +23,7 @@ from .web_metrics import enrich_overview, enrich_detail, web_chats, period_total
 from .avatars import AvatarCache
 from public_pages import render_public_page
 from site_pages import render_landing_page, render_login_page, render_pay_page, render_robots, render_sitemap
+from site_urls import normalize_host, web_link, is_web_host, is_landing_host, is_www_host
 from ui_banners import banner_for
 from web_auth import WebAuth, SESSION_COOKIE, register_web_auth
 from .web_keys import ACTOR_KEY, OWNER_KEY, REQUIRED_PRO_KEY, CACHE_VARIANT_KEY, AUTH_METHOD_KEY
@@ -78,6 +79,7 @@ def validate_url(url):
 
 def create_app(token, repository, service, routes, avatars=None, product=None, inbox=None, profile_module=None, memberships=None, billing=None, growth_admin=None, web_auth=None):
     assets = Path(__file__).with_name('web')
+    assets_next = Path(__file__).with_name('web_next')
     bootstrap = re.search(r'<script id="appearance-bootstrap">(.*?)</script>',
                           (assets / 'index.html').read_text(encoding='utf-8'), re.S)
     bootstrap_hash = ('sha256-' + base64.b64encode(hashlib.sha256(
@@ -235,6 +237,8 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
 
     @web.middleware
     async def protect(request, handler):
+        if is_www_host(request.host):
+            return web.Response(status=301, headers={'Location': 'https://nyaaa.moe' + request.rel_url.raw_path_qs})
         is_api = request.path.startswith('/api/')
         try:
             if is_api:
@@ -293,6 +297,8 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
                 headers['Retry-After'] = exc.headers['Retry-After']
             if 'Allow' in exc.headers:
                 headers['Allow'] = exc.headers['Allow']
+            if 'Location' in exc.headers:
+                headers['Location'] = exc.headers['Location']
             if is_api:
                 code = {
                     401: 'auth_expired',
@@ -316,15 +322,18 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
                 response = web.Response(text='Internal Server Error', status=500)
         # Only authorized avatar responses may be kept privately by the browser.
         # Every reuse revalidates through the ownership checks above.
+        web_next = bool(request.get('web_next_html'))
         if is_api:
             if not (request.path.startswith('/api/avatars/') and response.status in (200, 304)):
                 response.headers['Cache-Control'] = 'no-store'
+        elif request.path.startswith('/assets/') and isinstance(response, web.FileResponse) and response.status in (200, 304):
+            response.headers['Cache-Control'] = 'public, max-age=31536000, immutable'
         elif isinstance(response, web.FileResponse) and response.status in (200, 304) and Path(request.path).suffix in ('.js', '.css', '.woff2', '.jpg', '.webp', '.svg'):
             response.headers['Cache-Control'] = ('public, max-age=31536000, immutable'
                 if request.query.get('v') else 'public, max-age=0, must-revalidate')
         elif request.path.startswith('/payments/') or request.path in ('/login', '/pay') or response.status >= 400:
             response.headers['Cache-Control'] = 'no-store'
-        elif request.path in ('/','/app','/index.html','/admin','/admin.html'):
+        elif web_next or request.path in ('/','/app','/index.html','/admin','/admin.html'):
             response.headers['Cache-Control'] = 'no-store, max-age=0, must-revalidate'
             response.headers['Pragma'] = 'no-cache'
             response.headers['Expires'] = '0'
@@ -332,7 +341,14 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
             response.headers['Cache-Control'] = 'no-cache'
         response.headers['X-Content-Type-Options'] = 'nosniff'
         response.headers['Referrer-Policy'] = 'no-referrer'
-        if request.path in ('/login', '/pay'):
+        if web_next:
+            response.headers['Content-Security-Policy'] = (
+                "default-src 'self'; script-src 'self' https://telegram.org; "
+                "style-src 'self' 'unsafe-inline'; connect-src 'self'; "
+                "img-src 'self' data: blob:; media-src 'self' blob:; "
+                "frame-src https://oauth.telegram.org https://telegram.org; frame-ancestors 'self'"
+            )
+        elif request.path in ('/login', '/pay'):
             response.headers['Content-Security-Policy'] = (
                 "default-src 'self'; script-src 'self' https://telegram.org; "
                 "style-src 'self' 'unsafe-inline'; connect-src 'self'; "
@@ -505,23 +521,48 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
                         lambda match:match[1]+'&reload='+fresh,html)
         return web.Response(text=html,content_type='text/html')
 
+    def web_next_document(request):
+        html=(assets_next/'index.html').read_text(encoding='utf-8')
+        request['web_next_html']=True
+        return web.Response(text=html,content_type='text/html')
+
     def _request_origin(request):
         proto = request.headers.get('X-Forwarded-Proto') or request.scheme or 'https'
         host = request.headers.get('Host') or request.host or ''
         return f'{proto}://{host}' if host else ''
 
     async def landing_or_app(request):
+        host = request.host
+        if is_landing_host(host):
+            return web.Response(text=render_landing_page(_request_origin(request)), content_type='text/html')
+        if is_web_host(host):
+            return web_next_document(request)
         if any(k in request.query for k in ('app_version', '_reload', 'tgWebAppPlatform', 'tgWebAppStartParam')):
             return html_document(request, 'index.html')
         return web.Response(text=render_landing_page(_request_origin(request)), content_type='text/html')
 
     async def app_page(request):
+        host = request.host
+        if is_landing_host(host):
+            raise web.HTTPFound(web_link('/chats'))
+        if is_web_host(host):
+            raise web.HTTPFound('/chats')
         return html_document(request, 'index.html')
 
     async def login_page(request):
+        host = request.host
+        query = ('?' + request.query_string) if request.query_string else ''
+        if is_landing_host(host):
+            raise web.HTTPFound(web_link('/login' + query))
+        if is_web_host(host):
+            return web_next_document(request)
         return web.Response(text=render_login_page(_request_origin(request)), content_type='text/html')
 
     async def pay_page(request):
+        host = request.host
+        query = ('?' + request.query_string) if request.query_string else ''
+        if is_landing_host(host):
+            raise web.HTTPFound(web_link('/pay' + query))
         return web.Response(text=render_pay_page(_request_origin(request)), content_type='text/html')
 
     async def robots_txt(request):
@@ -529,6 +570,28 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
 
     async def sitemap_xml(request):
         return web.Response(text=render_sitemap(_request_origin(request)), content_type='application/xml')
+
+    async def next_asset(request):
+        filename = request.match_info.get('file', '')
+        if not re.fullmatch(r'[A-Za-z0-9_-]+\.[A-Za-z0-9]+', filename):
+            raise web.HTTPNotFound()
+        path = assets_next / 'assets' / filename
+        if not path.is_file():
+            raise web.HTTPNotFound()
+        return web.FileResponse(path, headers={'Cache-Control': 'public, max-age=31536000, immutable'})
+
+    async def spa_fallback(request):
+        if request.path.startswith(('/api/', '/payments/')) or request.path in ('/robots.txt', '/sitemap.xml', '/admin', '/admin.html'):
+            raise web.HTTPNotFound()
+        if is_web_host(request.host):
+            return web_next_document(request)
+        raise web.HTTPNotFound()
+
+    LEGACY_ASSETS = ('lottie_light.min.js','lottie-LICENSE.txt','archive.js','archive.css','admin.html','admin.js','admin.css','index.html', 'app.js', 'import.js', 'cards.js', 'choices.js', 'pages.js', 'material.js', 'hubs.js', 'demo.js', 'm3-palettes.css', 'redesign.css', 'polish.css', 'style.css', 'public.css', 'landing.css', 'landing.js', 'site_app.js', 'icons.svg',
+                     'inter-400.woff2', 'inter-600.woff2', 'inter-700.woff2', 'nyan-icon.webp',
+                     'nyan-menu.jpg', 'nyan-pro.jpg', 'nyan-menu-mask.webp', 'nyan-pro-mask.webp',
+                     'nunito-cyrillic.woff2', 'nunito-latin.woff2',
+                     'nyan-message-logo.svg','nyan-message-logo-light.svg')
 
     async def asset(request):
         page = {'/privacy':'privacy', '/privacy.html':'privacy', '/help':'help', '/terms':'terms'}.get(request.path)
@@ -540,11 +603,9 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
             if image is None:
                 raise web.HTTPNotFound()
             return web.FileResponse(image)
-        if filename not in ('lottie_light.min.js','lottie-LICENSE.txt','archive.js','archive.css','admin.html','admin.js','admin.css','index.html', 'app.js', 'import.js', 'cards.js', 'choices.js', 'pages.js', 'material.js', 'hubs.js', 'demo.js', 'm3-palettes.css', 'redesign.css', 'polish.css', 'style.css', 'public.css', 'landing.css', 'landing.js', 'site_app.js', 'icons.svg',
-                            'inter-400.woff2', 'inter-600.woff2', 'inter-700.woff2', 'nyan-icon.webp',
-                            'nyan-menu.jpg', 'nyan-pro.jpg', 'nyan-menu-mask.webp', 'nyan-pro-mask.webp',
-                            'nunito-cyrillic.woff2', 'nunito-latin.woff2',
-                            'nyan-message-logo.svg','nyan-message-logo-light.svg'):
+        if filename not in LEGACY_ASSETS:
+            if is_web_host(request.host) and not re.search(r'\.[A-Za-z0-9]+$', filename):
+                return web_next_document(request)
             raise web.HTTPNotFound()
         if filename in ('index.html','admin.html'):
             # Always send the document, including requests carrying stale
@@ -667,7 +728,9 @@ def create_app(token, repository, service, routes, avatars=None, product=None, i
     app.router.add_get('/pay', pay_page)
     app.router.add_get('/robots.txt', robots_txt)
     app.router.add_get('/sitemap.xml', sitemap_xml)
+    app.router.add_get('/assets/{file}', next_asset)
     app.router.add_get('/{file}', asset)
+    app.router.add_get('/{tail:.*}', spa_fallback)
     return app
 
 
