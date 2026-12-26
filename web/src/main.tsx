@@ -4,6 +4,7 @@ import './styles/tokens.css';
 import './styles/base.css';
 import './styles/m3-mobile.css';
 import './styles/motion.css';
+import './styles/legacy-mobile.css';
 import App from './App';
 
 createRoot(document.getElementById('root')!).render(

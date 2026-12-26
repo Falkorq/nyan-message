@@ -8,6 +8,8 @@ import { Icon, type IconName } from '../components/Icon';
 import { MobileMore } from '../components/MobileMore';
 import { SelectMenu } from '../components/SelectMenu';
 import { useSegmentIndicator } from '../components/SegmentedIndicator';
+import { useIsMobile } from '../components/LegacyMobile';
+import { MobileSettings } from './MobileSettings';
 import { useTheme, type AccentName, type DensityName, type ThemeName } from '../lib/theme';
 import { date, fmt, mskDateTime } from '../lib/format';
 import styles from './Settings.module.css';
@@ -684,7 +686,7 @@ function MobileProCard() {
   );
 }
 
-export function SettingsPage({ importPollMs = 1000 }: { importPollMs?: number } = {}) {
+function DesktopSettings({ importPollMs = 1000 }: { importPollMs?: number } = {}) {
   const { panel: panelRaw } = useParams();
   const panel: PanelKey = isPanel(panelRaw) ? panelRaw : 'notifications';
   const panelIndicator = useSegmentIndicator(Math.max(0, PANELS.findIndex((item) => item.key === panel)));
@@ -732,4 +734,9 @@ export function SettingsPage({ importPollMs = 1000 }: { importPollMs?: number } 
       </div>
     </div>
   );
+}
+
+export function SettingsPage({ importPollMs = 1000 }: { importPollMs?: number } = {}) {
+  const mobile = useIsMobile();
+  return mobile ? <MobileSettings /> : <DesktopSettings importPollMs={importPollMs} />;
 }

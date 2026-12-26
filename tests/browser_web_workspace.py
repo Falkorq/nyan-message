@@ -146,7 +146,7 @@ SCREENS = [
     ('archive-chat', '/archive/1000?account=all', 'heading', 'Архив переписки'),
     ('cards', '/cards', 'heading', 'Карточки'),
     ('settings-appearance', '/settings/appearance', 'heading', 'Настройки'),
-    ('settings-notifications', '/settings/notifications', 'text', 'Уведомления в Telegram'),
+    ('settings-notifications', '/settings/notifications', 'text', 'Уведомления'),
     ('settings-account', '/settings/account', 'heading', 'Настройки'),
     ('settings-subscription', '/settings/subscription', 'heading', 'Настройки'),
     ('settings-import', '/settings/import', 'heading', 'Настройки'),
@@ -204,9 +204,9 @@ def capture_screens(browser, base, size, theme, output):
                 )
             extra_wait = {
                 'settings-appearance': 'Тема',
-                'settings-notifications': 'Уведомления в Telegram',
-                'settings-account': 'Сессии',
-                'settings-import': 'Загрузить и проверить',
+                'settings-notifications': 'Уведомления',
+                'settings-account': 'Аккаунт',
+                'settings-import': 'Импорт',
             }.get(label)
             if extra_wait:
                 expect(page.get_by_text(extra_wait, exact=False).first).to_be_visible()

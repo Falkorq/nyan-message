@@ -245,6 +245,43 @@ felt crooked. Changes:
 Verification: Vitest 84 tests OK, Playwright matrix 11 viewport/theme × 13 screens OK
 (`outputs/web-mobile-final/`), settings mobile check in `outputs/web-mobile-final3/`.
 
+## Mobile parity with the Mini App via scoped legacy CSS 2026-12-26 ~19:40 MSK
+
+Feedback: the phone layout was still «криво до безумия»; the Mini App must be
+transferred properly, not approximated. Root cause: mobile screens were React
+re-implementations with their own CSS, not the Mini App's markup/styles.
+
+- Generated `web/src/styles/legacy-mobile.css` from the Mini App stylesheets
+  (`m3-palettes.css`, `style.css`, `redesign.css`, `polish.css`, `archive.css`) with
+  every selector prefixed by `.m-legacy` (PostCSS script), so the legacy M3
+  Expressive styles apply only inside a dedicated wrapper and never leak to desktop.
+- Added `LegacyMobile` wrapper + `useIsMobile()` (≤639px). Desktop tests (jsdom)
+  stay on the React workspace; phones render legacy-faithful React components:
+  - **Chat detail** (`MobileChatDetail.tsx`): legacy contact header, period pill,
+    detail tabs, conversation hero, coverage hint, chart with range/table, last
+    message, records, author selector, media, voice, word chips; activity tab with
+    reply panel, weekday/hour bars, comparison, events and info note; action/table/
+    replies/words sheets.
+  - **Analytics** (`MobileAnalytics.tsx`): legacy header row (period + Карточка +
+    ⋯), hub segments, hero with insight, chart, KPI grid, coverage, hours/weekday
+    bars, «Твои цифры» and «Рейтинги» with rank badges and «Ещё собеседники».
+  - **Settings** (`MobileSettings.tsx`): legacy Pro card, 3 tabs (Уведомления /
+    Данные / Оформление), notification switches backed by `/api/preferences`,
+    data links, 6-palette appearance grid, theme/density selectors, avatars toggle,
+    reset. Route `/settings/:panel` maps to the matching legacy tab.
+  - **О данных** (`MobileInfo.tsx`): legacy heading, wordmark, «Правила расчёта»
+    info grid and coverage hint.
+- Extended `ThemeProvider` accents with `mint`, `rose`, `amber` (tokens added) so the
+  legacy 6-palette picker works; `LegacyMobile` maps `violet → lavender` and passes
+  `data-theme`/`data-palette` to the wrapper.
+- Playwright browser script waits updated for the legacy mobile labels.
+
+Verification: Vitest 84 tests OK, Python suite `Ran 853 tests ... OK (skipped=1)`,
+Playwright matrix 11 viewport/theme × 13 screens OK (`outputs/web-legacy-final/`);
+mobile chat/analytics/settings/info compared side-by-side with Mini App screenshots
+(`outputs/legacy-*.png` vs `outputs/web-legacy-*/`). Final build
+`index-CxbdRBZB.js` + `index-6yAYPOke.css`.
+
 ## Owner follow-up / notes
 
 - **Telegram Login Widget**: add `web.nyaaa.moe` in BotFather (`/setdomain`) for `@nya_app` (and keep `stats.nyaaa.moe` if the widget was configured there). Until then the widget on `web.nyaaa.moe` may refuse the domain; bot one-tap login and Telegram link still work.

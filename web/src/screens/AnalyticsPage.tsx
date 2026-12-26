@@ -8,6 +8,8 @@ import { PeriodControl } from '../components/PeriodControl';
 import { SelectMenu } from '../components/SelectMenu';
 import { useSegmentIndicator } from '../components/SegmentedIndicator';
 import { MobileMore } from '../components/MobileMore';
+import { useIsMobile } from '../components/LegacyMobile';
+import { MobileAnalytics } from './MobileAnalytics';
 import { MobilePeriodPill } from '../components/MobilePeriodPill';
 import { Paywall } from '../components/Paywall';
 import { ActivityChart } from '../components/ActivityChart';
@@ -61,7 +63,7 @@ function overviewParams(period: Period, account: string, rank: Rank, offset: num
   }).toString();
 }
 
-export function AnalyticsPage() {
+function DesktopAnalytics() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const viewRaw = searchParams.get('view');
@@ -348,4 +350,9 @@ export function AnalyticsPage() {
       ) : null}
     </div>
   );
+}
+
+export function AnalyticsPage() {
+  const mobile = useIsMobile();
+  return mobile ? <MobileAnalytics /> : <DesktopAnalytics />;
 }

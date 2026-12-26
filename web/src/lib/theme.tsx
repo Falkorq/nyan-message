@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
 export type ThemeName = 'auto' | 'light' | 'dark';
-export type AccentName = 'violet' | 'ocean' | 'graphite';
+export type AccentName = 'violet' | 'ocean' | 'mint' | 'rose' | 'amber' | 'graphite';
 export type DensityName = 'comfortable' | 'compact';
 
 export type ThemePrefs = {
@@ -14,7 +14,7 @@ export type ThemePrefs = {
 const DEFAULTS: ThemePrefs = { theme: 'auto', accent: 'violet', density: 'comfortable', avatars: true };
 const STORAGE_KEY = 'nyan-web-prefs';
 const THEMES: ThemeName[] = ['auto', 'light', 'dark'];
-const ACCENTS: AccentName[] = ['violet', 'ocean', 'graphite'];
+const ACCENTS: AccentName[] = ['violet', 'ocean', 'mint', 'rose', 'amber', 'graphite'];
 const DENSITIES: DensityName[] = ['comfortable', 'compact'];
 
 function readPrefs(): ThemePrefs {

@@ -20,6 +20,8 @@ import { useSegmentIndicator } from '../components/SegmentedIndicator';
 import { MobilePeriodPill } from '../components/MobilePeriodPill';
 import { buildChatCsv, csvFileSummary, downloadCsv } from '../lib/csv';
 import { Paywall } from '../components/Paywall';
+import { useIsMobile } from '../components/LegacyMobile';
+import { MobileChatDetail } from './MobileChatDetail';
 import { isPinned, readPins, togglePin } from '../lib/pins';
 import { date, duration, fmt, mskDateTime, pct } from '../lib/format';
 import styles from './ChatDetailPage.module.css';
@@ -287,7 +289,7 @@ function ActivityTab({ detail, period }: { detail: ChatDetail; period: Period })
   );
 }
 
-export function ChatDetailPage() {
+function DesktopChatDetail() {
   const { chatId = '' } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const account = searchParams.get('account') || 'all';
@@ -490,4 +492,9 @@ export function ChatDetailPage() {
       ) : null}
     </div>
   );
+}
+
+export function ChatDetailPage() {
+  const mobile = useIsMobile();
+  return mobile ? <MobileChatDetail /> : <DesktopChatDetail />;
 }

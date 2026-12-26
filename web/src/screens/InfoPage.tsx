@@ -1,4 +1,6 @@
 import { Icon } from '../components/Icon';
+import { useIsMobile } from '../components/LegacyMobile';
+import { MobileInfo } from './MobileInfo';
 import styles from './InfoPage.module.css';
 
 const FACTS = [
@@ -24,7 +26,7 @@ const FACTS = [
   },
 ];
 
-export function InfoPage() {
+function DesktopInfo() {
   return (
     <div className={styles.page}>
       <header className={styles.head}>
@@ -56,4 +58,9 @@ export function InfoPage() {
       </section>
     </div>
   );
+}
+
+export function InfoPage() {
+  const mobile = useIsMobile();
+  return mobile ? <MobileInfo /> : <DesktopInfo />;
 }
