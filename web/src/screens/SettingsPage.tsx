@@ -6,6 +6,7 @@ import { useAuth } from '../api/auth';
 import { useSharedOverview } from '../api/overview';
 import { Icon, type IconName } from '../components/Icon';
 import { MobileMore } from '../components/MobileMore';
+import { SelectMenu } from '../components/SelectMenu';
 import { useSegmentIndicator } from '../components/SegmentedIndicator';
 import { useTheme, type AccentName, type DensityName, type ThemeName } from '../lib/theme';
 import { date, fmt, mskDateTime } from '../lib/format';
@@ -578,12 +579,16 @@ function ImportPanel({ pollMs = 1000 }: { pollMs?: number }) {
         {!job ? (
           <div className={styles.form}>
             <label htmlFor="import-account">Аккаунт</label>
-            <select id="import-account" value={accountId} onChange={(event) => setAccountId(event.target.value)} disabled={!accounts.length}>
-              {!accounts.length ? <option value="">Загружаем аккаунты…</option> : null}
-              {accounts.map((item) => (
-                <option key={item.id} value={String(item.id)}>{item.name}</option>
-              ))}
-            </select>
+            <SelectMenu
+              id="import-account"
+              className={styles.select}
+              ariaLabel="Аккаунт"
+              value={accountId}
+              options={accounts.map((item) => ({ value: String(item.id), label: item.name }))}
+              onChange={setAccountId}
+              disabled={!accounts.length}
+              placeholder="Загружаем аккаунты…"
+            />
             <label htmlFor="import-file">Файл экспорта</label>
             <input
               id="import-file"

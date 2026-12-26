@@ -5,6 +5,7 @@ import type { Period } from '../../api/overview';
 import { Icon } from '../../components/Icon';
 import { MobileMore } from '../../components/MobileMore';
 import { MobilePeriodPill } from '../../components/MobilePeriodPill';
+import { SelectMenu } from '../../components/SelectMenu';
 import { plural } from '../../lib/format';
 import { isPinned } from '../../lib/pins';
 import { ChatRowView } from './ChatRow';
@@ -115,22 +116,22 @@ export function ChatListColumn({
             </button>
           </div>
           <span className={`${styles.mobileCount} tnum`}>{total} {plural(total, 'чат', 'чата', 'чатов')}</span>
-          <label className={styles.sortPill}>
-            <Icon name="filter" size={16} />
-            <select
+          <div className={styles.sortPill}>
+            <SelectMenu
               className={styles.sort}
-              aria-label="Сортировка"
+              ariaLabel="Сортировка"
               value={sort}
-              onChange={(event) => onSort(event.target.value)}
-            >
-              <option value="recent">Недавние</option>
-              <option value="messages">По сообщениям</option>
-              <option value="peer_messages">Сообщения собеседника</option>
-              <option value="voice">Голосовые</option>
-              <option value="deleted">Удаления</option>
-            </select>
-            <Icon name="chevron-down" size={16} />
-          </label>
+              leadingIcon="filter"
+              options={[
+                { value: 'recent', label: 'Недавние' },
+                { value: 'messages', label: 'По сообщениям' },
+                { value: 'peer_messages', label: 'Сообщения собеседника' },
+                { value: 'voice', label: 'Голосовые' },
+                { value: 'deleted', label: 'Удаления' },
+              ]}
+              onChange={onSort}
+            />
+          </div>
         </div>
         {period && onPeriod ? (
           <div className={styles.mobilePeriodPill}>

@@ -100,7 +100,8 @@ describe('AnalyticsPage', () => {
     await waitFor(() => expect(screen.getByRole('tab', { name: 'Рейтинги' })).toBeInTheDocument());
     fireEvent.click(screen.getByRole('tab', { name: 'Рейтинги' }));
     await waitFor(() => expect(screen.getByLabelText('Показатель рейтинга')).toBeInTheDocument());
-    fireEvent.change(screen.getByLabelText('Показатель рейтинга'), { target: { value: 'deleted' } });
+    fireEvent.click(screen.getByLabelText('Показатель рейтинга'));
+    fireEvent.click(screen.getByRole('option', { name: 'Удаления' }));
     await waitFor(() => expect(screen.getByTestId('location').textContent).toContain('rank=deleted'));
     await waitFor(() => {
       expect(overviewCalls(fetchMock).some((url) => url.searchParams.get('sort') === 'deleted')).toBe(true);
@@ -110,7 +111,8 @@ describe('AnalyticsPage', () => {
       expect(rows[0]?.getAttribute('data-chat-id')).toBe('202');
     });
     const picker = screen.getByLabelText('Открыть чат');
-    fireEvent.change(picker, { target: { value: '/chats/201?account=1' } });
+    fireEvent.click(picker);
+    fireEvent.click(screen.getByRole('option', { name: 'Петя' }));
     await waitFor(() => expect(screen.getByText('target:/chats/201?account=1')).toBeInTheDocument());
   });
 

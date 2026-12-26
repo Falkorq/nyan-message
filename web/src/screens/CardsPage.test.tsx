@@ -100,10 +100,13 @@ describe('CardsPage', () => {
     const { previewCalls, previewBodies } = renderCards('/cards?period=7&chat=201');
     await waitFor(() => expect(screen.getByRole('button', { name: 'Создать карточку' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: 'Топ собеседников' }));
-    fireEvent.change(screen.getByLabelText('Показатель'), { target: { value: 'deleted' } });
+    fireEvent.click(screen.getByLabelText('Показатель'));
+    fireEvent.click(screen.getByRole('option', { name: 'Удаления у собеседника' }));
     fireEvent.click(screen.getByLabelText('Скрыть имена'));
-    fireEvent.change(screen.getByLabelText('Стиль'), { target: { value: 'light' } });
-    fireEvent.change(screen.getByLabelText('Палитра'), { target: { value: 'ocean' } });
+    fireEvent.click(screen.getByLabelText('Стиль'));
+    fireEvent.click(screen.getByRole('option', { name: 'Светлый' }));
+    fireEvent.click(screen.getByLabelText('Палитра'));
+    fireEvent.click(screen.getByRole('option', { name: 'Океан' }));
     fireEvent.click(screen.getByRole('button', { name: 'Создать карточку' }));
     await waitFor(() => expect(screen.getByRole('img', { name: 'Предпросмотр карточки' })).toBeInTheDocument());
     const url = previewCalls.at(-1)!;

@@ -165,38 +165,16 @@
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    justify-content: center;
+    justify-content: flex-start;
     min-height: 44px;
     padding: 0 14px;
+    border: 0;
     border-radius: 999px;
     background: var(--m3-primary-container);
     color: var(--m3-on-primary-container);
     font-size: 14px;
     font-weight: 600;
     white-space: nowrap;
-  }
-
-  .m3-period-pill[data-tone='secondary'] {
-    background: var(--m3-surface-container);
-    color: var(--m3-on-surface-variant);
-  }
-
-  .m3-period-pill select {
-    appearance: none;
-    -webkit-appearance: none;
-    border: 0;
-    padding: 0;
-    margin: 0;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    outline: none;
-    cursor: pointer;
-  }
-
-  .m3-period-pill select option {
-    color: var(--m3-on-surface);
-    background: var(--m3-surface-lowest);
   }
 
   .m3-more {

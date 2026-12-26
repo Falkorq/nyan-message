@@ -196,6 +196,30 @@ page-in animation). Final build `index-D-n9RT0S.js` + `index-DntRIqoI.css`
 (commit `a7192ed`), deployed to `/var/www/nyan-web/` and
 `/opt/nyan/business_tools/web_next/`; `https://web.nyaaa.moe/` verified serving it.
 
+## Custom dropdowns & ripple removal 2026-12-26 ~18:45 MSK
+
+Feedback with screenshots: native open `<select>` lists showed the OS blue highlight
+and looked stock (accounts, sort, period, rank, card options); pressing «Закреплённые»
+showed an odd ripple particle around the text.
+
+- Added `web/src/components/SelectMenu.tsx` — M3 exposed dropdown: themed trigger with
+  rotating chevron + portaled listbox (`surface-container-high`, 16px radius, selected
+  row in `primary-container` with check icon, hover/active row, 160ms menu-in,
+  keyboard arrows/Home/End/Enter/Escape, outside click, viewport clamping and open-up
+  near the bottom edge).
+- Replaced **all** native selects in the workspace: accounts (Chats, Analytics, Cards,
+  settings import), chat pickers, sort in the chat list, mobile period pills, Analytics
+  rank metric, Cards style/palette/metric, Settings import account. No `<select>`
+  remains outside the comment in `SelectMenu.tsx`.
+- Removed the global ripple handler and all `.m3-ripple*` CSS (it produced the visual
+  artefact on chips and near text). Sliding indicators, press scale, page-in, menu
+  animation, chart/avatar fade and sheet transitions remain.
+- Updated Vitest interactions to open the custom menu and click an option.
+
+Verification: Vitest 84 tests OK, Playwright matrix 11 viewport/theme × 13 screens OK,
+custom menus checked visually in light/dark desktop and mobile
+(`outputs/menu-*.png`). Final build `index-HKX28JrH.js` + `index-Dfs01Za9.css`.
+
 ## Owner follow-up / notes
 
 - **Telegram Login Widget**: add `web.nyaaa.moe` in BotFather (`/setdomain`) for `@nya_app` (and keep `stats.nyaaa.moe` if the widget was configured there). Until then the widget on `web.nyaaa.moe` may refuse the domain; bot one-tap login and Telegram link still work.

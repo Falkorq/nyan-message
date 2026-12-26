@@ -43,9 +43,9 @@
 
 .select {
   height: 36px;
-  padding: 0 26px 0 10px;
+  padding: 0 8px 0 11px;
   border: 1px solid var(--line);
-  border-radius: 9px;
+  border-radius: 10px;
   background: var(--surface);
   color: var(--text-2);
   font-size: 13px;
@@ -411,12 +411,9 @@
   .mobileActions :global(.m3-period-pill) {
     flex: 0 1 auto;
     min-width: 0;
+    max-width: 170px;
     padding: 0 12px;
     gap: 6px;
-  }
-
-  .mobileActions :global(.m3-period-pill select) {
-    width: 88px;
   }
 
   .mobileCardAction {

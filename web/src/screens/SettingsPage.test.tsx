@@ -170,7 +170,7 @@ describe('SettingsPage', () => {
       return undefined;
     });
     await waitFor(() => expect(screen.getByLabelText('Файл экспорта')).toBeInTheDocument());
-    await waitFor(() => expect(screen.getByLabelText('Аккаунт')).toHaveValue('1'));
+    await waitFor(() => expect(screen.getByLabelText('Аккаунт')).toHaveTextContent('Main'));
     const file = new File(['{}'], 'chat.json', { type: 'application/json' });
     fireEvent.change(screen.getByLabelText('Файл экспорта'), { target: { files: [file] } });
     fireEvent.click(screen.getByRole('button', { name: 'Загрузить и проверить' }));

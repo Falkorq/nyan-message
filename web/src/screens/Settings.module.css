@@ -255,11 +255,12 @@
 }
 
 .form input,
-.form select {
+.form select,
+.form .select {
   height: 40px;
   padding: 0 11px;
   border: 1px solid var(--line-strong);
-  border-radius: 9px;
+  border-radius: 10px;
   background: var(--surface);
   color: var(--text);
   font-size: 13.5px;
@@ -268,7 +269,8 @@
 }
 
 .form input:focus,
-.form select:focus {
+.form select:focus,
+.form .select:focus-visible {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
@@ -685,7 +687,9 @@
   }
 
   .form input,
-  .form select {
+  .form select,
+  .form .select {
+    width: 100%;
     max-width: none;
     height: 52px;
     padding: 0 16px;

@@ -5,6 +5,7 @@ import { isPeriod, useSharedOverview, type Period } from '../api/overview';
 import type { Account, ChatRow, Pricing } from '../api/types';
 import { PeriodControl } from '../components/PeriodControl';
 import { MobilePeriodPill } from '../components/MobilePeriodPill';
+import { SelectMenu } from '../components/SelectMenu';
 import { useSegmentIndicator } from '../components/SegmentedIndicator';
 import { Icon } from '../components/Icon';
 import { Paywall } from '../components/Paywall';
@@ -299,21 +300,29 @@ export function CardsPage({ retryMs = 2000 }: { retryMs?: number } = {}) {
           </label>
 
           <div className={styles.row}>
-            <label className={styles.field}>
+            <div className={styles.field}>
               <span className={styles.label}>Стиль</span>
-              <select className={styles.select} aria-label="Стиль" value={style} onChange={(event) => setStyle(event.target.value as CardStyle)}>
-                <option value="dark">Тёмный</option>
-                <option value="light">Светлый</option>
-              </select>
-            </label>
-            <label className={styles.field}>
+              <SelectMenu
+                className={styles.select}
+                ariaLabel="Стиль"
+                value={style}
+                options={[
+                  { value: 'dark', label: 'Тёмный' },
+                  { value: 'light', label: 'Светлый' },
+                ]}
+                onChange={(value) => setStyle(value as CardStyle)}
+              />
+            </div>
+            <div className={styles.field}>
               <span className={styles.label}>Палитра</span>
-              <select className={styles.select} aria-label="Палитра" value={palette} onChange={(event) => setPalette(event.target.value as Palette)}>
-                {PALETTES.map((item) => (
-                  <option key={item.value} value={item.value}>{item.label}</option>
-                ))}
-              </select>
-            </label>
+              <SelectMenu
+                className={styles.select}
+                ariaLabel="Палитра"
+                value={palette}
+                options={PALETTES}
+                onChange={(value) => setPalette(value as Palette)}
+              />
+            </div>
           </div>
 
           <div className={styles.field}>
@@ -332,43 +341,55 @@ export function CardsPage({ retryMs = 2000 }: { retryMs?: number } = {}) {
 
           <div className={styles.row}>
             {accounts.length > 1 ? (
-              <label className={styles.field}>
+              <div className={styles.field}>
                 <span className={styles.label}>Аккаунт</span>
-                <select className={styles.select} aria-label="Аккаунт" value={account} onChange={(event) => { setChat(''); update('account', event.target.value === 'all' ? null : event.target.value); }}>
-                  <option value="all">Все аккаунты</option>
-                  {accounts.map((item) => (
-                    <option key={item.id} value={String(item.id)}>{item.name}</option>
-                  ))}
-                </select>
-              </label>
+                <SelectMenu
+                  className={styles.select}
+                  ariaLabel="Аккаунт"
+                  value={account}
+                  options={[
+                    { value: 'all', label: 'Все аккаунты' },
+                    ...accounts.map((item) => ({ value: String(item.id), label: item.name })),
+                  ]}
+                  onChange={(value) => {
+                    setChat('');
+                    update('account', value === 'all' ? null : value);
+                  }}
+                />
+              </div>
             ) : null}
-            <label className={styles.field}>
+            <div className={styles.field}>
               <span className={styles.label}>Чат</span>
-              <select
+              <SelectMenu
                 className={styles.select}
-                aria-label="Чат для карточки"
+                ariaLabel="Чат для карточки"
                 value={chat}
-                onChange={(event) => { setChat(event.target.value); update('chat', event.target.value || null); }}
-              >
-                <option value="">Все чаты</option>
-                {chats.map((item) => (
-                  <option key={`${item.account_id}:${item.chat_id}`} value={String(item.chat_id)}>
-                    {item.display_name || item.username || item.chat_id}
-                  </option>
-                ))}
-              </select>
-            </label>
+                options={[
+                  { value: '', label: 'Все чаты' },
+                  ...chats.map((item) => ({
+                    value: String(item.chat_id),
+                    label: String(item.display_name || item.username || item.chat_id),
+                  })),
+                ]}
+                onChange={(value) => {
+                  setChat(value);
+                  update('chat', value || null);
+                }}
+              />
+            </div>
           </div>
 
           {template === 'top' ? (
-            <label className={styles.field}>
+            <div className={styles.field}>
               <span className={styles.label}>Показатель</span>
-              <select className={styles.select} aria-label="Показатель" value={metric} onChange={(event) => setMetric(event.target.value as Metric)}>
-                {METRICS.map((item) => (
-                  <option key={item.value} value={item.value}>{item.label}</option>
-                ))}
-              </select>
-            </label>
+              <SelectMenu
+                className={styles.select}
+                ariaLabel="Показатель"
+                value={metric}
+                options={METRICS}
+                onChange={(value) => setMetric(value as Metric)}
+              />
+            </div>
           ) : null}
 
           <fieldset className={styles.privacy}>

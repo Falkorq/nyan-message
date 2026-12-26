@@ -1,28 +1,4 @@
-/* Motion layer: M3 ripples, sliding indicators, page transitions and press states. */
-
-.m3-ripple-host {
-  position: relative;
-  overflow: hidden;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.m3-ripple {
-  position: absolute;
-  z-index: 0;
-  border-radius: 50%;
-  background: currentColor;
-  opacity: 0.16;
-  pointer-events: none;
-  transform: scale(0);
-  animation: m3-ripple 0.55s cubic-bezier(0.2, 0, 0, 1) forwards;
-}
-
-@keyframes m3-ripple {
-  to {
-    transform: scale(1);
-    opacity: 0;
-  }
-}
+/* Motion layer: sliding indicators, page transitions and press states. */
 
 button,
 a,
@@ -79,10 +55,6 @@ summary:active,
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .m3-ripple {
-    display: none;
-  }
-
   .segment-indicator,
   .page-enter,
   button,

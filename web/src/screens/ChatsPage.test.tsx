@@ -119,7 +119,8 @@ describe('ChatsPage', () => {
       expect(urls.some((url) => url.pathname === '/api/overview' && url.searchParams.get('q') === 'zzz')).toBe(true);
     }, { timeout: 2000 });
     await waitFor(() => expect(screen.getByText('Ничего не найдено')).toBeInTheDocument());
-    fireEvent.change(screen.getByLabelText('Сортировка'), { target: { value: 'messages' } });
+    fireEvent.click(screen.getByLabelText('Сортировка'));
+    fireEvent.click(screen.getByRole('option', { name: 'По сообщениям' }));
     await waitFor(() => {
       const urls = fetchMock.mock.calls.map(([input]) => new URL(String(input), 'http://localhost'));
       expect(urls.some((url) => url.pathname === '/api/overview' && url.searchParams.get('sort') === 'messages')).toBe(true);

@@ -4,6 +4,7 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import { apiFetch, ApiError } from '../api/client';
 import { isPeriod, overviewQueryKey, overviewUrl, type Period } from '../api/overview';
 import { PeriodControl } from '../components/PeriodControl';
+import { SelectMenu } from '../components/SelectMenu';
 import { KpiStrip, type KpiItem } from '../components/KpiStrip';
 import { ActivityChart } from '../components/ActivityChart';
 import { Icon } from '../components/Icon';
@@ -180,17 +181,16 @@ export function ChatsPage() {
           </div>
           <div className={styles.headControls}>
             {accounts.length > 1 ? (
-              <select
+              <SelectMenu
                 className={styles.select}
-                aria-label="Аккаунт"
+                ariaLabel="Аккаунт"
                 value={account}
-                onChange={(event) => setAccount(event.target.value)}
-              >
-                <option value="">Все аккаунты</option>
-                {accounts.map((item) => (
-                  <option key={item.id} value={String(item.id)}>{item.name}</option>
-                ))}
-              </select>
+                options={[
+                  { value: '', label: 'Все аккаунты' },
+                  ...accounts.map((item) => ({ value: String(item.id), label: item.name })),
+                ]}
+                onChange={setAccount}
+              />
             ) : null}
             <div className={styles.desktopPeriod}>
               <PeriodControl value={period} onChange={setPeriod} />

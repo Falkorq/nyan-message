@@ -1,4 +1,4 @@
-import { useEffect, type RefObject } from 'react';
+import type { RefObject } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { DOCK_ITEMS, NAV_ITEMS } from './nav';
@@ -105,33 +105,6 @@ function BottomDock() {
 
 export function AppShell() {
   const location = useLocation();
-
-  useEffect(() => {
-    const onPointerDown = (event: PointerEvent) => {
-      if (event.button !== 0) return;
-      const target = (event.target as Element | null)?.closest<HTMLElement>(
-        'button, a, summary, [role="tab"], [role="button"]',
-      );
-      if (!target || target.hasAttribute('disabled') || target.getAttribute('aria-disabled') === 'true') return;
-      if (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-      const rect = target.getBoundingClientRect();
-      const size = Math.max(rect.width, rect.height) * 2.2;
-      if (!size) return;
-      const ripple = document.createElement('span');
-      ripple.className = 'm3-ripple';
-      ripple.style.width = `${size}px`;
-      ripple.style.height = `${size}px`;
-      ripple.style.left = `${event.clientX - rect.left - size / 2}px`;
-      ripple.style.top = `${event.clientY - rect.top - size / 2}px`;
-      target.classList.add('m3-ripple-host');
-      target.appendChild(ripple);
-      const remove = () => ripple.remove();
-      ripple.addEventListener('animationend', remove, { once: true });
-      window.setTimeout(remove, 700);
-    };
-    document.addEventListener('pointerdown', onPointerDown);
-    return () => document.removeEventListener('pointerdown', onPointerDown);
-  }, []);
 
   return (
     <div className={styles.shell}>

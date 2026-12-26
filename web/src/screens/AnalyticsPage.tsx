@@ -5,6 +5,7 @@ import { apiFetch } from '../api/client';
 import { isPeriod, type Period } from '../api/overview';
 import type { Account, ChatRow, OverviewResponse, Pricing } from '../api/types';
 import { PeriodControl } from '../components/PeriodControl';
+import { SelectMenu } from '../components/SelectMenu';
 import { useSegmentIndicator } from '../components/SegmentedIndicator';
 import { MobileMore } from '../components/MobileMore';
 import { MobilePeriodPill } from '../components/MobilePeriodPill';
@@ -202,28 +203,33 @@ export function AnalyticsPage() {
         </div>
         <div className={styles.headControls}>
           {accounts.length > 1 ? (
-            <select className={styles.select} aria-label="Аккаунт" value={account} onChange={(event) => update({ account: event.target.value || null })}>
-              <option value="">Все аккаунты</option>
-              {accounts.map((item) => (
-                <option key={item.id} value={String(item.id)}>{item.name}</option>
-              ))}
-            </select>
+            <SelectMenu
+              className={styles.select}
+              ariaLabel="Аккаунт"
+              value={account}
+              options={[
+                { value: '', label: 'Все аккаунты' },
+                ...accounts.map((item) => ({ value: String(item.id), label: item.name })),
+              ]}
+              onChange={(value) => update({ account: value || null })}
+            />
           ) : null}
-          <select
+          <SelectMenu
             className={styles.select}
-            aria-label="Открыть чат"
+            ariaLabel="Открыть чат"
             value=""
-            onChange={(event) => {
-              if (event.target.value) navigate(event.target.value);
+            placeholder="Открыть чат…"
+            options={[
+              { value: '', label: 'Открыть чат…' },
+              ...chats.map((chat) => ({
+                value: chatHref(chat),
+                label: String(chat.display_name || chat.username || chat.chat_id),
+              })),
+            ]}
+            onChange={(value) => {
+              if (value) navigate(value);
             }}
-          >
-            <option value="">Открыть чат…</option>
-            {chats.map((chat) => (
-              <option key={`${chat.account_id}:${chat.chat_id}`} value={chatHref(chat)}>
-                {chat.display_name || chat.username || chat.chat_id}
-              </option>
-            ))}
-          </select>
+          />
           <PeriodControl value={period} onChange={(value) => update({ period: value === '30' ? null : value })} />
         </div>
       </header>
@@ -305,11 +311,13 @@ export function AnalyticsPage() {
               <div className={styles.rankBar}>
                 <label className={styles.inlineField}>
                   <span>Показатель</span>
-                  <select className={styles.select} aria-label="Показатель рейтинга" value={rank} onChange={(event) => update({ rank: event.target.value === 'total_messages' ? null : event.target.value })}>
-                    {RANKS.map((item) => (
-                      <option key={item.value} value={item.value}>{item.label}</option>
-                    ))}
-                  </select>
+                  <SelectMenu
+                    className={styles.select}
+                    ariaLabel="Показатель рейтинга"
+                    value={rank}
+                    options={RANKS}
+                    onChange={(value) => update({ rank: value === 'total_messages' ? null : value })}
+                  />
                 </label>
               </div>
               <ol className={styles.rankingList} aria-label="Рейтинг собеседников">
