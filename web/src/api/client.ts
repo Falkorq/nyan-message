@@ -95,6 +95,10 @@ async function readError(response: Response, text: string): Promise<ApiError> {
   return new ApiError(message, code, response.status, Number.isFinite(retry) && retry > 0 ? retry : null);
 }
 
+export async function apiRaw(path: string, opts: ApiOptions = {}): Promise<Response> {
+  return request(path, opts);
+}
+
 export async function apiFetch<T>(path: string, opts: ApiOptions = {}): Promise<T> {
   const response = await request(path, opts);
   const text = await response.text();

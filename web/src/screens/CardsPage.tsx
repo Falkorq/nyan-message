@@ -1,7 +1,407 @@
-export function CardsPage() {
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { apiFetch, apiRaw } from '../api/client';
+import { isPeriod, useOverviewQuery, type Period } from '../api/overview';
+import type { Account, ChatRow, OverviewResponse } from '../api/types';
+import { PeriodControl } from '../components/PeriodControl';
+import { Icon } from '../components/Icon';
+import { plural } from '../lib/format';
+import styles from './CardsPage.module.css';
+
+type Template = 'summary' | 'top';
+type CardStyle = 'dark' | 'light';
+type Palette = 'lavender' | 'ocean' | 'mint' | 'rose' | 'amber' | 'graphite';
+type Metric = 'messages' | 'peer_messages' | 'voice' | 'voice_seconds' | 'deleted' | 'own_deleted';
+
+const PALETTES: { value: Palette; label: string }[] = [
+  { value: 'lavender', label: 'Лаванда' },
+  { value: 'ocean', label: 'Океан' },
+  { value: 'mint', label: 'Мята' },
+  { value: 'rose', label: 'Роза' },
+  { value: 'amber', label: 'Янтарь' },
+  { value: 'graphite', label: 'Графит' },
+];
+
+const METRICS: { value: Metric; label: string }[] = [
+  { value: 'messages', label: 'Все сообщения' },
+  { value: 'peer_messages', label: 'От собеседника' },
+  { value: 'voice', label: 'Голосовые' },
+  { value: 'voice_seconds', label: 'Длительность голосовых' },
+  { value: 'deleted', label: 'Удаления у собеседника' },
+  { value: 'own_deleted', label: 'Твои удаления' },
+];
+
+function errorMessage(value: unknown): string {
+  if (value && typeof value === 'object' && 'message' in value) return String((value as { message: string }).message);
+  return 'Не удалось выполнить запрос. Попробуй ещё раз.';
+}
+
+export function CardsPage({ retryMs = 2000 }: { retryMs?: number } = {}) {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const periodRaw = searchParams.get('period');
+  const period: Period = isPeriod(periodRaw) ? periodRaw : '30';
+  const account = searchParams.get('account') || 'all';
+  const chatParam = searchParams.get('chat') || '';
+  const [template, setTemplate] = useState<Template>('summary');
+  const [style, setStyle] = useState<CardStyle>('dark');
+  const [palette, setPalette] = useState<Palette>('lavender');
+  const [title, setTitle] = useState('Мои переписки');
+  const [metric, setMetric] = useState<Metric>('messages');
+  const [hideNames, setHideNames] = useState(false);
+  const [hideAvatars, setHideAvatars] = useState(false);
+  const [chat, setChat] = useState(chatParam);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState('');
+  const [error, setError] = useState('');
+  const [proRequired, setProRequired] = useState(false);
+  const [previewUrl, setPreviewUrl] = useState('');
+  const [token, setToken] = useState('');
+  const [fileName, setFileName] = useState('nyan-card.png');
+  const [sending, setSending] = useState(false);
+  const [sent, setSent] = useState(false);
+  const alive = useRef(true);
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      abortRef.current?.abort();
+    };
+  }, []);
+
+  useEffect(() => {
+    setChat(chatParam);
+  }, [chatParam]);
+
+  useEffect(() => {
+    setToken('');
+    setPreviewUrl('');
+    setSent(false);
+    setStatus('');
+  }, [template, style, palette, title, hideNames, hideAvatars, period, account, chat, metric]);
+
+  const overviewParams = useMemo(
+    () => ({
+      period,
+      account: account === 'all' ? '' : account,
+      q: '',
+      sort: 'recent',
+      favorites: false,
+      pins: [],
+      offset: 0,
+      ranking: false,
+    }),
+    [period, account],
+  );
+  const overview = useOverviewQuery(overviewParams);
+  const accounts = (overview.data?.accounts || []) as Account[];
+  const chats = (overview.data?.chats || []) as ChatRow[];
+
+  if (proRequired || overview.data?.membership?.plan === 'free') {
+    return (
+      <div className={styles.stateWrap}>
+        <span className={styles.proBadge}>Pro</span>
+        <h1>Карточки доступны в Pro</h1>
+        <p>Итоги переписки в PNG с твоими цифрами и топом собеседников открываются по подписке.</p>
+        <a href="/pay" className={styles.primaryLink}>Оформить Pro</a>
+      </div>
+    );
+  }
+
+  const update = (key: string, value: string | null) => {
+    setSearchParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        if (value === null || value === '') next.delete(key);
+        else next.set(key, value);
+        return next;
+      },
+      { replace: true },
+    );
+  };
+
+  const sleep = (ms: number, signal: AbortSignal) =>
+    new Promise<void>((resolve, reject) => {
+      if (ms <= 0) {
+        resolve();
+        return;
+      }
+      const timer = setTimeout(resolve, ms);
+      signal.addEventListener('abort', () => {
+        clearTimeout(timer);
+        reject(new DOMException('Aborted', 'AbortError'));
+      }, { once: true });
+    });
+
+  const createCard = async () => {
+    if (busy) return;
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setBusy(true);
+    setError('');
+    setStatus('Готовим карточку…');
+    setSent(false);
+    setToken('');
+    const config = {
+      template,
+      title,
+      style,
+      palette,
+      hide_names: hideNames,
+      hide_avatars: hideAvatars,
+    };
+    const query = new URLSearchParams({
+      period,
+      account,
+      metric: template === 'summary' ? 'messages' : metric,
+      chat: chat || '',
+    });
+    try {
+      let attempts = 0;
+      while (true) {
+        if (++attempts > 60) throw new Error('Создание заняло слишком много времени. Попробуй ещё раз.');
+        const response = await apiRaw('/api/cards/preview?' + query.toString(), {
+          method: 'POST',
+          body: config,
+          signal: controller.signal,
+        });
+        if (response.status === 429) {
+          const retry = Number(response.headers.get('Retry-After') || 1);
+          if (alive.current) setStatus('Обновляем карточку…');
+          await sleep(Math.max(1, retry) * 1000, controller.signal);
+          continue;
+        }
+        if (response.status === 202) {
+          let progress: { state?: string; loaded?: number; total?: number } = {};
+          try {
+            progress = await response.json();
+          } catch {
+            progress = {};
+          }
+          if (progress.state !== 'loading_avatars') throw new Error('Не удалось подтвердить загрузку фотографий.');
+          if (alive.current) setStatus(`Загружаем аватарки: ${progress.loaded ?? 0} из ${progress.total ?? 0}…`);
+          await sleep(retryMs, controller.signal);
+          continue;
+        }
+        if (!response.ok) {
+          let data: { error?: string; code?: string } = {};
+          try {
+            data = await response.json();
+          } catch {
+            data = {};
+          }
+          if (data.code === 'pro_required') {
+            if (alive.current) setProRequired(true);
+            return;
+          }
+          throw new Error(data.error || `Не удалось создать карточку (HTTP ${response.status}).`);
+        }
+        const contentType = response.headers.get('content-type') || '';
+        if (!contentType.startsWith('image/png')) throw new Error('Сервис вернул неверный формат изображения.');
+        const blob = await response.blob();
+        if (!alive.current) return;
+        const nextToken = response.headers.get('X-Card-Token') || '';
+        const missing = Number(response.headers.get('X-Card-Missing-Avatars') || 0);
+        const failed = Number(response.headers.get('X-Card-Failed-Avatars') || 0);
+        const url = URL.createObjectURL(blob);
+        setPreviewUrl((previous) => {
+          if (previous) URL.revokeObjectURL(previous);
+          return url;
+        });
+        setToken(nextToken);
+        setFileName(`nyan-${template}-${period}.png`);
+        setStatus(
+          failed
+            ? `Не удалось загрузить ${failed} фото. Показаны инициалы; повтори создание карточки.`
+            : missing
+              ? `У ${missing} ${plural(missing, 'собеседника', 'собеседников', 'собеседников')} Telegram не открыл фото; показаны инициалы.`
+              : 'Карточка готова. Можно скачать PNG или отправить в чат с ботом.',
+        );
+        break;
+      }
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError') return;
+      if (alive.current) {
+        setError(errorMessage(err));
+        setStatus('');
+      }
+    } finally {
+      if (alive.current) setBusy(false);
+    }
+  };
+
+  const download = () => {
+    if (!previewUrl) return;
+    const link = document.createElement('a');
+    link.href = previewUrl;
+    link.download = fileName;
+    document.body.append(link);
+    link.click();
+    link.remove();
+  };
+
+  const sendToBot = async () => {
+    if (!token || sending) return;
+    setSending(true);
+    setError('');
+    try {
+      await apiFetch('/api/cards/send', { method: 'POST', body: { token } });
+      if (alive.current) setSent(true);
+      if (alive.current) setStatus('Карточка в твоём чате с ботом.');
+    } catch (err) {
+      if (alive.current) setError(errorMessage(err));
+    } finally {
+      if (alive.current) setSending(false);
+    }
+  };
+
   return (
-    <section style={{ padding: 24 }}>
-      <h1>Карточки</h1>
-    </section>
+    <div className={styles.page}>
+      <header className={styles.head}>
+        <div>
+          <p className={styles.eyebrow}>PNG-итоги</p>
+          <h1>Карточки</h1>
+          <p className={styles.subtitle}>Собери карточку по чатам и поделись ею</p>
+        </div>
+      </header>
+
+      <div className={styles.layout}>
+        <section className={styles.controls} aria-label="Настройки карточки">
+          <div className={styles.field}>
+            <span className={styles.label}>Шаблон</span>
+            <div className={styles.segmented} role="group" aria-label="Шаблон карточки">
+              <button type="button" aria-pressed={template === 'summary'} className={template === 'summary' ? `${styles.seg} ${styles.segActive}` : styles.seg} onClick={() => setTemplate('summary')}>
+                Итоги
+              </button>
+              <button type="button" aria-pressed={template === 'top'} className={template === 'top' ? `${styles.seg} ${styles.segActive}` : styles.seg} onClick={() => setTemplate('top')}>
+                Топ собеседников
+              </button>
+            </div>
+          </div>
+
+          <label className={styles.field}>
+            <span className={styles.label}>Заголовок</span>
+            <input
+              className={styles.input}
+              type="text"
+              value={title}
+              maxLength={60}
+              onChange={(event) => setTitle(event.target.value)}
+              placeholder="Мои переписки"
+            />
+          </label>
+
+          <div className={styles.row}>
+            <label className={styles.field}>
+              <span className={styles.label}>Стиль</span>
+              <select className={styles.select} aria-label="Стиль" value={style} onChange={(event) => setStyle(event.target.value as CardStyle)}>
+                <option value="dark">Тёмный</option>
+                <option value="light">Светлый</option>
+              </select>
+            </label>
+            <label className={styles.field}>
+              <span className={styles.label}>Палитра</span>
+              <select className={styles.select} aria-label="Палитра" value={palette} onChange={(event) => setPalette(event.target.value as Palette)}>
+                {PALETTES.map((item) => (
+                  <option key={item.value} value={item.value}>{item.label}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <div className={styles.field}>
+            <span className={styles.label}>Период</span>
+            <PeriodControl value={period} onChange={(value) => update('period', value === '30' ? null : value)} />
+          </div>
+
+          <div className={styles.row}>
+            {accounts.length > 1 ? (
+              <label className={styles.field}>
+                <span className={styles.label}>Аккаунт</span>
+                <select className={styles.select} aria-label="Аккаунт" value={account} onChange={(event) => { setChat(''); update('account', event.target.value === 'all' ? null : event.target.value); }}>
+                  <option value="all">Все аккаунты</option>
+                  {accounts.map((item) => (
+                    <option key={item.id} value={String(item.id)}>{item.name}</option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+            <label className={styles.field}>
+              <span className={styles.label}>Чат</span>
+              <select
+                className={styles.select}
+                aria-label="Чат для карточки"
+                value={chat}
+                onChange={(event) => { setChat(event.target.value); update('chat', event.target.value || null); }}
+              >
+                <option value="">Все чаты</option>
+                {chats.map((item) => (
+                  <option key={`${item.account_id}:${item.chat_id}`} value={String(item.chat_id)}>
+                    {item.display_name || item.username || item.chat_id}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          {template === 'top' ? (
+            <label className={styles.field}>
+              <span className={styles.label}>Показатель</span>
+              <select className={styles.select} aria-label="Показатель" value={metric} onChange={(event) => setMetric(event.target.value as Metric)}>
+                {METRICS.map((item) => (
+                  <option key={item.value} value={item.value}>{item.label}</option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+
+          <fieldset className={styles.privacy}>
+            <legend>Приватность</legend>
+            <label className={styles.check}>
+              <input type="checkbox" checked={hideNames} onChange={(event) => setHideNames(event.target.checked)} />
+              <span>Скрыть имена</span>
+            </label>
+            <label className={styles.check}>
+              <input type="checkbox" checked={hideAvatars} onChange={(event) => setHideAvatars(event.target.checked)} />
+              <span>Скрыть аватарки</span>
+            </label>
+          </fieldset>
+
+          <button type="button" className={styles.primaryButton} onClick={() => void createCard()} disabled={busy}>
+            {busy ? 'Создаём…' : 'Создать карточку'}
+          </button>
+          {error ? <p className={styles.error} role="alert">{error}</p> : null}
+        </section>
+
+        <section className={styles.previewPane} aria-label="Предпросмотр карточки">
+          <div className={styles.previewFrame}>
+            {previewUrl ? (
+              <img className={styles.previewImage} src={previewUrl} alt="Предпросмотр карточки" />
+            ) : (
+              <div className={styles.placeholder}>
+                <Icon name="image" size={38} />
+                <p>Здесь появится карточка</p>
+                <span>Выбери шаблон и настройки слева, затем нажми «Создать карточку»</span>
+              </div>
+            )}
+          </div>
+          {status ? <p className={styles.status} role="status" aria-live="polite">{status}</p> : null}
+          {previewUrl ? (
+            <div className={styles.actions}>
+              <button type="button" className={styles.secondaryButton} onClick={download}>
+                <Icon name="download" size={16} />
+                <span>Скачать PNG</span>
+              </button>
+              <button type="button" className={styles.secondaryButton} onClick={() => void sendToBot()} disabled={!token || sending || sent}>
+                <Icon name="send" size={16} />
+                <span>{sent ? 'Отправлено' : sending ? 'Отправляем…' : 'Отправить в бота'}</span>
+              </button>
+            </div>
+          ) : null}
+        </section>
+      </div>
+    </div>
   );
 }
