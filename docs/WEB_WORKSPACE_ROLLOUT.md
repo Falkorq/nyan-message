@@ -163,8 +163,10 @@ component skins for `max-width: 639px`:
 - `tests/browser_web_workspace.py` now asserts the Mini App top-bar rule per screen.
 
 Verification: Vitest 84 tests OK, build `index-COTbMaJV.js` +
-`index-iprua16o.css`, Playwright matrix 11 viewport/theme cases × 13 screens OK
-(`outputs/web-m3-final/`), Python suite 853 tests OK (1 skipped).
+`index-VCWCJDFo.css`, Playwright matrix 11 viewport/theme cases × 13 screens OK
+(`outputs/web-m3-final/`), Python suite 853 tests OK (1 skipped). Bundle deployed to
+`/var/www/nyan-web/` and `/opt/nyan/business_tools/web_next/` on the VPS and verified
+via `https://web.nyaaa.moe/` (commit `7ba2423`).
 
 ## Owner follow-up / notes
 
