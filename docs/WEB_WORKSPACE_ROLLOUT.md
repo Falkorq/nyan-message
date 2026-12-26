@@ -193,8 +193,8 @@ Verification: Vitest 84 tests OK, Python suite `Ran 853 tests ... OK (skipped=1)
 Playwright matrix 11 viewport/theme cases × 13 screens OK, motion verified in a
 `prefers-reduced-motion: no-preference` browser (ripple spans, indicator transforms,
 page-in animation). Final build `index-D-n9RT0S.js` + `index-DntRIqoI.css`
-(commit to follow), deployed to `/var/www/nyan-web/` and
-`/opt/nyan/business_tools/web_next/`.
+(commit `a7192ed`), deployed to `/var/www/nyan-web/` and
+`/opt/nyan/business_tools/web_next/`; `https://web.nyaaa.moe/` verified serving it.
 
 ## Owner follow-up / notes
 
