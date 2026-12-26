@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch, apiRaw, ApiError } from '../api/client';
 import { useAuth } from '../api/auth';
-import { useOverviewQuery } from '../api/overview';
+import { useSharedOverview } from '../api/overview';
 import { Icon, type IconName } from '../components/Icon';
 import { useTheme, type AccentName, type DensityName, type ThemeName } from '../lib/theme';
 import { date, fmt, mskDateTime } from '../lib/format';
@@ -468,7 +468,7 @@ function ImportPanel({ pollMs = 1000 }: { pollMs?: number }) {
     () => ({ period: '30' as const, account: '', q: '', sort: 'recent', favorites: false, pins: [], offset: 0, ranking: false }),
     [],
   );
-  const overview = useOverviewQuery(overviewParams);
+  const overview = useSharedOverview(overviewParams);
   const accounts = overview.data?.accounts || [];
   const free = overview.data?.membership?.plan === 'free';
   const [accountId, setAccountId] = useState('');

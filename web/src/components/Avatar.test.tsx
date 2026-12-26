@@ -106,6 +106,17 @@ describe('Avatar', () => {
     expect(container.textContent).not.toMatch(/[…!×]/);
   });
 
+  it('does not request status while the account is unknown', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ items: {} }));
+    vi.stubGlobal('fetch', fetchMock);
+    renderAvatar({ chat_id: 5, account_id: 0 });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('stops polling after unmount', async () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ items: { '5': { state: 'pending', etag: null } } }));
     vi.stubGlobal('fetch', fetchMock);

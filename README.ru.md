@@ -11,7 +11,7 @@
 
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![Storage](https://img.shields.io/badge/storage-AES--256--GCM-5B7EC2?style=flat-square)](#хранение-и-приватность)
-[![Tests](https://img.shields.io/badge/tests-824_passed-2ea44f?style=flat-square)](#тесты)
+[![Tests](https://img.shields.io/badge/tests-853_passed-2ea44f?style=flat-square)](#тесты)
 [![License](https://img.shields.io/badge/license-MIT-2ea44f?style=flat-square)](LICENSE)
 
 <img src="docs/cover.png" alt="Обложка Nyan message" width="820" />
@@ -96,7 +96,15 @@ python -B -m pip install -r requirements-dev.txt
 python -B -W error::SyntaxWarning -m unittest discover -s tests
 ```
 
-`unittest` прогоняет 824 юнит- и интеграционных тестов без предупреждений. Браузерные проверки Playwright (`tests/smoke_archive_statistics.py`, `tests/browser_site_and_web_auth.py`) запускаются в [GitHub Actions](.github/workflows/ci.yml).
+`unittest` прогоняет 853 юнит- и интеграционных теста без предупреждений (один shell-тест деплоя пропускается на Windows-хостах без `bash`). У React-воркспейса свой набор Vitest (`cd web && npm test`, 83 теста) и продакшн-сборка (`npm run build` → `business_tools/web_next/`). Браузерные проверки Playwright (`tests/smoke_archive_statistics.py`, `tests/browser_site_and_web_auth.py`, `tests/browser_web_workspace.py`) запускаются на синтетических фикстурах или в [GitHub Actions](.github/workflows/ci.yml).
+
+## Домены
+
+| URL | Назначение |
+|---|---|
+| `https://nyaaa.moe` | Лендинг, SEO и публичные страницы |
+| `https://web.nyaaa.moe` | React-воркспейс (`web/` → `business_tools/web_next/`) |
+| `https://stats.nyaaa.moe` | Telegram Mini App и админ-панель владельца (legacy-клиент) |
 
 ## Структура
 
@@ -106,11 +114,13 @@ reliable.py, handler_errors.py         incoming_updates, outbox, повторы,
 message_crypto.py, erasure_guard.py    AES-256-GCM хранилище и журнал удалений
 billing*.py, payment_bot.py            Тарифы Free/Pro, Stars, Platega, веб-оплата
 web_auth.py, site_pages.py             Telegram Login, email OTP, лендинг, /pay
+web/                                   React + TypeScript воркспейс (Vite, CSS Modules, Vitest)
+business_tools/web_next/               Собранный React-бандл для web.nyaaa.moe
 business_tools/                        Статистика, архив, импорт JSON, карточки, API, Mini App
 admin_*.py, growth*.py, referrals.py   Панель владельца, воронки, когорты, рефералы
 storage_*.py, encrypted_backup.py      Очистка БД и зашифрованные бэкапы в Telegram
 profile_monitor/                       Опциональный закрытый мониторинг профилей (Telethon)
-scripts/, tests/, docs/                Утилиты, 824 тестов, документация
+scripts/, tests/, docs/                Утилиты, тесты, документация
 ```
 
 ## Документация

@@ -27,3 +27,8 @@ offsite-backup-state.json
 offsite-backup-state.tmp
 *.lnk
 *.lock
+
+# React web workspace (Vite)
+web/node_modules/
+web/.vite/
+web/coverage/

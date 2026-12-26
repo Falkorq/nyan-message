@@ -64,7 +64,7 @@ export function Avatar({
   const accountsKey = accounts.join(',');
   const item = useMemo(
     () =>
-      visible
+      visible && account > 0
         ? { key: `${account}:${chat.chat_id}`, account, chatId: chat.chat_id, accounts: accounts.length ? accounts : undefined }
         : null,
     // eslint-disable-next-line react-hooks/exhaustive-deps

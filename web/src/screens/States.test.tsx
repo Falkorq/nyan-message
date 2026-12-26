@@ -109,12 +109,6 @@ function renderOnboarding(options: { show?: boolean; needed?: boolean; localSeen
   const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), 'http://localhost');
     if (url.pathname === '/api/auth/me') return Promise.resolve(jsonResponse(authMe));
-    if (url.pathname === '/api/overview') {
-      return Promise.resolve(jsonResponse({
-        pro_onboarding_needed: options.needed ?? true,
-        membership: { plan: 'pro', pro_until: 0, complimentary: false },
-      }));
-    }
     if (url.pathname === '/api/pro-onboarding' && init?.method === 'POST') {
       return Promise.resolve(jsonResponse({ show: options.show ?? true }));
     }
@@ -122,6 +116,13 @@ function renderOnboarding(options: { show?: boolean; needed?: boolean; localSeen
   });
   vi.stubGlobal('fetch', fetchMock);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(['overview', 'chats', 'seed'], {
+    pages: [{
+      pro_onboarding_needed: options.needed ?? true,
+      membership: { plan: 'pro', pro_until: 0, complimentary: false },
+    }],
+    pageParams: [0],
+  });
   render(
     <QueryClientProvider client={client}>
       <AuthProvider>
@@ -168,15 +169,16 @@ describe('Pro onboarding', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('does nothing when pro_onboarding_needed is false', async () => {
+  it('does nothing when pro_onboarding_needed is false and never fetches overview itself', async () => {
     const { fetchMock } = renderOnboarding({ needed: false });
     await waitFor(() => {
-      expect(fetchMock.mock.calls.some(([input]) => String(input).startsWith('/api/overview'))).toBe(true);
+      expect(fetchMock.mock.calls.some(([input]) => String(input) === '/api/auth/me')).toBe(true);
     });
     await act(async () => {
       await Promise.resolve();
       await Promise.resolve();
     });
+    expect(fetchMock.mock.calls.some(([input]) => String(input).startsWith('/api/overview'))).toBe(false);
     expect(fetchMock.mock.calls.some(([input]) => String(input) === '/api/pro-onboarding')).toBe(false);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });

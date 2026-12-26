@@ -11,7 +11,7 @@ Includes a Telegram Mini App, browser workspace (`/app`), and encrypted SQLite s
 
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![Storage](https://img.shields.io/badge/storage-AES--256--GCM-5B7EC2?style=flat-square)](#storage-and-privacy)
-[![Tests](https://img.shields.io/badge/tests-824_passed-2ea44f?style=flat-square)](#tests)
+[![Tests](https://img.shields.io/badge/tests-853_passed-2ea44f?style=flat-square)](#tests)
 [![License](https://img.shields.io/badge/license-MIT-2ea44f?style=flat-square)](LICENSE)
 
 <img src="docs/cover.png" alt="Nyan message cover card" width="820" />
@@ -96,7 +96,15 @@ python -B -m pip install -r requirements-dev.txt
 python -B -W error::SyntaxWarning -m unittest discover -s tests
 ```
 
-`unittest` runs 824 unit and integration tests with warnings treated as errors. End-to-end Playwright checks (`tests/smoke_archive_statistics.py`, `tests/browser_site_and_web_auth.py`) run in [GitHub Actions](.github/workflows/ci.yml).
+`unittest` runs 853 unit and integration tests with warnings treated as errors (one shell deploy test is skipped on Windows hosts without `bash`). The React web workspace has its own Vitest suite (`cd web && npm test`, 83 tests) and production build (`npm run build` → `business_tools/web_next/`). End-to-end Playwright checks (`tests/smoke_archive_statistics.py`, `tests/browser_site_and_web_auth.py`, `tests/browser_web_workspace.py`) run against synthetic fixtures or in [GitHub Actions](.github/workflows/ci.yml).
+
+## Domains
+
+| URL | Role |
+|---|---|
+| `https://nyaaa.moe` | Landing, SEO and public pages |
+| `https://web.nyaaa.moe` | React web workspace (`web/` → `business_tools/web_next/`) |
+| `https://stats.nyaaa.moe` | Telegram Mini App and owner admin console (legacy client) |
 
 ## Project layout
 
@@ -106,11 +114,13 @@ reliable.py, handler_errors.py         incoming_updates, outbox, retry, quaranti
 message_crypto.py, erasure_guard.py    AES-256-GCM storage and deletion ledger
 billing*.py, payment_bot.py            Free/Pro plans, Stars, Platega, web checkout
 web_auth.py, site_pages.py             Telegram Login, email OTP, landing, /pay
+web/                                   React + TypeScript workspace (Vite, CSS Modules, Vitest)
+business_tools/web_next/               Built React bundle served on web.nyaaa.moe
 business_tools/                        Analytics, archive, JSON import, cards, web API, Mini App
 admin_*.py, growth*.py, referrals.py   Owner console, funnels, cohorts, referrals
 storage_*.py, encrypted_backup.py      Retention cleanup and encrypted offsite backups
 profile_monitor/                       Optional restricted Telethon profile watcher
-scripts/, tests/, docs/                Utilities, 824 tests, operator docs
+scripts/, tests/, docs/                Utilities, tests, operator docs
 ```
 
 ## Documentation

@@ -1,14 +1,35 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useAuth } from '../api/auth';
 import { apiFetch } from '../api/client';
 import type { OverviewResponse } from '../api/types';
 import { Sheet } from './Sheet';
 import styles from './ProOnboarding.module.css';
 
-const ONBOARDING_QUERY = ['overview', 'onboarding'];
+function overviewFromData(data: unknown): OverviewResponse | null {
+  if (!data || typeof data !== 'object') return null;
+  const pages = (data as { pages?: unknown }).pages;
+  if (Array.isArray(pages)) return (pages[0] as OverviewResponse) || null;
+  return data as OverviewResponse;
+}
 
+function findOverview(client: QueryClient): OverviewResponse | null {
+  let found: OverviewResponse | null = null;
+  for (const query of client.getQueryCache().getAll()) {
+    const key = query.queryKey;
+    if (!Array.isArray(key) || key[0] !== 'overview') continue;
+    const data = overviewFromData(query.state.data);
+    if (data && (data.pro_onboarding_needed !== undefined || data.membership)) found = data;
+  }
+  return found;
+}
+
+/**
+ * One-time Pro activation dialog. It subscribes to overview queries already
+ * loaded by the chats/analytics screens instead of issuing its own overview
+ * request, so opening settings or archive never spends the stats rate limit.
+ */
 export function ProOnboarding() {
   const { me } = useAuth();
   const navigate = useNavigate();
@@ -17,43 +38,44 @@ export function ProOnboarding() {
   const claimed = useRef<string | null>(null);
   const actor = me?.actor;
 
-  const query = useQuery<OverviewResponse>({
-    queryKey: ONBOARDING_QUERY,
-    queryFn: ({ signal }) =>
-      apiFetch<OverviewResponse>('/api/overview?ranking=0&period=30&account=&q=&sort=recent&pins=&favorites=0', { signal }),
-    enabled: Boolean(me?.authenticated && actor),
-    staleTime: 20_000,
-    retry: false,
-  });
+  const inspect = useCallback(
+    (data: OverviewResponse | null) => {
+      if (!actor || !data?.pro_onboarding_needed || data.membership?.plan !== 'pro') return;
+      if (claimed.current === String(actor)) return;
+      claimed.current = String(actor);
+      const key = 'nyan-pro-onboarding:' + actor;
+      let seen = false;
+      try {
+        seen = Boolean(localStorage.getItem(key));
+      } catch {
+        seen = false;
+      }
+      apiFetch<{ show?: boolean }>('/api/pro-onboarding', { method: 'POST' })
+        .then((result) => {
+          try {
+            localStorage.setItem(key, '1');
+          } catch {
+            // storage can be unavailable in private mode
+          }
+          if (!seen && result?.show) setOpen(true);
+        })
+        .catch(() => {
+          claimed.current = null;
+        });
+    },
+    [actor],
+  );
 
   useEffect(() => {
-    const data = query.data;
-    if (!actor || !data?.pro_onboarding_needed || data.membership?.plan !== 'pro') return;
-    if (claimed.current === String(actor)) return;
-    claimed.current = String(actor);
-    const key = 'nyan-pro-onboarding:' + actor;
-    let seen = false;
-    try {
-      seen = Boolean(localStorage.getItem(key));
-    } catch {
-      seen = false;
-    }
-    apiFetch<{ show?: boolean }>('/api/pro-onboarding', { method: 'POST' })
-      .then((result) => {
-        try {
-          localStorage.setItem(key, '1');
-        } catch {
-          // ignore storage errors
-        }
-        queryClient.setQueryData<OverviewResponse>(ONBOARDING_QUERY, (previous) =>
-          previous ? { ...previous, pro_onboarding_needed: false } : previous,
-        );
-        if (!seen && result?.show) setOpen(true);
-      })
-      .catch(() => {
-        claimed.current = null;
-      });
-  }, [actor, query.data, queryClient]);
+    if (!me?.authenticated || !actor) return;
+    inspect(findOverview(queryClient));
+    const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
+      if (event.type !== 'updated') return;
+      const key = event.query.queryKey;
+      if (Array.isArray(key) && key[0] === 'overview') inspect(findOverview(queryClient));
+    });
+    return unsubscribe;
+  }, [me?.authenticated, actor, queryClient, inspect]);
 
   const go = (path: string) => {
     setOpen(false);

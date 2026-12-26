@@ -404,7 +404,12 @@ export function ChatDetailPage() {
 
       <header className={styles.identity}>
         <Avatar
-          chat={{ chat_id: Number(chatId), account_id: account === 'all' ? 0 : Number(account), avatar_account_id: detail?.avatar_account_id, account_ids: detail?.account_ids }}
+          chat={{
+            chat_id: Number(chatId),
+            account_id: detail?.avatar_account_id ?? detail?.account_ids?.[0] ?? (account === 'all' ? 0 : Number(account)),
+            avatar_account_id: detail?.avatar_account_id,
+            account_ids: detail?.account_ids,
+          }}
           name={detail?.name || 'Чат'}
           size={56}
         />

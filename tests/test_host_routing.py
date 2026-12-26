@@ -1,9 +1,11 @@
 import hashlib
 import hmac
 import json
+import re
 import sqlite3
 import time
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlencode
 
@@ -128,6 +130,51 @@ class HostRoutingTests(unittest.IsolatedAsyncioTestCase):
         response = await self.get('/api/overview', host='web.nyaaa.moe')
         self.assertEqual(response.status, 401)
         self.assertIn('application/json', response.headers.get('Content-Type', ''))
+
+    async def test_built_web_next_bundle_and_serving(self):
+        root = Path(__file__).resolve().parent.parent
+        built = (root / 'business_tools' / 'web_next' / 'index.html').read_text(encoding='utf-8')
+        scripts = re.findall(r'<script[^>]*\bsrc="(/assets/index-[^"]+\.js)"', built)
+        styles = re.findall(r'<link[^>]*\bhref="(/assets/index-[^"]+\.css)"', built)
+        self.assertEqual(len(scripts), 1, built)
+        self.assertEqual(len(styles), 1, built)
+        self.assertIn('data-web-next', built)
+        self.assertNotRegex(built, r'<script(?![^>]*\bsrc=)[^>]*>\s*\S')
+        self.assertNotIn('sourceMappingURL', built)
+        self.assertNotIn(scripts[0] + '.map', built)
+
+        home = await self.get('/', host='web.nyaaa.moe')
+        body = await home.text()
+        self.assertIn('id="root"', body)
+        self.assertIn('/assets/index-', body)
+        self.assertIn(scripts[0], body)
+        self.assertIn(styles[0], body)
+
+        for url, kind in ((scripts[0], 'javascript'), (styles[0], 'css')):
+            response = await self.get(url, host='web.nyaaa.moe')
+            self.assertEqual(response.status, 200, url)
+            self.assertEqual(response.headers.get('Cache-Control'), 'public, max-age=31536000, immutable')
+            self.assertIn(kind, response.headers.get('Content-Type', ''))
+            self.assertGreater(len(await response.read()), 100)
+
+        deep = await self.get('/chats/42/deep', host='web.nyaaa.moe')
+        self.assertEqual(deep.status, 200)
+        self.assertIn('id="root"', await deep.text())
+        self.assertIn('/assets/index-', await deep.text())
+
+        font = await self.get('/inter-400.woff2', host='web.nyaaa.moe')
+        self.assertEqual(font.status, 200)
+        self.assertGreater(len(await font.read()), 1000)
+
+        for probe in ('/assets/../webapp.py', '/assets/%2e%2e/webapp.py', '/assets/..%2fwebapp.py', '/assets/nope.js'):
+            response = await self.get(probe, host='web.nyaaa.moe')
+            self.assertEqual(response.status, 404, probe)
+            self.assertNotIn(b'create_app', await response.read())
+
+        for asset in (scripts[0], styles[0]):
+            asset_path = root / 'business_tools' / 'web_next' / asset.lstrip('/')
+            self.assertTrue(asset_path.is_file(), asset)
+            self.assertFalse(Path(str(asset_path) + '.map').exists(), asset)
 
 
 if __name__ == '__main__':

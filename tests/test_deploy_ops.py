@@ -248,7 +248,7 @@ class DeployArtifactInvariantTests(unittest.TestCase):
         for rel in ('README.md', 'README.ru.md'):
             text = read_text(rel)
             self.assertNotIn('752', text)
-            self.assertIn('824', text)
+            self.assertIn('853', text)
             self.assertIn('95 MB' if rel == 'README.md' else '95 МБ', text)
             self.assertNotIn('128 MB', text)
             self.assertNotIn('128 МБ', text)

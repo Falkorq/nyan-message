@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { apiFetch, apiRaw } from '../api/client';
-import { isPeriod, useOverviewQuery, type Period } from '../api/overview';
+import { isPeriod, useSharedOverview, type Period } from '../api/overview';
 import type { Account, ChatRow, Pricing } from '../api/types';
 import { PeriodControl } from '../components/PeriodControl';
 import { Icon } from '../components/Icon';
@@ -95,7 +95,7 @@ export function CardsPage({ retryMs = 2000 }: { retryMs?: number } = {}) {
     }),
     [period, account],
   );
-  const overview = useOverviewQuery(overviewParams);
+  const overview = useSharedOverview(overviewParams);
   const accounts = (overview.data?.accounts || []) as Account[];
   const chats = (overview.data?.chats || []) as ChatRow[];
 

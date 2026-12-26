@@ -125,29 +125,53 @@ export function ActivityChart({ days, title = 'Активность по дня�
             {ownSegments.map((points, index) => (
               <path key={`area-${index}`} d={areaPath(points)} fill="url(#nyanOwnFill)" />
             ))}
-            {ownSegments.map((points, index) => (
-              <path
-                key={`own-${index}`}
-                d={linePath(points)}
-                fill="none"
-                stroke="var(--chart-own)"
-                strokeWidth="2.2"
-                strokeLinejoin="round"
-                strokeLinecap="round"
-              />
-            ))}
-            {peerSegments.map((points, index) => (
-              <path
-                key={`peer-${index}`}
-                d={linePath(points)}
-                fill="none"
-                stroke="var(--chart-peer)"
-                strokeWidth="2"
-                strokeDasharray="5 4"
-                strokeLinejoin="round"
-                strokeLinecap="round"
-              />
-            ))}
+            {ownSegments.map((points, index) =>
+              points.length === 1 ? (
+                <circle
+                  key={`own-dot-${index}`}
+                  cx={x(points[0].index)}
+                  cy={y(points[0].value)}
+                  r="4.5"
+                  fill="var(--chart-own)"
+                  stroke="var(--surface)"
+                  strokeWidth="2"
+                />
+              ) : (
+                <path
+                  key={`own-${index}`}
+                  d={linePath(points)}
+                  fill="none"
+                  stroke="var(--chart-own)"
+                  strokeWidth="2.2"
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                />
+              ),
+            )}
+            {peerSegments.map((points, index) =>
+              points.length === 1 ? (
+                <circle
+                  key={`peer-dot-${index}`}
+                  cx={x(points[0].index)}
+                  cy={y(points[0].value)}
+                  r="4.5"
+                  fill="var(--chart-peer)"
+                  stroke="var(--surface)"
+                  strokeWidth="2"
+                />
+              ) : (
+                <path
+                  key={`peer-${index}`}
+                  d={linePath(points)}
+                  fill="none"
+                  stroke="var(--chart-peer)"
+                  strokeWidth="2"
+                  strokeDasharray="5 4"
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                />
+              ),
+            )}
             {active !== null && activeRow ? (
               <g>
                 <line x1={x(active)} x2={x(active)} y1={PAD.top} y2={baseY} stroke="var(--muted)" strokeDasharray="3 3" opacity="0.6" />

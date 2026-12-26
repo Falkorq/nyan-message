@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { apiFetch } from './client';
 import type { OverviewResponse } from './types';
 
@@ -72,4 +72,39 @@ export function useOverviewQuery(params: OverviewParams, options?: { enabled?: b
     placeholderData: keepPreviousData,
     enabled: options?.enabled ?? true,
   });
+}
+
+export function findCachedOverview(client: QueryClient): OverviewResponse | null {
+  let found: OverviewResponse | null = null;
+  for (const query of client.getQueryCache().getAll()) {
+    const key = query.queryKey;
+    if (!Array.isArray(key) || key[0] !== 'overview') continue;
+    const raw = query.state.data as unknown;
+    let data: OverviewResponse | null = null;
+    if (raw && typeof raw === 'object' && Array.isArray((raw as { pages?: unknown }).pages)) {
+      data = ((raw as { pages: OverviewResponse[] }).pages[0]) || null;
+    } else if (raw && typeof raw === 'object') {
+      data = raw as OverviewResponse;
+    }
+    if (data && (data.accounts || data.membership || data.pro_onboarding_needed !== undefined)) found = data;
+  }
+  return found;
+}
+
+/**
+ * Screens that only need the account list / chat names (cards, import) reuse
+ * whatever overview is already cached in the SPA session instead of issuing
+ * another /api/overview request and spending the stats rate limit.
+ */
+export function useSharedOverview(params: OverviewParams, options?: { enabled?: boolean }) {
+  const client = useQueryClient();
+  const cached = findCachedOverview(client);
+  const query = useOverviewQuery(params, { enabled: !cached && (options?.enabled ?? true) });
+  return {
+    data: cached ?? query.data,
+    isLoading: !cached && query.isLoading,
+    isError: !cached && query.isError,
+    error: cached ? null : query.error,
+    refetch: query.refetch,
+  };
 }
