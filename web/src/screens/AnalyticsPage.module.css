@@ -54,6 +54,7 @@
 }
 
 .viewTabs {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -62,10 +63,16 @@
   border-radius: var(--radius-pill);
   background: var(--subtle);
   max-width: 100%;
-  overflow-x: auto;
+  overflow: hidden;
+}
+
+.viewIndicator {
+  border-radius: var(--radius-pill);
 }
 
 .viewTab {
+  position: relative;
+  z-index: 1;
   min-height: 40px;
   padding: 0 20px;
   border-radius: var(--radius-pill);
@@ -73,7 +80,7 @@
   font-size: 14px;
   font-weight: 600;
   white-space: nowrap;
-  transition: background 0.14s var(--ease), color 0.14s var(--ease);
+  transition: color 0.18s var(--ease);
 }
 
 .viewTab:hover {
@@ -81,9 +88,9 @@
 }
 
 .viewTabActive {
-  background: var(--accent);
+  background: transparent;
   color: var(--accent-ink);
-  box-shadow: 0 8px 20px -8px color-mix(in srgb, var(--accent) 70%, transparent);
+  box-shadow: none;
 }
 
 .stack {
@@ -439,8 +446,13 @@
     padding: 4px;
     border-radius: 999px;
     background: var(--m3-surface-container);
-    overflow: visible;
+    overflow: hidden;
     margin-bottom: 16px;
+  }
+
+  .viewIndicator {
+    background: var(--m3-primary);
+    box-shadow: none;
   }
 
   .viewTab {
@@ -452,7 +464,7 @@
   }
 
   .viewTabActive {
-    background: var(--m3-primary);
+    background: transparent;
     color: var(--m3-on-primary);
     box-shadow: none;
   }
@@ -522,6 +534,8 @@
 
   .mobileHeroAction {
     display: inline-flex;
+    align-items: center;
+    gap: 4px;
     margin-left: auto;
     color: inherit;
     font-size: 13px;

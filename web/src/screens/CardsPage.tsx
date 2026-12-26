@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { apiFetch, apiRaw } from '../api/client';
 import { isPeriod, useSharedOverview, type Period } from '../api/overview';
 import type { Account, ChatRow, Pricing } from '../api/types';
 import { PeriodControl } from '../components/PeriodControl';
+import { MobilePeriodPill } from '../components/MobilePeriodPill';
+import { useSegmentIndicator } from '../components/SegmentedIndicator';
 import { Icon } from '../components/Icon';
 import { Paywall } from '../components/Paywall';
 import { plural } from '../lib/format';
@@ -44,6 +46,7 @@ export function CardsPage({ retryMs = 2000 }: { retryMs?: number } = {}) {
   const account = searchParams.get('account') || 'all';
   const chatParam = searchParams.get('chat') || '';
   const [template, setTemplate] = useState<Template>('summary');
+  const templateIndicator = useSegmentIndicator(template === 'summary' ? 0 : 1);
   const [style, setStyle] = useState<CardStyle>('dark');
   const [palette, setPalette] = useState<Palette>('lavender');
   const [title, setTitle] = useState('Мои переписки');
@@ -267,11 +270,17 @@ export function CardsPage({ retryMs = 2000 }: { retryMs?: number } = {}) {
         <section className={styles.controls} aria-label="Настройки карточки">
           <div className={styles.field}>
             <span className={styles.label}>Шаблон</span>
-            <div className={styles.segmented} role="group" aria-label="Шаблон карточки">
-              <button type="button" aria-pressed={template === 'summary'} className={template === 'summary' ? `${styles.seg} ${styles.segActive}` : styles.seg} onClick={() => setTemplate('summary')}>
+            <div
+              className={styles.segmented}
+              role="group"
+              aria-label="Шаблон карточки"
+              ref={templateIndicator.ref as RefObject<HTMLDivElement>}
+            >
+              <span className={`segment-indicator ${styles.segIndicator}`} style={templateIndicator.style} aria-hidden="true" />
+              <button type="button" data-segment aria-pressed={template === 'summary'} className={template === 'summary' ? `${styles.seg} ${styles.segActive}` : styles.seg} onClick={() => setTemplate('summary')}>
                 Итоги
               </button>
-              <button type="button" aria-pressed={template === 'top'} className={template === 'top' ? `${styles.seg} ${styles.segActive}` : styles.seg} onClick={() => setTemplate('top')}>
+              <button type="button" data-segment aria-pressed={template === 'top'} className={template === 'top' ? `${styles.seg} ${styles.segActive}` : styles.seg} onClick={() => setTemplate('top')}>
                 Топ собеседников
               </button>
             </div>
@@ -309,7 +318,16 @@ export function CardsPage({ retryMs = 2000 }: { retryMs?: number } = {}) {
 
           <div className={styles.field}>
             <span className={styles.label}>Период</span>
-            <PeriodControl value={period} onChange={(value) => update('period', value === '30' ? null : value)} />
+            <div className={styles.periodWrap}>
+              <PeriodControl value={period} onChange={(value) => update('period', value === '30' ? null : value)} />
+            </div>
+            <div className={styles.mobilePeriod}>
+              <MobilePeriodPill
+                value={period}
+                onChange={(value) => update('period', value === '30' ? null : value)}
+                ariaLabel="Период карточки"
+              />
+            </div>
           </div>
 
           <div className={styles.row}>

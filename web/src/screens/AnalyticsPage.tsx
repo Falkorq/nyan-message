@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type RefObject } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { apiFetch } from '../api/client';
 import { isPeriod, type Period } from '../api/overview';
 import type { Account, ChatRow, OverviewResponse, Pricing } from '../api/types';
 import { PeriodControl } from '../components/PeriodControl';
+import { useSegmentIndicator } from '../components/SegmentedIndicator';
 import { MobileMore } from '../components/MobileMore';
 import { MobilePeriodPill } from '../components/MobilePeriodPill';
 import { Paywall } from '../components/Paywall';
@@ -64,6 +65,7 @@ export function AnalyticsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const viewRaw = searchParams.get('view');
   const view: View = isView(viewRaw) ? viewRaw : 'summary';
+  const viewIndicator = useSegmentIndicator(Math.max(0, VIEWS.findIndex((item) => item.value === view)));
   const periodRaw = searchParams.get('period');
   const period: Period = isPeriod(periodRaw) ? periodRaw : '30';
   const account = searchParams.get('account') || '';
@@ -226,12 +228,19 @@ export function AnalyticsPage() {
         </div>
       </header>
 
-      <div className={styles.viewTabs} role="tablist" aria-label="Раздел аналитики">
+      <div
+        className={styles.viewTabs}
+        role="tablist"
+        aria-label="Раздел аналитики"
+        ref={viewIndicator.ref as RefObject<HTMLDivElement>}
+      >
+        <span className={`segment-indicator ${styles.viewIndicator}`} style={viewIndicator.style} aria-hidden="true" />
         {VIEWS.map((item) => (
           <button
             key={item.value}
             type="button"
             role="tab"
+            data-segment
             aria-selected={view === item.value}
             className={view === item.value ? `${styles.viewTab} ${styles.viewTabActive}` : styles.viewTab}
             onClick={() => update({ view: item.value === 'summary' ? null : item.value })}
@@ -257,7 +266,10 @@ export function AnalyticsPage() {
                 <p className={styles.balance}>
                   <span><i className={styles.dotOwn} />Ты {pct(summary.own, summary.messages)} · {fmt(summary.own)}</span>
                   <span><i className={styles.dotPeer} />Собеседники {pct(summary.peer, summary.messages)} · {fmt(summary.peer)}</span>
-                  <Link to="/cards" className={styles.mobileHeroAction}>Создать карточку ↘</Link>
+                  <Link to="/cards" className={styles.mobileHeroAction}>
+                    Создать карточку
+                    <Icon name="arrow-right" size={15} />
+                  </Link>
                 </p>
               </section>
               <ActivityChart days={first.days || []} title="Общение по дням" />

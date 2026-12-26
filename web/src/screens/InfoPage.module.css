@@ -118,14 +118,64 @@
 
 @media (max-width: 639px) {
   .page {
-    padding: 16px 14px 28px;
+    max-width: 680px;
+    padding: 6px 20px 28px;
   }
 
   .grid {
     grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .head {
+    margin-bottom: 16px;
   }
 
   .head h1 {
-    font-size: 24px;
+    font-size: 32px;
+    line-height: 1.2;
+    letter-spacing: -1px;
+  }
+
+  .card {
+    padding: 22px 20px;
+    border: 0;
+    border-radius: 24px;
+    background: var(--m3-surface-container-low);
+  }
+
+  .card:first-child {
+    background: var(--m3-primary-container);
+    color: var(--m3-on-primary-container);
+  }
+
+  .card:first-child p {
+    color: inherit;
+  }
+
+  .card h2 {
+    font-size: 19px;
+  }
+
+  .card p {
+    font-size: 15px;
+  }
+
+  .links {
+    gap: 10px;
+  }
+
+  .linkCard {
+    min-height: 60px;
+    padding: 14px 18px;
+    border: 0;
+    border-radius: 20px;
+    background: var(--m3-surface-container-low);
+    color: var(--m3-on-surface);
+    font-size: 15px;
+  }
+
+  .linkCard strong {
+    font-size: 15px;
   }
 }

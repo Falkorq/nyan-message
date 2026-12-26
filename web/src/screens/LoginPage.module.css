@@ -167,22 +167,30 @@
 }
 
 .tabs {
+  position: relative;
   display: flex;
   gap: 4px;
   padding: 4px;
   margin-bottom: 22px;
   border-radius: var(--radius-pill);
   background: var(--subtle);
+  overflow: hidden;
+}
+
+.tabIndicator {
+  border-radius: var(--radius-pill);
 }
 
 .tab {
+  position: relative;
+  z-index: 1;
   flex: 1;
   min-height: 42px;
   border-radius: var(--radius-pill);
   color: var(--muted);
   font-size: 14px;
   font-weight: 600;
-  transition: background 0.14s var(--ease), color 0.14s var(--ease);
+  transition: color 0.18s var(--ease);
 }
 
 .tab:hover {
@@ -190,9 +198,9 @@
 }
 
 .tabActive {
-  background: var(--accent);
+  background: transparent;
   color: var(--accent-ink);
-  box-shadow: 0 8px 20px -8px color-mix(in srgb, var(--accent) 70%, transparent);
+  box-shadow: none;
 }
 
 .panel {

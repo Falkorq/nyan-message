@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type RefObject } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ApiError } from '../api/client';
 import {
@@ -9,6 +9,7 @@ import {
 import { Avatar } from '../components/Avatar';
 import { Icon } from '../components/Icon';
 import { MobileMore } from '../components/MobileMore';
+import { useSegmentIndicator } from '../components/SegmentedIndicator';
 import { Paywall } from '../components/Paywall';
 import { fmt, mskDateTime, plural } from '../lib/format';
 import styles from './Archive.module.css';
@@ -72,6 +73,7 @@ export function ArchivePage() {
 
   const query = useArchiveChatsQuery({ account, chat_q: urlQ, mode });
   const error = query.error as ApiError | null;
+  const modeIndicator = useSegmentIndicator(Math.max(0, MODES.findIndex((item) => item.value === mode)));
 
   if (error && (error.status === 403 || error.code === 'pro_required')) {
     return <Paywall />;
@@ -107,11 +109,18 @@ export function ArchivePage() {
             maxLength={200}
           />
         </label>
-        <div className={styles.modes} role="group" aria-label="Фильтр архива">
+        <div
+          className={styles.modes}
+          role="group"
+          aria-label="Фильтр архива"
+          ref={modeIndicator.ref as RefObject<HTMLDivElement>}
+        >
+          <span className={`segment-indicator ${styles.modeIndicator}`} style={modeIndicator.style} aria-hidden="true" />
           {MODES.map((item) => (
             <button
               key={item.value}
               type="button"
+              data-segment
               aria-pressed={mode === item.value}
               className={mode === item.value ? `${styles.mode} ${styles.modeActive}` : styles.mode}
               onClick={() => setMode(item.value)}

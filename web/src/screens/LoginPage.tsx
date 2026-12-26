@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../api/auth';
 import { apiFetch, ApiError } from '../api/client';
 import { Icon } from '../components/Icon';
+import { useSegmentIndicator } from '../components/SegmentedIndicator';
 import styles from './LoginPage.module.css';
 
 export function sanitizeNext(raw: string | null): string {
@@ -24,6 +25,7 @@ export function LoginPage() {
   const { me, loading: authLoading, loginMethods, refresh } = useAuth();
   const methods = authLoading ? null : loginMethods;
   const [tab, setTab] = useState<'telegram' | 'email'>('telegram');
+  const tabIndicator = useSegmentIndicator(tab === 'telegram' ? 0 : 1);
   const [error, setError] = useState(params.get('login_error') ? 'Ошибка входа через Telegram' : '');
   const [busy, setBusy] = useState(false);
   const [botChallenge, setBotChallenge] = useState<{ token: string; bot_url: string } | null>(null);
@@ -182,10 +184,17 @@ export function LoginPage() {
             <p className={styles.alert} role="alert">{error}</p>
           ) : null}
 
-          <div className={styles.tabs} role="tablist" aria-label="Способ входа">
+          <div
+            className={styles.tabs}
+            role="tablist"
+            aria-label="Способ входа"
+            ref={tabIndicator.ref as RefObject<HTMLDivElement>}
+          >
+            <span className={`segment-indicator ${styles.tabIndicator}`} style={tabIndicator.style} aria-hidden="true" />
             <button
               type="button"
               role="tab"
+              data-segment
               aria-selected={tab === 'telegram'}
               className={tab === 'telegram' ? `${styles.tab} ${styles.tabActive}` : styles.tab}
               onClick={() => { setTab('telegram'); setError(''); }}
@@ -195,6 +204,7 @@ export function LoginPage() {
             <button
               type="button"
               role="tab"
+              data-segment
               aria-selected={tab === 'email'}
               className={tab === 'email' ? `${styles.tab} ${styles.tabActive}` : styles.tab}
               onClick={() => { setTab('email'); setError(''); }}

@@ -1,28 +1,32 @@
 .control {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 2px;
   padding: 3px;
   background: var(--subtle);
-  border-radius: 10px;
+  border-radius: 12px;
   max-width: 100%;
-  overflow-x: auto;
-  scrollbar-width: none;
+  overflow: hidden;
 }
 
-.control::-webkit-scrollbar {
-  display: none;
+.indicator {
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
 }
 
 .option {
+  position: relative;
+  z-index: 1;
   min-height: 32px;
-  padding: 0 11px;
-  border-radius: 8px;
+  padding: 0 9px;
+  border-radius: 9px;
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
-  transition: background 0.14s var(--ease), color 0.14s var(--ease);
+  transition: color 0.18s var(--ease);
 }
 
 .option:hover {
@@ -30,7 +34,7 @@
 }
 
 .active {
-  background: var(--surface);
+  background: transparent;
   color: var(--accent);
-  box-shadow: var(--shadow);
+  box-shadow: none;
 }

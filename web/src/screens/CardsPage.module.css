@@ -67,28 +67,55 @@
 }
 
 .segmented {
+  position: relative;
   display: inline-flex;
   gap: 4px;
   padding: 4px;
   border-radius: var(--radius-pill);
   background: var(--subtle);
+  overflow: hidden;
+}
+
+.segIndicator {
+  border-radius: var(--radius-pill);
 }
 
 .seg {
+  position: relative;
+  z-index: 1;
   flex: 1;
   min-height: 34px;
   padding: 0 12px;
-  border-radius: 8px;
+  border-radius: var(--radius-pill);
   color: var(--muted);
   font-size: 12.5px;
   font-weight: 600;
   white-space: nowrap;
+  transition: color 0.18s var(--ease);
 }
 
 .segActive {
-  background: var(--accent);
+  background: transparent;
   color: var(--accent-ink);
-  box-shadow: 0 8px 18px -8px color-mix(in srgb, var(--accent) 70%, transparent);
+  box-shadow: none;
+}
+
+.periodWrap {
+  min-width: 0;
+}
+
+.periodWrap :global([role='group']) {
+  flex-wrap: wrap;
+  overflow: visible;
+  row-gap: 4px;
+}
+
+.periodWrap :global([role='group']) button:last-child {
+  flex: 1 0 100%;
+}
+
+.mobilePeriod {
+  display: none;
 }
 
 .input,
@@ -320,21 +347,152 @@
 
 @media (max-width: 639px) {
   .page {
-    padding: 16px 14px 28px;
+    max-width: 680px;
+    padding: 6px 20px 28px;
+  }
+
+  .head {
+    margin-bottom: 14px;
+  }
+
+  .head h1 {
+    font-size: 32px;
+    line-height: 1.2;
+    letter-spacing: -1px;
+  }
+
+  .layout {
+    gap: 16px;
   }
 
   .controls {
-    padding: 16px 14px;
+    gap: 16px;
+    padding: 22px 20px;
+    background: var(--m3-surface-container-low);
+    border: 0;
+    border-radius: 28px;
+  }
+
+  .label {
+    color: var(--m3-on-surface-variant);
+    font-size: 14px;
   }
 
   .row {
     flex-direction: column;
-    gap: 14px;
+    align-items: stretch;
+    gap: 16px;
+  }
+
+  .segmented {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    padding: 4px;
+    background: var(--m3-surface-container);
+  }
+
+  .segIndicator {
+    background: var(--m3-primary);
+    box-shadow: none;
+  }
+
+  .seg {
+    min-height: 48px;
+    padding: 0 8px;
+    border-radius: 999px;
+    font-size: 13.5px;
+  }
+
+  .segActive {
+    color: var(--m3-on-primary);
+  }
+
+  .periodWrap {
+    display: none;
+  }
+
+  .mobilePeriod {
+    display: block;
+  }
+
+  .input,
+  .select {
+    height: 52px;
+    padding: 0 16px;
+    border: 1px solid var(--m3-outline);
+    border-radius: 16px;
+    background: transparent;
+    font-size: 16px;
+  }
+
+  .select {
+    padding-right: 36px;
+  }
+
+  .privacy {
+    gap: 12px 20px;
+    padding-top: 14px;
+    border-top: 1px solid var(--m3-outline-variant);
+  }
+
+  .privacy legend {
+    color: var(--m3-on-surface-variant);
+    font-size: 14px;
+  }
+
+  .check {
+    min-height: 44px;
+    color: var(--m3-on-surface);
+    font-size: 15px;
+  }
+
+  .check input {
+    width: 22px;
+    height: 22px;
+    accent-color: var(--m3-primary);
+  }
+
+  .primaryButton {
+    min-height: 52px;
+    border-radius: 999px;
+    background: var(--m3-primary);
+    color: var(--m3-on-primary);
+    font-size: 15px;
+    font-weight: 700;
   }
 
   .previewFrame {
-    min-height: 280px;
-    padding: 12px;
+    min-height: 240px;
+    padding: 14px;
+    border: 0;
+    border-radius: 28px;
+    background: var(--m3-surface-container-low);
+  }
+
+  .placeholder p {
+    font-size: 16px;
+  }
+
+  .status {
+    border-radius: 20px;
+    background: var(--m3-surface-container);
+    font-size: 14px;
+  }
+
+  .actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .secondaryButton {
+    min-height: 48px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--m3-secondary-container);
+    color: var(--m3-on-secondary-container);
+    font-size: 14px;
   }
 
   .stateWrap {

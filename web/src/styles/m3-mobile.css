@@ -258,4 +258,20 @@
   .m3-more-menu button:hover {
     background: var(--m3-surface-highest);
   }
+
+  .m3-more[open] .m3-more-menu {
+    transform-origin: top right;
+    animation: m3-menu-in 0.16s cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  @keyframes m3-menu-in {
+    from {
+      opacity: 0;
+      transform: translateY(-6px) scale(0.96);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
 }

@@ -98,16 +98,23 @@
 }
 
 .tabs {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 4px;
   padding: 4px;
   border-radius: var(--radius-pill);
   background: var(--subtle);
+  overflow: hidden;
+}
+
+.tabIndicator {
+  border-radius: var(--radius-pill);
 }
 
 .tab {
   position: relative;
+  z-index: 1;
   min-height: 40px;
   padding: 0 20px;
   color: var(--muted);
@@ -115,7 +122,7 @@
   font-weight: 600;
   border-radius: var(--radius-pill);
   white-space: nowrap;
-  transition: background 0.14s var(--ease), color 0.14s var(--ease);
+  transition: color 0.18s var(--ease);
 }
 
 .tab:hover {
@@ -123,9 +130,9 @@
 }
 
 .tabActive {
-  background: var(--accent);
+  background: transparent;
   color: var(--accent-ink);
-  box-shadow: 0 8px 20px -8px color-mix(in srgb, var(--accent) 70%, transparent);
+  box-shadow: none;
 }
 
 .controls {
@@ -148,26 +155,37 @@
 }
 
 .sideControl {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 2px;
   padding: 3px;
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--subtle);
+  overflow: hidden;
+}
+
+.sideIndicator {
+  border-radius: 9px;
+  background: var(--accent-soft);
+  box-shadow: none;
 }
 
 .sideOption {
+  position: relative;
+  z-index: 1;
   min-height: 32px;
   padding: 0 10px;
-  border-radius: 8px;
+  border-radius: 9px;
   color: var(--muted);
   font-size: 12.5px;
   font-weight: 600;
   white-space: nowrap;
+  transition: color 0.18s var(--ease);
 }
 
 .sideActive {
-  background: var(--accent-soft);
+  background: transparent;
   color: var(--accent);
 }
 
@@ -654,8 +672,14 @@
   }
 
   .actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     width: 100%;
     gap: 8px;
+  }
+
+  .action {
+    justify-content: center;
   }
 
   .action {
@@ -713,6 +737,11 @@
     overflow: visible;
   }
 
+  .tabIndicator {
+    background: var(--m3-primary);
+    box-shadow: none;
+  }
+
   .tab {
     min-height: 48px;
     padding: 0 10px;
@@ -721,7 +750,7 @@
   }
 
   .tabActive {
-    background: var(--m3-primary);
+    background: transparent;
     color: var(--m3-on-primary);
     box-shadow: none;
   }
@@ -749,6 +778,10 @@
     background: var(--m3-surface-container);
   }
 
+  .sideIndicator {
+    background: var(--m3-primary-container);
+  }
+
   .sideOption {
     min-height: 44px;
     padding: 0 14px;
@@ -757,7 +790,7 @@
   }
 
   .sideActive {
-    background: var(--m3-primary-container);
+    background: transparent;
     color: var(--m3-on-primary-container);
   }
 

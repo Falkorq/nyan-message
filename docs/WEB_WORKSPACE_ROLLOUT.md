@@ -162,11 +162,39 @@ component skins for `max-width: 639px`:
   the Mini App); refresh button in the brand row.
 - `tests/browser_web_workspace.py` now asserts the Mini App top-bar rule per screen.
 
-Verification: Vitest 84 tests OK, build `index-COTbMaJV.js` +
-`index-VCWCJDFo.css`, Playwright matrix 11 viewport/theme cases × 13 screens OK
-(`outputs/web-m3-final/`), Python suite 853 tests OK (1 skipped). Bundle deployed to
-`/var/www/nyan-web/` and `/opt/nyan/business_tools/web_next/` on the VPS and verified
-via `https://web.nyaaa.moe/` (commit `7ba2423`).
+## Motion & icon polish pass 2026-12-26 ~18:30 MSK
+
+Feedback: icons looked wrong, there were no animations, crooked elements and broken
+layout in some screens. Fixes:
+
+- **Icons**: replaced hand-drawn stroke icons with Material Symbols Outlined
+  (`web/src/components/Icon.tsx`, paths from `business_tools/web/icons.svg` and the
+  official Material Symbols release, Apache-2.0) — the same icon set as the Mini App.
+- **Motion** (`web/src/styles/motion.css` + `SegmentedIndicator.tsx`):
+  - M3 ripple on every button/link/summary/tab via a single `pointerdown` handler
+    (disabled for `prefers-reduced-motion`), press scale, shorter state transitions.
+  - Sliding segment indicators (300ms M3 Expressive easing) in: desktop rail, mobile
+    dock, period controls, analytics tabs, chat tabs and author chips, archive modes,
+    login tabs, cards template, settings nav.
+  - Page enter transition on route change, `<details>` menu animation, chart and
+    avatar fade-in (sheet transitions already present).
+- **Layout fixes**:
+  - Desktop rail widened to 88px so «Карточки» / «О данных» no longer touch the pill
+    edges.
+  - Cards: mobile form rebuilt (full-width 52px inputs/selects, period pill instead of
+    clipped segmented control, 2-column preview actions); desktop period control wraps
+    «Прошлый месяц» to a second full-width row instead of clipping it.
+  - Chat detail mobile actions are a 2×2 grid (no lone wrapped/cut button); hero action
+    uses a Material arrow instead of a text glyph.
+  - «О данных» mobile cards/links restyled to M3 containers without borders.
+  - Settings default panel is «Уведомления», mobile nav indicator works across two rows.
+
+Verification: Vitest 84 tests OK, Python suite `Ran 853 tests ... OK (skipped=1)`,
+Playwright matrix 11 viewport/theme cases × 13 screens OK, motion verified in a
+`prefers-reduced-motion: no-preference` browser (ripple spans, indicator transforms,
+page-in animation). Final build `index-D-n9RT0S.js` + `index-DntRIqoI.css`
+(commit to follow), deployed to `/var/www/nyan-web/` and
+`/opt/nyan/business_tools/web_next/`.
 
 ## Owner follow-up / notes
 

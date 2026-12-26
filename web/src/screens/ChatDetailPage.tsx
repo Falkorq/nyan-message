@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode, type RefObject } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ApiError } from '../api/client';
 import { isPeriod, periodLabel, type Period } from '../api/overview';
@@ -16,6 +16,7 @@ import { Avatar } from '../components/Avatar';
 import { Icon } from '../components/Icon';
 import { ActivityChart } from '../components/ActivityChart';
 import { PeriodControl } from '../components/PeriodControl';
+import { useSegmentIndicator } from '../components/SegmentedIndicator';
 import { MobilePeriodPill } from '../components/MobilePeriodPill';
 import { buildChatCsv, csvFileSummary, downloadCsv } from '../lib/csv';
 import { Paywall } from '../components/Paywall';
@@ -302,6 +303,8 @@ export function ChatDetailPage() {
 
   const query = useChatDetailQuery({ chatId, account, period, side, tab, page });
   const detail = query.data;
+  const tabIndicator = useSegmentIndicator(Math.max(0, DETAIL_TABS.findIndex((item) => item.value === tab)));
+  const sideIndicator = useSegmentIndicator(Math.max(0, SIDE_OPTIONS.findIndex((item) => item.value === side)));
 
   const update = (patch: Record<string, string | null>) => {
     setSearchParams(
@@ -413,12 +416,19 @@ export function ChatDetailPage() {
       </header>
 
       <div className={styles.toolbar}>
-        <div className={styles.tabs} role="tablist" aria-label="Разделы статистики чата">
+        <div
+          className={styles.tabs}
+          role="tablist"
+          aria-label="Разделы статистики чата"
+          ref={tabIndicator.ref as RefObject<HTMLDivElement>}
+        >
+          <span className={`segment-indicator ${styles.tabIndicator}`} style={tabIndicator.style} aria-hidden="true" />
           {DETAIL_TABS.map((item) => (
             <button
               key={item.value}
               type="button"
               role="tab"
+              data-segment
               aria-selected={tab === item.value}
               className={tab === item.value ? `${styles.tab} ${styles.tabActive}` : styles.tab}
               onClick={() => update({ section: item.value === 'overview' ? null : item.value })}
@@ -440,11 +450,18 @@ export function ChatDetailPage() {
             />
           </div>
           <span className={styles.controlLabel}>Автор</span>
-          <div className={styles.sideControl} role="group" aria-label="Автор сообщений">
+          <div
+            className={styles.sideControl}
+            role="group"
+            aria-label="Автор сообщений"
+            ref={sideIndicator.ref as RefObject<HTMLDivElement>}
+          >
+            <span className={`segment-indicator ${styles.sideIndicator}`} style={sideIndicator.style} aria-hidden="true" />
             {SIDE_OPTIONS.map((item) => (
               <button
                 key={item.value}
                 type="button"
+                data-segment
                 aria-pressed={side === item.value}
                 className={side === item.value ? `${styles.sideOption} ${styles.sideActive}` : styles.sideOption}
                 onClick={() => update({ side: item.value === 'both' ? null : item.value })}

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type RefObject } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch, apiRaw, ApiError } from '../api/client';
@@ -6,6 +6,7 @@ import { useAuth } from '../api/auth';
 import { useSharedOverview } from '../api/overview';
 import { Icon, type IconName } from '../components/Icon';
 import { MobileMore } from '../components/MobileMore';
+import { useSegmentIndicator } from '../components/SegmentedIndicator';
 import { useTheme, type AccentName, type DensityName, type ThemeName } from '../lib/theme';
 import { date, fmt, mskDateTime } from '../lib/format';
 import styles from './Settings.module.css';
@@ -681,6 +682,7 @@ function MobileProCard() {
 export function SettingsPage({ importPollMs = 1000 }: { importPollMs?: number } = {}) {
   const { panel: panelRaw } = useParams();
   const panel: PanelKey = isPanel(panelRaw) ? panelRaw : 'notifications';
+  const panelIndicator = useSegmentIndicator(Math.max(0, PANELS.findIndex((item) => item.key === panel)));
 
   return (
     <div className={styles.page}>
@@ -694,15 +696,21 @@ export function SettingsPage({ importPollMs = 1000 }: { importPollMs?: number } 
       <MobileProCard />
 
       <div className={styles.layout}>
-        <nav className={styles.nav} aria-label="Разделы настроек">
+        <nav
+          className={styles.nav}
+          aria-label="Разделы настроек"
+          ref={panelIndicator.ref as RefObject<HTMLElement>}
+        >
+          <span className={`segment-indicator ${styles.navIndicator}`} style={panelIndicator.style} aria-hidden="true" />
           {PANELS.map((item) => (
             <Link
               key={item.key}
               to={`/settings/${item.key}`}
+              data-segment
               className={panel === item.key ? `${styles.navLink} ${styles.navLinkActive}` : styles.navLink}
               aria-current={panel === item.key ? 'page' : undefined}
             >
-              <Icon name={item.icon} size={17} />
+              <Icon name={item.icon} size={18} />
               <span>{item.label}</span>
             </Link>
           ))}
