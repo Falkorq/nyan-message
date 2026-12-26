@@ -74,8 +74,8 @@ export type Pagination = {
 };
 
 export type SeriesDay = {
-  day?: string;
-  date?: string;
+  day?: number | string;
+  date?: number | string;
   own?: number | null;
   peer?: number | null;
   [key: string]: unknown;
