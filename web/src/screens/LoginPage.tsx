@@ -1,17 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useAuth } from '../api/auth';
 import { apiFetch, ApiError } from '../api/client';
 import { Icon } from '../components/Icon';
 import styles from './LoginPage.module.css';
-
-type LoginMethods = {
-  bot_username?: string;
-  telegram_login_enabled?: boolean;
-  smtp_configured?: boolean;
-  email_login_enabled?: boolean;
-};
-
-type MeResponse = LoginMethods & { authenticated: boolean };
 
 export function sanitizeNext(raw: string | null): string {
   if (!raw) return '/chats';
@@ -29,8 +21,9 @@ export function LoginPage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const next = sanitizeNext(params.get('next'));
+  const { me, loading: authLoading, loginMethods, refresh } = useAuth();
+  const methods = authLoading ? null : loginMethods;
   const [tab, setTab] = useState<'telegram' | 'email'>('telegram');
-  const [methods, setMethods] = useState<LoginMethods | null>(null);
   const [error, setError] = useState(params.get('login_error') ? 'Не удалось войти через Telegram. Попробуй ещё раз или войди через бота.' : '');
   const [busy, setBusy] = useState(false);
   const [botChallenge, setBotChallenge] = useState<{ token: string; bot_url: string } | null>(null);
@@ -51,28 +44,8 @@ export function LoginPage() {
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
-    apiFetch<MeResponse>('/api/auth/me')
-      .then((me) => {
-        if (cancelled) return;
-        if (me.authenticated) {
-          navigate(next, { replace: true });
-          return;
-        }
-        setMethods({
-          bot_username: me.bot_username,
-          telegram_login_enabled: Boolean(me.telegram_login_enabled),
-          smtp_configured: Boolean(me.smtp_configured || me.email_login_enabled),
-          email_login_enabled: Boolean(me.email_login_enabled),
-        });
-      })
-      .catch((err) => {
-        if (!cancelled) setError(errorText(err));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [navigate, next]);
+    if (!authLoading && me?.authenticated) navigate(next, { replace: true });
+  }, [authLoading, me?.authenticated, navigate, next]);
 
   useEffect(() => {
     const slot = widgetSlot.current;
@@ -95,6 +68,18 @@ export function LoginPage() {
         const res = await apiFetch<{ status: string }>('/api/auth/telegram/poll', { query: { token } });
         if (!alive.current) return;
         if (res.status === 'authenticated') {
+          // Update the shared AuthProvider before navigating: RequireAuth reads
+          // its state, and without this refresh it would bounce straight back
+          // to /login, remount this page and loop on /api/auth/me (screen flicker).
+          try {
+            await refresh();
+          } catch (err) {
+            if (!alive.current) return;
+            setError(errorText(err));
+            setBusy(false);
+            return;
+          }
+          if (!alive.current) return;
           navigate(next, { replace: true });
           return;
         }
@@ -159,6 +144,7 @@ export function LoginPage() {
     setBusy(true);
     try {
       await apiFetch('/api/auth/email/login/verify', { method: 'POST', body: { email: pendingEmail, code: code.trim() } });
+      await refresh();
       navigate(next, { replace: true });
     } catch (err) {
       setError(errorText(err));

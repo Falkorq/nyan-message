@@ -19,7 +19,7 @@ Run from `web/`:
 ```bash
 npm install
 npm run dev      # Vite dev server, proxies /api, /pay and /payments to 127.0.0.1:8080
-npm test         # Vitest (jsdom), 83 tests
+npm test         # Vitest (jsdom), 84 tests
 npm run build    # tsc --noEmit && vite build -> ../business_tools/web_next/
 ```
 

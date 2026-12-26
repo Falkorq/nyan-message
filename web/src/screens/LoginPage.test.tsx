@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AuthProvider } from '../api/auth';
+import { RequireAuth } from '../router';
 import { LoginPage } from './LoginPage';
 
 function jsonResponse(body: unknown, status = 200) {
@@ -14,13 +16,15 @@ function Target() {
 
 function renderLogin(path = '/login') {
   return render(
-    <MemoryRouter initialEntries={[path]}>
-      <Routes>
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="/chats" element={<Target />} />
-        <Route path="/pay" element={<Target />} />
-      </Routes>
-    </MemoryRouter>,
+    <AuthProvider>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/chats" element={<Target />} />
+          <Route path="/pay" element={<Target />} />
+        </Routes>
+      </MemoryRouter>
+    </AuthProvider>,
   );
 }
 
@@ -30,6 +34,14 @@ const anonymous = {
   telegram_login_enabled: true,
   smtp_configured: true,
   email_login_enabled: true,
+};
+
+const authenticated = {
+  ...anonymous,
+  authenticated: true,
+  actor: 7,
+  owner: 7,
+  csrf_token: 'csrf-7',
 };
 
 afterEach(() => {
@@ -58,16 +70,18 @@ describe('LoginPage', () => {
     await waitFor(() => expect(screen.getByText('target:/pay?provider=platega')).toBeInTheDocument());
   });
 
-  it('starts bot login, polls and navigates on authenticated', async () => {
+  it('starts bot login, polls, refreshes auth state and navigates on authenticated', async () => {
     vi.useFakeTimers();
     vi.stubGlobal('open', vi.fn());
+    let authed = false;
     const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
-      if (url === '/api/auth/me') return Promise.resolve(jsonResponse(anonymous));
+      if (url === '/api/auth/me') return Promise.resolve(jsonResponse(authed ? authenticated : anonymous));
       if (url === '/api/auth/telegram/start' && init?.method === 'POST') {
         return Promise.resolve(jsonResponse({ token: 'tok1', bot_url: 'https://t.me/nyan_bot?start=login_tok1' }));
       }
       if (url === '/api/auth/telegram/poll?token=tok1') {
+        authed = true;
         return Promise.resolve(jsonResponse({ status: 'authenticated' }));
       }
       return Promise.reject(new Error('unexpected ' + url));
@@ -89,20 +103,77 @@ describe('LoginPage', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2000);
       await Promise.resolve();
+      await Promise.resolve();
     });
     expect(screen.getByText('target:/pay')).toBeInTheDocument();
+    const meCalls = fetchMock.mock.calls.filter(([url]) => String(url) === '/api/auth/me').length;
+    expect(meCalls).toBe(2);
+  });
+
+  it('does not bounce back to login after bot login when the protected route checks auth', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('open', vi.fn());
+    let authed = false;
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === '/api/auth/me') return Promise.resolve(jsonResponse(authed ? authenticated : anonymous));
+      if (url === '/api/auth/telegram/start' && init?.method === 'POST') {
+        return Promise.resolve(jsonResponse({ token: 'tok3', bot_url: 'https://t.me/nyan_bot?start=login_tok3' }));
+      }
+      if (url === '/api/auth/telegram/poll?token=tok3') {
+        authed = true;
+        return Promise.resolve(jsonResponse({ status: 'authenticated' }));
+      }
+      return Promise.reject(new Error('unexpected ' + url));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/login?next=%2Fchats']}>
+          <Routes>
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/chats" element={<RequireAuth><div>chats-protected</div></RequireAuth>} />
+          </Routes>
+        </MemoryRouter>
+      </AuthProvider>,
+    );
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Войти через бота' }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByText('chats-protected')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Вход/i })).not.toBeInTheDocument();
+    const meCalls = fetchMock.mock.calls.filter(([url]) => String(url) === '/api/auth/me').length;
+    expect(meCalls).toBe(2);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10000);
+    });
+    expect(screen.getByText('chats-protected')).toBeInTheDocument();
+    expect(fetchMock.mock.calls.filter(([url]) => String(url) === '/api/auth/me').length).toBe(2);
   });
 
   it('supports email start and verify', async () => {
+    let authed = false;
     const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
-      if (url === '/api/auth/me') return Promise.resolve(jsonResponse(anonymous));
+      if (url === '/api/auth/me') return Promise.resolve(jsonResponse(authed ? authenticated : anonymous));
       if (url === '/api/auth/email/login/start') {
         expect(JSON.parse(String(init?.body))).toEqual({ email: 'user@example.com' });
         return Promise.resolve(jsonResponse({ ok: true }));
       }
       if (url === '/api/auth/email/login/verify') {
         expect(JSON.parse(String(init?.body))).toEqual({ email: 'user@example.com', code: '123456' });
+        authed = true;
         return Promise.resolve(jsonResponse({ ok: true }));
       }
       return Promise.reject(new Error('unexpected ' + url));
@@ -117,6 +188,7 @@ describe('LoginPage', () => {
     fireEvent.change(screen.getByLabelText('Код из письма'), { target: { value: '123456' } });
     fireEvent.click(screen.getByRole('button', { name: 'Подтвердить' }));
     await waitFor(() => expect(screen.getByText('target:/chats?period=7')).toBeInTheDocument());
+    expect(fetchMock.mock.calls.filter(([url]) => String(url) === '/api/auth/me').length).toBe(2);
   });
 
   it('shows login_error message', async () => {

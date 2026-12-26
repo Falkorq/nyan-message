@@ -84,6 +84,22 @@ Production rollout of the domain split and the React web workspace
 - `https://stats.nyaaa.moe/`, `/app`, `/pay`, `/payments/return`, `/login` → 200 (legacy Mini App intact; `/app` contains `nyan-build`).
 - Real browser opened `https://web.nyaaa.moe/login` and `https://web.nyaaa.moe/pay`: SPA rendered, CSP applied. The only console error is Cloudflare's own injected inline bot-detection script (`/cdn-cgi/challenge-platform/...`) being blocked by `script-src 'self' https://telegram.org` — harmless, no page functionality affected.
 
+## Hotfix 2026-12-26 ~17:15 MSK — login flicker / `/api/auth/me` loop
+
+After rollout, bot login (and email OTP) could enter a redirect loop: `LoginPage`
+navigated to `/chats` after the poll returned `authenticated`, but `AuthProvider`
+still held the stale anonymous `me`, so `RequireAuth` bounced back to
+`/login?next=%2Fchats`. `LoginPage` remounted every ~110 ms and re-fetched
+`/api/auth/me` (~500 calls/min per tab); the screen flickered until a full reload.
+
+Fix (`web/src/screens/LoginPage.tsx`): the page now consumes the shared
+`AuthProvider` state (`me`, `loading`, `loginMethods`) instead of a private
+`/api/auth/me` copy, and calls `await refresh()` before navigating after bot poll
+or email verification, so `RequireAuth` sees `authenticated:true` immediately.
+Regression tests: `LoginPage.test.tsx` covers the bot flow through `RequireAuth`
+(2 `/api/auth/me` calls, no bounce) and email verify refresh. Build:
+`index-DIWV01wO.js` + `index-DXP8g-PG.css`, deployed to both `web_next` copies.
+
 ## Owner follow-up / notes
 
 - **Telegram Login Widget**: add `web.nyaaa.moe` in BotFather (`/setdomain`) for `@nya_app` (and keep `stats.nyaaa.moe` if the widget was configured there). Until then the widget on `web.nyaaa.moe` may refuse the domain; bot one-tap login and Telegram link still work.
