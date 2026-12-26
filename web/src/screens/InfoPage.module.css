@@ -1,0 +1,130 @@
+.page {
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 26px 30px 48px;
+}
+
+.head {
+  margin-bottom: 20px;
+}
+
+.eyebrow {
+  margin-bottom: 4px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.head h1 {
+  font-size: 28px;
+  letter-spacing: -0.028em;
+  line-height: 1.15;
+}
+
+.subtitle {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.card {
+  padding: 18px 20px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+
+.card:first-child {
+  grid-column: 1 / -1;
+}
+
+.card h2 {
+  font-size: 15px;
+  margin-bottom: 6px;
+}
+
+.card p {
+  color: var(--text-2);
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+.links {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.linkCard {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 14px 15px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  color: var(--accent);
+  transition: border-color 0.14s var(--ease), background 0.14s var(--ease);
+}
+
+.linkCard:hover {
+  border-color: var(--accent-soft-2);
+  background: var(--accent-soft);
+}
+
+.linkCard span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.linkCard strong {
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.linkCard small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.note {
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+@media (max-width: 1023px) {
+  .page {
+    padding: 20px 20px 36px;
+  }
+
+  .links {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 639px) {
+  .page {
+    padding: 16px 14px 28px;
+  }
+
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .head h1 {
+    font-size: 24px;
+  }
+}
