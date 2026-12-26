@@ -1,6 +1,7 @@
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { DOCK_ITEMS, NAV_ITEMS } from './nav';
 import { Icon } from './Icon';
+import { AvatarStatusProvider } from '../api/avatars';
 import { LegacyHashRedirect } from './LegacyHashRedirect';
 import styles from './AppShell.module.css';
 
@@ -75,7 +76,9 @@ export function AppShell() {
       <div className={styles.workspace}>
         <TopBar />
         <main id="main" className={styles.main}>
-          <Outlet />
+          <AvatarStatusProvider>
+            <Outlet />
+          </AvatarStatusProvider>
         </main>
       </div>
       <BottomDock />

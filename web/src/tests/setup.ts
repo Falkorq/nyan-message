@@ -26,22 +26,10 @@ if (!window.matchMedia) {
   })) as unknown as typeof window.matchMedia;
 }
 
-class FakeIntersectionObserver {
-  callback: IntersectionObserverCallback;
-  constructor(callback: IntersectionObserverCallback) {
-    this.callback = callback;
-  }
-  observe() {}
-  unobserve() {}
-  disconnect() {}
-  takeRecords() {
-    return [];
-  }
-}
-
 if (!('IntersectionObserver' in window)) {
   Object.defineProperty(window, 'IntersectionObserver', {
     writable: true,
-    value: FakeIntersectionObserver,
+    configurable: true,
+    value: undefined,
   });
 }
