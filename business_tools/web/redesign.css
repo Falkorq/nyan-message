@@ -177,10 +177,9 @@ button.chat-row,button.chat-row:active,button.chat-row:hover,button.chat-row:foc
 @media(prefers-reduced-motion:no-preference){button.chat-row{transition:background-color .12s ease}}
 button.chat-row.row-pressed{background:var(--md-sys-color-surface-container-high)!important}
 .chat-row md-ripple{display:none!important}
-.avatar[data-avatar-state]{position:relative}
-.avatar[data-avatar-state=pending]::after,.avatar[data-avatar-state=retry]::after,.avatar[data-avatar-state=forbidden]::after{position:absolute;bottom:2px;right:2px;display:grid;place-items:center;width:16px;height:16px;border-radius:50%;background:var(--surface);color:var(--text);font-size:12px;font-weight:700;line-height:1;content:'…'}
-.avatar[data-avatar-state=retry]::after{content:'!'}
-.avatar[data-avatar-state=forbidden]::after{content:'×'}
+.avatar[data-avatar-state=pending]::after{content:'';position:absolute;right:2px;bottom:2px;width:10px;height:10px;border-radius:50%;background:var(--md-sys-color-primary);box-shadow:0 0 0 2px var(--surface);z-index:2;animation:nyan-avatar-pulse 1.2s ease-in-out infinite}
+@keyframes nyan-avatar-pulse{0%,100%{opacity:.35;transform:scale(.85)}50%{opacity:1;transform:scale(1)}}
+@media(prefers-reduced-motion:reduce){.avatar[data-avatar-state=pending]::after{animation:none;opacity:.8}}
 .free-summary{grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;margin-bottom:12px}
 .free-summary .kpi{padding:16px 8px;border-radius:12px;background:var(--subtle);min-width:0}
 .free-summary .kpi strong{font-size:clamp(22px,7vw,32px)}
@@ -316,10 +315,9 @@ footer button{min-height:44px;padding:0 8px;background:transparent;color:var(--m
 #content details[open]:not(.card-more)>summary::before,.cards-page details[open]:not(.card-more)>summary::before,dialog.sheet details[open]:not(.card-more)>summary::before{transform:rotate(45deg)}
 @media(prefers-reduced-motion:reduce){#content details:not(.card-more)>summary::before,.cards-page details:not(.card-more)>summary::before,dialog.sheet details:not(.card-more)>summary::before{transition:none!important}}
 
-/* Avatar status badges stay inside the avatar box, independent of image/text. */
+/* Avatar pending dot stays inside the avatar box, independent of image/text. */
 .avatar{position:relative;display:grid;place-items:center;flex:0 0 auto;overflow:visible}
 .avatar>img{width:100%;height:100%;object-fit:cover;border-radius:inherit;display:block}
-.avatar[data-avatar-state]::after{bottom:-3px;right:-3px;width:16px;height:16px;box-sizing:border-box;border:2px solid var(--md-sys-color-surface);background:var(--md-sys-color-surface-container-highest);color:var(--text);font-size:10px;line-height:1;z-index:2}
 
 /* M3 bottom sheets and action rows. */
 .sheet{background:var(--md-sys-color-surface-container-low);border-radius:28px 28px 0 0;padding:24px 20px calc(20px + max(env(safe-area-inset-bottom,0px),var(--tg-content-safe-area-inset-bottom,0px)));box-shadow:0 -8px 32px rgba(0,0,0,.24)}

@@ -48,8 +48,6 @@ body[data-page=archive] .page-heading h1{font-size:24px;line-height:1.25;letter-
 .archive-toolbar .archive-filter[aria-pressed=true]:focus-visible{outline-color:var(--md-sys-color-on-primary)}
 @media(hover:hover){.archive-toolbar .archive-filter[aria-pressed=true]:hover{background:var(--md-sys-color-primary);color:var(--md-sys-color-on-primary)}}
 .data-table-action{min-height:44px;padding:8px 20px;border:0;background:var(--md-sys-color-surface-container-high);color:var(--text)}
-.avatar[data-avatar-state]::after{width:20px;height:14px;border:1px solid var(--md-sys-color-outline);border-radius:5px;background:var(--md-sys-color-surface-container-high);box-shadow:none;bottom:-2px;right:-4px}
-.avatar[data-avatar-state=pending]::after{content:'';background:radial-gradient(circle,var(--md-sys-color-primary) 0 1.6px,transparent 1.7px) 5px 50%/4px 4px no-repeat,radial-gradient(circle,var(--md-sys-color-primary) 0 1.6px,transparent 1.7px) 10px 50%/4px 4px no-repeat,radial-gradient(circle,var(--md-sys-color-primary) 0 1.6px,transparent 1.7px) 15px 50%/4px 4px no-repeat,var(--md-sys-color-surface-container-high)}
 .brand-loading{min-height:160px;margin:12px 0}
 .loading-wordmark{display:inline-flex;align-items:center;gap:12px;border:1px solid var(--md-sys-color-outline);border-radius:24px;padding:14px 20px;max-width:220px;background:transparent}
 .loading-wordmark .brand-logo{width:120px}
