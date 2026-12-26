@@ -274,7 +274,7 @@
 
   .header {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: center;
     gap: 14px 8px;
     padding: 12px 20px 2px;
@@ -413,12 +413,14 @@
   .sortPill {
     grid-column: 1;
     order: 5;
-    justify-self: start;
-    display: inline-flex;
+    justify-self: stretch;
+    display: flex;
     align-items: center;
+    justify-content: center;
     gap: 6px;
+    width: 100%;
     min-height: 44px;
-    padding: 0 14px;
+    padding: 0 10px;
     border-radius: 999px;
     background: var(--m3-surface-container);
     color: var(--m3-on-surface-variant);
@@ -438,8 +440,14 @@
   .mobilePeriodPill {
     grid-column: 2;
     order: 5;
-    justify-self: end;
+    justify-self: stretch;
     display: block;
+    width: 100%;
+  }
+
+  .mobilePeriodPill :global(.m3-period-pill) {
+    width: 100%;
+    justify-content: center;
   }
 
   .list {

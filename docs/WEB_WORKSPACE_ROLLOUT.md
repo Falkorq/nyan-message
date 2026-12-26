@@ -220,6 +220,31 @@ Verification: Vitest 84 tests OK, Playwright matrix 11 viewport/theme × 13 scre
 custom menus checked visually in light/dark desktop and mobile
 (`outputs/menu-*.png`). Final build `index-HKX28JrH.js` + `index-Dfs01Za9.css`.
 
+## Mobile cleanup pass 2026-12-26 ~19:10 MSK
+
+Feedback: ripple on some menus actually looked good, but the phone layout still
+felt crooked. Changes:
+
+- Reintroduced a **menu-only ripple** (`.m3-menu-ripple`): dropdown options and the
+  «⋯» menu rows get a soft circular ripple on press; chips/buttons/text no longer
+  receive ripples.
+- **Chats**: sort and period pills now share one row as two equal-width pills
+  (previously the period pill was pushed to the right edge with a large gap).
+- **Settings**: mobile panel nav is a single 5-column icon+label bar with short
+  labels («Уведом.», «Аккаунт», «Подписка», «Импорт», «Оформл.») and a sliding
+  indicator — no ragged 2-row grid and no clipped horizontal scroll.
+- **Chat detail**: author selector is a full-width 3-segment control; reply cards
+  inside «Время ответа» are borderless tonal cards; actions stay a 2×2 grid.
+- **Cards**: mobile inputs/selects are filled tonal fields (no harsh outline);
+  period pill spans the full field width.
+- **Analytics**: at ≤360px the «Карточка» action collapses to an icon button, tab
+  labels shrink so «Общая сводка» is not clipped, period pill keeps its label.
+- **Archive**: row meta restored to «Последнее · дата».
+- Dock clearance increased to 108px; mobile login card shadow softened.
+
+Verification: Vitest 84 tests OK, Playwright matrix 11 viewport/theme × 13 screens OK
+(`outputs/web-mobile-final/`), settings mobile check in `outputs/web-mobile-final3/`.
+
 ## Owner follow-up / notes
 
 - **Telegram Login Widget**: add `web.nyaaa.moe` in BotFather (`/setdomain`) for `@nya_app` (and keep `stats.nyaaa.moe` if the widget was configured there). Until then the widget on `web.nyaaa.moe` may refuse the domain; bot one-tap login and Telegram link still work.

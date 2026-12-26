@@ -260,7 +260,7 @@
 
   .main {
     background: var(--m3-surface);
-    padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(108px + env(safe-area-inset-bottom, 0px));
   }
 
   .dock {

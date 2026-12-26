@@ -167,7 +167,7 @@ export function SelectMenu({
                   data-index={index}
                   data-active={index === activeIndex ? 'true' : undefined}
                   tabIndex={-1}
-                  className={styles.option}
+                  className={`${styles.option} m3-menu-ripple`}
                   onMouseEnter={() => setActiveIndex(index)}
                   onClick={() => choose(option)}
                 >

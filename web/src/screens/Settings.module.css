@@ -80,6 +80,10 @@
   box-shadow: none;
 }
 
+.navLabelShort {
+  display: none;
+}
+
 .panel {
   min-width: 0;
 }
@@ -542,12 +546,12 @@
   }
 
   .nav {
-    position: static;
+    position: relative;
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 4px;
     padding: 4px;
-    border-radius: 28px;
+    border-radius: 24px;
     background: var(--m3-surface-container);
     overflow: hidden;
   }
@@ -558,18 +562,36 @@
   }
 
   .navLink {
+    flex-direction: column;
     justify-content: center;
-    min-height: 44px;
-    padding: 0 6px;
-    border-radius: 999px;
+    gap: 3px;
+    min-width: 0;
+    min-height: 58px;
+    padding: 4px 1px;
+    border-radius: 18px;
     color: var(--m3-on-surface-variant);
-    font-size: 13px;
+    font-size: 10.5px;
     font-weight: 600;
+    line-height: 1.1;
+    text-align: center;
     white-space: nowrap;
   }
 
   .navLink svg {
+    display: block;
+    width: 18px;
+    height: 18px;
+  }
+
+  .navLabelFull {
     display: none;
+  }
+
+  .navLabelShort {
+    display: inline;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .navLinkActive {
@@ -745,5 +767,28 @@
     border-radius: 20px;
     padding: 16px;
     background: var(--m3-surface-container);
+  }
+}
+
+@media (max-width: 360px) {
+  .navLink {
+    min-height: 54px;
+    font-size: 9.5px;
+  }
+
+  .navLink svg {
+    width: 17px;
+    height: 17px;
+  }
+
+  .mobileProCard {
+    gap: 8px;
+    padding: 14px 14px 14px 16px;
+  }
+
+  .mobileProButton {
+    min-height: 40px;
+    padding: 0 14px;
+    font-size: 13px;
   }
 }

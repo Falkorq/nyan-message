@@ -153,7 +153,7 @@ export function ArchivePage() {
               <span className={styles.chatCopy}>
                 <span className={styles.chatName}>{name}</span>
                 <span className={styles.chatMeta}>
-                  {chat.last_at ? mskDateTime(chat.last_at) : '—'}
+                  {chat.last_at ? `Последнее · ${mskDateTime(chat.last_at)}` : '—'}
                 </span>
               </span>
               <span className={styles.chatCount}>

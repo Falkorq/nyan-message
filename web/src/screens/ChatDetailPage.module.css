@@ -774,6 +774,9 @@
   }
 
   .sideControl {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
     border-radius: 999px;
     background: var(--m3-surface-container);
   }
@@ -784,9 +787,10 @@
 
   .sideOption {
     min-height: 44px;
-    padding: 0 14px;
+    padding: 0 6px;
     border-radius: 999px;
     font-size: 13.5px;
+    text-align: center;
   }
 
   .sideActive {
@@ -852,6 +856,24 @@
 
   .replyGrid {
     grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .replyCard {
+    padding: 18px 16px;
+    border: 0;
+    border-radius: 20px;
+    background: var(--m3-surface-container);
+  }
+
+  .replyLabel {
+    color: var(--m3-on-surface-variant);
+    font-size: 13px;
+  }
+
+  .replyTime {
+    font-size: 32px;
+    color: var(--m3-primary);
   }
 
   .panel {

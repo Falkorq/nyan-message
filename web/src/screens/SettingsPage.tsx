@@ -14,12 +14,12 @@ import styles from './Settings.module.css';
 
 type PanelKey = 'appearance' | 'notifications' | 'account' | 'subscription' | 'import';
 
-const PANELS: { key: PanelKey; label: string; icon: IconName }[] = [
-  { key: 'notifications', label: 'Уведомления', icon: 'bell' },
-  { key: 'account', label: 'Аккаунт', icon: 'user' },
-  { key: 'subscription', label: 'Подписка', icon: 'spark' },
-  { key: 'import', label: 'Импорт', icon: 'import' },
-  { key: 'appearance', label: 'Оформление', icon: 'palette' },
+const PANELS: { key: PanelKey; label: string; mobileLabel: string; icon: IconName }[] = [
+  { key: 'notifications', label: 'Уведомления', mobileLabel: 'Уведом.', icon: 'bell' },
+  { key: 'account', label: 'Аккаунт', mobileLabel: 'Аккаунт', icon: 'user' },
+  { key: 'subscription', label: 'Подписка', mobileLabel: 'Подписка', icon: 'spark' },
+  { key: 'import', label: 'Импорт', mobileLabel: 'Импорт', icon: 'import' },
+  { key: 'appearance', label: 'Оформление', mobileLabel: 'Оформл.', icon: 'palette' },
 ];
 
 function isPanel(value: string | undefined): value is PanelKey {
@@ -716,7 +716,8 @@ export function SettingsPage({ importPollMs = 1000 }: { importPollMs?: number } 
               aria-current={panel === item.key ? 'page' : undefined}
             >
               <Icon name={item.icon} size={18} />
-              <span>{item.label}</span>
+              <span className={styles.navLabelFull}>{item.label}</span>
+              <span className={styles.navLabelShort}>{item.mobileLabel}</span>
             </Link>
           ))}
         </nav>

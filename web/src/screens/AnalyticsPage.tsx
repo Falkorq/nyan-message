@@ -195,7 +195,7 @@ export function AnalyticsPage() {
             onChange={(value) => update({ period: value === '30' ? null : value })}
             ariaLabel="Период аналитики"
           />
-          <Link to="/cards" className={styles.mobileCardAction}>
+          <Link to="/cards" className={styles.mobileCardAction} aria-label="Карточка">
             <Icon name="image" size={18} />
             <span>Карточка</span>
           </Link>

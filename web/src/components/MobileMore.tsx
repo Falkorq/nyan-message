@@ -12,10 +12,10 @@ export function MobileMore() {
         <Icon name="dots" size={24} />
       </summary>
       <div className="m3-more-menu" role="menu">
-        <Link to="/cards" role="menuitem">Карточки</Link>
-        <Link to="/archive" role="menuitem">Архив</Link>
-        <Link to="/settings/subscription" role="menuitem">Подписка</Link>
-        <Link to="/info" role="menuitem">О данных</Link>
+        <Link to="/cards" role="menuitem" className="m3-menu-ripple">Карточки</Link>
+        <Link to="/archive" role="menuitem" className="m3-menu-ripple">Архив</Link>
+        <Link to="/settings/subscription" role="menuitem" className="m3-menu-ripple">Подписка</Link>
+        <Link to="/info" role="menuitem" className="m3-menu-ripple">О данных</Link>
       </div>
     </details>
   );

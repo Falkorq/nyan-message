@@ -206,7 +206,7 @@ def capture_screens(browser, base, size, theme, output):
                 'settings-appearance': 'Тема',
                 'settings-notifications': 'Уведомления в Telegram',
                 'settings-account': 'Сессии',
-                'settings-import': 'Импорт',
+                'settings-import': 'Загрузить и проверить',
             }.get(label)
             if extra_wait:
                 expect(page.get_by_text(extra_wait, exact=False).first).to_be_visible()

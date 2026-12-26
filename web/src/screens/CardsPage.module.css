@@ -416,14 +416,26 @@
     display: block;
   }
 
+  .mobilePeriod :global(.m3-period-pill) {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
   .input,
   .select {
     height: 52px;
     padding: 0 16px;
-    border: 1px solid var(--m3-outline);
+    border: 0;
     border-radius: 16px;
-    background: transparent;
+    background: var(--m3-surface-container-high);
+    color: var(--m3-on-surface);
     font-size: 16px;
+  }
+
+  .input:focus-visible,
+  .select:focus-visible {
+    outline: 2px solid var(--m3-primary);
+    outline-offset: 2px;
   }
 
   .select {

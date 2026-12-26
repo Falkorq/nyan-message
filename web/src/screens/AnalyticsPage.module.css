@@ -583,3 +583,32 @@
     padding: 22px;
   }
 }
+
+@media (max-width: 360px) {
+  .mobileActions {
+    gap: 6px;
+  }
+
+  .mobileCardAction {
+    padding: 0 10px;
+    gap: 0;
+    font-size: 13px;
+  }
+
+  .mobileCardAction span {
+    display: none;
+  }
+
+  .viewTab {
+    padding: 0 2px;
+    font-size: 11.5px;
+  }
+
+  .hero {
+    padding: 20px 18px 22px;
+  }
+
+  .heroValue {
+    font-size: 56px;
+  }
+}
