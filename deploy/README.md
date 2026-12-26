@@ -15,7 +15,8 @@ assume the application lives in `/opt/nyan` and runs as user/group `nyan`.
 | `deploy/nyan-disk-alert.service` | `/etc/systemd/system/nyan-disk-alert.service` | `0644 root:root` | `User=nyan`, `StateDirectory=nyan-disk-alert`, `ReadWritePaths=/var/lib/nyan-disk-alert` |
 | `deploy/nyan-disk-alert.timer` | `/etc/systemd/system/nyan-disk-alert.timer` | `0644 root:root` | Runs every 15 minutes |
 | `deploy/nyan-payment.service` | `/etc/systemd/system/nyan-payment.service` | `0644 root:root` | Standalone `payment_bot.py`; guarded against `PAYMENT_BOT_EMBEDDED=1` |
-| `deploy/nginx-nyan.conf` | `/etc/nginx/conf.d/nyan-nyan.conf` | `0644 root:root` | TLS termination mode A only; `map` + 4 servers (`www` 301, `nyaaa.moe` landing, `web.*` React SPA, `stats.*` Mini App) for `http {}` |
+| `deploy/nginx-nyan.conf` | `/etc/nginx/sites-available/nyan.conf` (symlink from `sites-enabled/`) | `0644 root:root` | TLS termination mode A only; `map` + 4 servers (`www` 301, `nyaaa.moe` landing, `web.*` React SPA, `stats.*` Mini App) for `http {}` |
+| `deploy/nginx-cloudflare-realip.conf` | `/etc/nginx/conf.d/00-cloudflare-realip.conf` | `0644 root:root` | Trusts Cloudflare IP ranges + `CF-Connecting-IP` so `$remote_addr`/`X-Forwarded-For` carry the real client |
 | `deploy/needrestart-nyan.conf` | `/etc/needrestart/conf.d/nyan.conf` | `0644 root:root` | Excludes nyan units from automatic needrestart restarts (Debian/Ubuntu path) |
 | `deploy/offsite-backup.env.example` | `/etc/nyan/offsite-backup.env` | `0640 root:nyan` | Copy and edit; dir `/etc/nyan` is `0750 root:nyan` |
 | `deploy/yuki-memory.conf` | `/etc/systemd/system/nyan.service.d/memory.conf` (only if main unit is `nyan.service`) | `0644 root:root` | Bare `[Service]` drop-in; **unused/orphan** by default — no `nyan.service` exists in this repo and nothing installs it automatically. Delete or wire into the real `nyan.service` drop-in dir. |
@@ -53,9 +54,12 @@ WEBAPP_PORT=8080
 # WEBAPP_SSL_CERT / WEBAPP_SSL_KEY unset
 ```
 
-Install `deploy/nginx-nyan.conf` as `/etc/nginx/conf.d/nyan-nyan.conf` and provide
-`/etc/nginx/ssl/nyan/origin.pem` + `origin.key`. The `map` and `server` blocks are
-included inside nginx's `http {}` context by `conf.d`.
+Install `deploy/nginx-nyan.conf` as `/etc/nginx/sites-available/nyan.conf`
+(symlinked into `sites-enabled/`) and `deploy/nginx-cloudflare-realip.conf` as
+`/etc/nginx/conf.d/00-cloudflare-realip.conf`, and provide
+`/etc/nginx/ssl/nyan/origin.pem` + `origin.key` (mode 0600 root:root). The `map`
+and `server` blocks are included inside nginx's `http {}` context via
+`sites-enabled/*`; the real-IP file loads in `http {}` via `conf.d/*.conf`.
 
 Mirror non-HTML static files for the immutable-asset location (`root /var/www/nyan`,
 HTML and `/robots.txt` fall through to the app):
@@ -85,10 +89,12 @@ directly; no nginx or `/var/www` mirror is needed.
 | `web.nyaaa.moe` | React web workspace (`web_next`), login, `/pay`, `/payments/return`, API | SPA shell + `/assets/` from `/var/www/nyan-web` |
 | `stats.nyaaa.moe` | Legacy Telegram Mini App and `/admin` | `business_tools/web/` static + app API |
 
-`/etc/nginx/ssl/nyan/origin.pem` must be a Cloudflare Origin CA certificate with
-**all four** names in its SAN list: `nyaaa.moe`, `www.nyaaa.moe`,
-`web.nyaaa.moe`, `stats.nyaaa.moe`. The old cert only covers `stats.nyaaa.moe`;
-reissue it (Cloudflare dashboard → SSL/TLS → Origin Server) before switching DNS.
+`/etc/nginx/ssl/nyan/origin.pem` must be a Cloudflare Origin CA certificate that
+covers **all four** hosts: `nyaaa.moe`, `www.nyaaa.moe`, `web.nyaaa.moe`,
+`stats.nyaaa.moe`. The dashboard default `nyaaa.moe` + `*.nyaaa.moe` SAN set does
+this (deployed that way on 2026-12-26); the old cert only covered
+`stats.nyaaa.moe`. Reissue it (Cloudflare dashboard → SSL/TLS → Origin Server)
+before switching DNS.
 Cloudflare DNS needs proxied `A` records for `@`, `www`, `web` pointing at the VPS
 and the placeholder Worker routes for `nyaaa.moe/*` and `www.nyaaa.moe/*` removed
 (keep the Worker script itself; see the rollout checklist in
