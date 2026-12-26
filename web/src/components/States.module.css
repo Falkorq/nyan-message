@@ -1,0 +1,70 @@
+.skeleton {
+  display: block;
+  background: linear-gradient(90deg, var(--subtle) 25%, var(--subtle-2) 50%, var(--subtle) 75%);
+  background-size: 200% 100%;
+  animation: statesShimmer 1.4s ease-in-out infinite;
+  border-radius: 8px;
+}
+
+@keyframes statesShimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+  }
+}
+
+.state {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 34px 20px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.state strong {
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.state p {
+  margin: 0;
+  max-width: 420px;
+}
+
+.action {
+  margin-top: 6px;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.button:hover {
+  background: var(--subtle);
+}

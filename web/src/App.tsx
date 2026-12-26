@@ -3,6 +3,7 @@ import { BrowserRouter } from 'react-router-dom';
 import { AuthProvider } from './api/auth';
 import { ThemeProvider } from './lib/theme';
 import { AppRoutes } from './router';
+import { ProOnboarding } from './components/ProOnboarding';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -24,6 +25,7 @@ export default function App() {
         <AuthProvider>
           <BrowserRouter>
             <AppRoutes />
+            <ProOnboarding />
           </BrowserRouter>
         </AuthProvider>
       </QueryClientProvider>

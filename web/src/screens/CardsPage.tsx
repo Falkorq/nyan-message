@@ -2,9 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { apiFetch, apiRaw } from '../api/client';
 import { isPeriod, useOverviewQuery, type Period } from '../api/overview';
-import type { Account, ChatRow, OverviewResponse } from '../api/types';
+import type { Account, ChatRow, Pricing } from '../api/types';
 import { PeriodControl } from '../components/PeriodControl';
 import { Icon } from '../components/Icon';
+import { Paywall } from '../components/Paywall';
 import { plural } from '../lib/format';
 import styles from './CardsPage.module.css';
 
@@ -100,12 +101,11 @@ export function CardsPage({ retryMs = 2000 }: { retryMs?: number } = {}) {
 
   if (proRequired || overview.data?.membership?.plan === 'free') {
     return (
-      <div className={styles.stateWrap}>
-        <span className={styles.proBadge}>Pro</span>
-        <h1>Карточки доступны в Pro</h1>
-        <p>Итоги переписки в PNG с твоими цифрами и топом собеседников открываются по подписке.</p>
-        <a href="/pay" className={styles.primaryLink}>Оформить Pro</a>
-      </div>
+      <Paywall
+        title="Карточки доступны в Pro"
+        note="Итоги переписки в PNG с твоими цифрами и топом собеседников открываются по подписке."
+        pricing={overview.data?.pricing as Partial<Pricing> | undefined}
+      />
     );
   }
 

@@ -17,6 +17,7 @@ import { Icon } from '../components/Icon';
 import { ActivityChart } from '../components/ActivityChart';
 import { PeriodControl } from '../components/PeriodControl';
 import { buildChatCsv, csvFileSummary, downloadCsv } from '../lib/csv';
+import { Paywall } from '../components/Paywall';
 import { isPinned, readPins, togglePin } from '../lib/pins';
 import { date, duration, fmt, mskDateTime, pct } from '../lib/format';
 import styles from './ChatDetailPage.module.css';
@@ -351,14 +352,7 @@ export function ChatDetailPage() {
       );
     }
     if (error?.status === 403 || error?.code === 'pro_required') {
-      return (
-        <div className={styles.stateWrap}>
-          <span className={styles.proBadge}>Pro</span>
-          <h1>Эта функция доступна в Pro</h1>
-          <p>Подробная статистика по чатам открывается после оформления подписки.</p>
-          <a href="/pay" className={styles.primaryLink}>Оформить Pro</a>
-        </div>
-      );
+      return <Paywall note="Подробная статистика по чатам открывается после оформления подписки." />;
     }
     return (
       <div className={styles.stateWrap}>

@@ -16,6 +16,7 @@ import {
   type ArchiveRecord,
 } from '../api/archive';
 import { Icon } from '../components/Icon';
+import { Paywall } from '../components/Paywall';
 import { mskDateTime } from '../lib/format';
 import styles from './Archive.module.css';
 
@@ -175,14 +176,7 @@ export function ArchiveChatPage() {
   const error = query.error as ApiError | null;
 
   if (error && (error.status === 403 || error.code === 'pro_required')) {
-    return (
-      <div className={styles.stateWrap}>
-        <span className={styles.proBadge}>Pro</span>
-        <h1>Эта функция доступна в Pro</h1>
-        <p>Архив переписки открывается в подписке Pro.</p>
-        <a href="/pay" className={styles.primaryLink}>Оформить Pro</a>
-      </div>
-    );
+    return <Paywall note="Архив переписки открывается в подписке Pro." />;
   }
 
   const items = query.data?.pages.flatMap((page) => page.items) || [];

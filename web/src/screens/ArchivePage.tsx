@@ -8,6 +8,7 @@ import {
 } from '../api/archive';
 import { Avatar } from '../components/Avatar';
 import { Icon } from '../components/Icon';
+import { Paywall } from '../components/Paywall';
 import { fmt, mskDateTime, plural } from '../lib/format';
 import styles from './Archive.module.css';
 
@@ -72,14 +73,7 @@ export function ArchivePage() {
   const error = query.error as ApiError | null;
 
   if (error && (error.status === 403 || error.code === 'pro_required')) {
-    return (
-      <div className={styles.stateWrap}>
-        <span className={styles.proBadge}>Pro</span>
-        <h1>Эта функция доступна в Pro</h1>
-        <p>Архив переписки с историей правок открывается в подписке Pro.</p>
-        <a href="/pay" className={styles.primaryLink}>Оформить Pro</a>
-      </div>
-    );
+    return <Paywall note="Архив переписки с историей правок открывается в подписке Pro." />;
   }
 
   const chats = query.data?.pages.flatMap((page) => page.chats) || [];

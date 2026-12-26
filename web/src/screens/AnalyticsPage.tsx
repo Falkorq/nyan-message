@@ -3,8 +3,9 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { apiFetch } from '../api/client';
 import { isPeriod, type Period } from '../api/overview';
-import type { Account, ChatRow, OverviewResponse } from '../api/types';
+import type { Account, ChatRow, OverviewResponse, Pricing } from '../api/types';
 import { PeriodControl } from '../components/PeriodControl';
+import { Paywall } from '../components/Paywall';
 import { ActivityChart } from '../components/ActivityChart';
 import { KpiStrip, type KpiItem } from '../components/KpiStrip';
 import { Icon } from '../components/Icon';
@@ -118,28 +119,30 @@ export function AnalyticsPage() {
 
   if (first?.membership?.plan === 'free') {
     return (
-      <div className={styles.stateWrap}>
-        <span className={styles.proBadge}>Pro</span>
-        <h1>Аналитика доступна в Pro</h1>
-        <p>Общая сводка, личные цифры и рейтинги собеседников открываются в подписке Pro.</p>
-        <a href="/pay" className={styles.primaryLink}>Оформить Pro</a>
-      </div>
+      <Paywall
+        title="Аналитика доступна в Pro"
+        note="Общая сводка, личные цифры и рейтинги собеседников открываются в подписке Pro."
+        pricing={first.pricing as Partial<Pricing> | undefined}
+      />
     );
   }
 
   const error = query.error as { status?: number; code?: string; message?: string } | null;
   if (query.isError && !first) {
     const pro = error?.status === 403 || error?.code === 'pro_required';
+    if (pro) {
+      return (
+        <Paywall
+          title="Аналитика доступна в Pro"
+          note="Оформи подписку, чтобы видеть сводку по всем чатам."
+        />
+      );
+    }
     return (
       <div className={styles.stateWrap}>
-        {pro ? <span className={styles.proBadge}>Pro</span> : null}
-        <h1>{pro ? 'Аналитика доступна в Pro' : 'Не удалось загрузить аналитику'}</h1>
-        <p>{pro ? 'Оформи подписку, чтобы видеть сводку по всем чатам.' : error?.message || 'Сервис временно недоступен.'}</p>
-        {pro ? (
-          <a href="/pay" className={styles.primaryLink}>Оформить Pro</a>
-        ) : (
-          <button type="button" className={styles.primaryLink} onClick={() => void query.refetch()}>Повторить</button>
-        )}
+        <h1>Не удалось загрузить аналитику</h1>
+        <p>{error?.message || 'Сервис временно недоступен.'}</p>
+        <button type="button" className={styles.primaryLink} onClick={() => void query.refetch()}>Повторить</button>
       </div>
     );
   }
