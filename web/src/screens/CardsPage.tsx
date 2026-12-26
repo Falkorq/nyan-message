@@ -214,10 +214,10 @@ export function CardsPage({ retryMs = 2000 }: { retryMs?: number } = {}) {
         setFileName(`nyan-${template}-${period}.png`);
         setStatus(
           failed
-            ? `Не удалось загрузить ${failed} фото. Показаны инициалы; повтори создание карточки.`
+            ? `Без фото: ${failed}`
             : missing
-              ? `У ${missing} ${plural(missing, 'собеседника', 'собеседников', 'собеседников')} Telegram не открыл фото; показаны инициалы.`
-              : 'Карточка готова. Можно скачать PNG или отправить в чат с ботом.',
+              ? `Без фото: ${missing}`
+              : 'Готово',
         );
         break;
       }
@@ -249,7 +249,7 @@ export function CardsPage({ retryMs = 2000 }: { retryMs?: number } = {}) {
     try {
       await apiFetch('/api/cards/send', { method: 'POST', body: { token } });
       if (alive.current) setSent(true);
-      if (alive.current) setStatus('Карточка в твоём чате с ботом.');
+      if (alive.current) setStatus('Отправлено');
     } catch (err) {
       if (alive.current) setError(errorMessage(err));
     } finally {
@@ -260,11 +260,7 @@ export function CardsPage({ retryMs = 2000 }: { retryMs?: number } = {}) {
   return (
     <div className={styles.page}>
       <header className={styles.head}>
-        <div>
-          <p className={styles.eyebrow}>PNG-итоги</p>
-          <h1>Карточки</h1>
-          <p className={styles.subtitle}>Собери карточку по чатам и поделись ею</p>
-        </div>
+        <h1>Карточки</h1>
       </header>
 
       <div className={styles.layout}>
@@ -370,7 +366,7 @@ export function CardsPage({ retryMs = 2000 }: { retryMs?: number } = {}) {
           </fieldset>
 
           <button type="button" className={styles.primaryButton} onClick={() => void createCard()} disabled={busy}>
-            {busy ? 'Создаём…' : 'Создать карточку'}
+            {busy ? 'Создание…' : 'Создать карточку'}
           </button>
           {error ? <p className={styles.error} role="alert">{error}</p> : null}
         </section>
@@ -382,8 +378,7 @@ export function CardsPage({ retryMs = 2000 }: { retryMs?: number } = {}) {
             ) : (
               <div className={styles.placeholder}>
                 <Icon name="image" size={38} />
-                <p>Здесь появится карточка</p>
-                <span>Выбери шаблон и настройки слева, затем нажми «Создать карточку»</span>
+                <p>Нет карточки</p>
               </div>
             )}
           </div>
@@ -396,7 +391,7 @@ export function CardsPage({ retryMs = 2000 }: { retryMs?: number } = {}) {
               </button>
               <button type="button" className={styles.secondaryButton} onClick={() => void sendToBot()} disabled={!token || sending || sent}>
                 <Icon name="send" size={16} />
-                <span>{sent ? 'Отправлено' : sending ? 'Отправляем…' : 'Отправить в бота'}</span>
+                <span>{sent ? 'Отправлено' : sending ? 'Отправка…' : 'Отправить в бота'}</span>
               </button>
             </div>
           ) : null}

@@ -83,7 +83,7 @@ function overviewCalls(fetchMock: ReturnType<typeof vi.fn>) {
 describe('AnalyticsPage', () => {
   it('loads summary with ranking=1 and switches views without refetching', async () => {
     const { fetchMock } = renderAnalytics();
-    await waitFor(() => expect(screen.getByText('Сообщений за период')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('Твоё общение')).toBeInTheDocument());
     const firstUrl = overviewCalls(fetchMock)[0];
     expect(firstUrl.searchParams.get('ranking')).toBe('1');
     expect(firstUrl.searchParams.get('period')).toBe('30');

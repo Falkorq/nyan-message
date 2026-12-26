@@ -99,7 +99,7 @@ describe('LoginPage', () => {
       await Promise.resolve();
     });
     expect(window.open).toHaveBeenCalledWith('https://t.me/nyan_bot?start=login_tok1', '_blank', 'noopener');
-    expect(screen.getByText(/обновится сама/)).toBeInTheDocument();
+    expect(screen.getByText('Подтверди вход в боте.')).toBeInTheDocument();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2000);
       await Promise.resolve();
@@ -194,7 +194,7 @@ describe('LoginPage', () => {
   it('shows login_error message', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(anonymous)));
     renderLogin('/login?login_error=1');
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Не удалось войти через Telegram'));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Ошибка входа через Telegram'));
   });
 
   it('clears the poll timer on unmount', async () => {

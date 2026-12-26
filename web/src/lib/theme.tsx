@@ -48,7 +48,7 @@ function applyPrefs(prefs: ThemePrefs, dark: boolean) {
   root.dataset.density = prefs.density;
   root.dataset.avatars = prefs.avatars ? 'on' : 'off';
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', prefs.theme === 'dark' || (prefs.theme === 'auto' && dark) ? '#141413' : '#f6f5f2');
+  if (meta) meta.setAttribute('content', prefs.theme === 'dark' || (prefs.theme === 'auto' && dark) ? '#141218' : '#f6f1fb');
 }
 
 type ThemeContextValue = {

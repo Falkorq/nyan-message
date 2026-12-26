@@ -16,14 +16,15 @@ import {
   type ArchiveRecord,
 } from '../api/archive';
 import { Icon } from '../components/Icon';
+import { MobileMore } from '../components/MobileMore';
 import { Paywall } from '../components/Paywall';
 import { mskDateTime } from '../lib/format';
 import styles from './Archive.module.css';
 
 const MODES: { value: ArchiveMode; label: string }[] = [
   { value: 'all', label: 'Все' },
-  { value: 'edited', label: 'Правки' },
-  { value: 'deleted', label: 'Удаления' },
+  { value: 'deleted', label: 'Удалённые' },
+  { value: 'edited', label: 'Изменённые' },
 ];
 
 function isMode(value: string | null): value is ArchiveMode {
@@ -176,7 +177,7 @@ export function ArchiveChatPage() {
   const error = query.error as ApiError | null;
 
   if (error && (error.status === 403 || error.code === 'pro_required')) {
-    return <Paywall note="Архив переписки открывается в подписке Pro." />;
+    return <Paywall />;
   }
 
   const items = query.data?.pages.flatMap((page) => page.items) || [];
@@ -186,13 +187,12 @@ export function ArchiveChatPage() {
     <div className={styles.page}>
       <Link to="/archive" className={styles.back}>
         <Icon name="arrow-left" size={18} />
-        <span>К архиву</span>
+        <span>Архив</span>
       </Link>
       <header className={styles.head}>
-        <div>
-          <p className={styles.eyebrow}>Архив переписки</p>
+        <div className={styles.headRow}>
           <h1>Архив переписки</h1>
-          <p className={styles.subtitle}>Чат #{chatId} · история правок и удалений</p>
+          <MobileMore />
         </div>
       </header>
 
@@ -203,7 +203,7 @@ export function ArchiveChatPage() {
             type="search"
             value={text}
             onChange={(event) => setText(event.target.value)}
-            placeholder="Поиск по архиву"
+            placeholder="Поиск по сообщениям"
             aria-label="Поиск в архиве"
             maxLength={200}
           />
@@ -228,7 +228,7 @@ export function ArchiveChatPage() {
       <div className={styles.panel}>
         {loading ? <p className={styles.loading} role="status">Загружаем сообщения…</p> : null}
         {!loading && !error && !items.length ? (
-          <p className={styles.empty}>{urlQ ? 'По этому запросу ничего не найдено' : 'В этом чате пока нет записей архива'}</p>
+          <p className={styles.empty}>{urlQ ? 'Ничего не найдено' : 'Нет записей'}</p>
         ) : null}
         {items.map((item) => (
           <ArchiveEntry key={item.id} item={item} />

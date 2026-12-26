@@ -113,10 +113,15 @@ def assert_layout(page, label, size, shell=True):
     assert info['scrollWidth'] <= info['innerWidth'] + 1, f'{label}: horizontal overflow {info["scrollWidth"]} > {info["innerWidth"]}'
     if not shell:
         return info
+    screen = label.split('@', 1)[0]
+    expect_topbar = screen.startswith(('archive', 'settings', 'info', 'cards'))
     if width <= 639:
         assert info['dockVisible'], f'{label}: bottom dock is hidden on mobile'
         assert not info['railVisible'], f'{label}: rail should be hidden on mobile'
-        assert info['topbarVisible'], f'{label}: top bar should be visible on mobile'
+        if expect_topbar:
+            assert info['topbarVisible'], f'{label}: brand row should be visible on mobile'
+        else:
+            assert not info['topbarVisible'], f'{label}: Mini App parity hides the brand row on this screen'
         assert info.get('dockGap', -999) >= 8, f'{label}: dock overlaps last content, gap={info.get("dockGap")}'
         assert info['dockRect']['bottom'] <= height + 1, f'{label}: dock extends past viewport bottom'
     elif width <= 1023:
@@ -133,15 +138,15 @@ def assert_layout(page, label, size, shell=True):
 
 
 SCREENS = [
-    ('chats', '/chats', 'heading', 'Сводка по чатам'),
+    ('chats', '/chats', 'heading', 'Сводка'),
     ('chat-overview', '/chats/1000?account=all&period=30', 'text', 'Сообщений'),
     ('chat-activity', '/chats/1000?account=all&period=30&section=activity', 'text', 'Время ответа'),
     ('analytics', '/analytics', 'heading', 'Аналитика'),
-    ('archive', '/archive', 'heading', 'Архив'),
+    ('archive', '/archive', 'heading', 'Архив переписки'),
     ('archive-chat', '/archive/1000?account=all', 'heading', 'Архив переписки'),
     ('cards', '/cards', 'heading', 'Карточки'),
     ('settings-appearance', '/settings/appearance', 'heading', 'Настройки'),
-    ('settings-notifications', '/settings/notifications', 'heading', 'Настройки'),
+    ('settings-notifications', '/settings/notifications', 'text', 'Уведомления в Telegram'),
     ('settings-account', '/settings/account', 'heading', 'Настройки'),
     ('settings-subscription', '/settings/subscription', 'heading', 'Настройки'),
     ('settings-import', '/settings/import', 'heading', 'Настройки'),
@@ -200,7 +205,7 @@ def capture_screens(browser, base, size, theme, output):
             extra_wait = {
                 'settings-appearance': 'Тема',
                 'settings-notifications': 'Уведомления в Telegram',
-                'settings-account': 'Вход в кабинет',
+                'settings-account': 'Сессии',
                 'settings-import': 'Импорт',
             }.get(label)
             if extra_wait:

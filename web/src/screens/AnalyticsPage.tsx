@@ -5,13 +5,15 @@ import { apiFetch } from '../api/client';
 import { isPeriod, type Period } from '../api/overview';
 import type { Account, ChatRow, OverviewResponse, Pricing } from '../api/types';
 import { PeriodControl } from '../components/PeriodControl';
+import { MobileMore } from '../components/MobileMore';
+import { MobilePeriodPill } from '../components/MobilePeriodPill';
 import { Paywall } from '../components/Paywall';
 import { ActivityChart } from '../components/ActivityChart';
 import { KpiStrip, type KpiItem } from '../components/KpiStrip';
 import { Icon } from '../components/Icon';
 import { Avatar } from '../components/Avatar';
 import { chatHref } from '../features/chats/ChatRow';
-import { fmt, messages, pct, duration, plural } from '../lib/format';
+import { fmt, pct, duration } from '../lib/format';
 import styles from './AnalyticsPage.module.css';
 
 type View = 'summary' | 'mine' | 'rankings';
@@ -121,7 +123,6 @@ export function AnalyticsPage() {
     return (
       <Paywall
         title="Аналитика доступна в Pro"
-        note="Общая сводка, личные цифры и рейтинги собеседников открываются в подписке Pro."
         pricing={first.pricing as Partial<Pricing> | undefined}
       />
     );
@@ -132,10 +133,7 @@ export function AnalyticsPage() {
     const pro = error?.status === 403 || error?.code === 'pro_required';
     if (pro) {
       return (
-        <Paywall
-          title="Аналитика доступна в Pro"
-          note="Оформи подписку, чтобы видеть сводку по всем чатам."
-        />
+        <Paywall title="Аналитика доступна в Pro" />
       );
     }
     return (
@@ -187,9 +185,18 @@ export function AnalyticsPage() {
   return (
     <div className={styles.page}>
       <header className={styles.head}>
-        <div>
-          <p className={styles.eyebrow}>Все чаты</p>
-          <h1>Аналитика</h1>
+        <h1>Аналитика</h1>
+        <div className={styles.mobileActions}>
+          <MobilePeriodPill
+            value={period}
+            onChange={(value) => update({ period: value === '30' ? null : value })}
+            ariaLabel="Период аналитики"
+          />
+          <Link to="/cards" className={styles.mobileCardAction}>
+            <Icon name="image" size={18} />
+            <span>Карточка</span>
+          </Link>
+          <MobileMore />
         </div>
         <div className={styles.headControls}>
           {accounts.length > 1 ? (
@@ -241,19 +248,22 @@ export function AnalyticsPage() {
           {view === 'summary' ? (
             <div className={styles.stack}>
               <section className={styles.hero}>
-                <span className={styles.heroLabel}>Сообщений за период</span>
+                <span className={styles.heroLabel}>Твоё общение</span>
                 <strong className={`${styles.heroValue} tnum`}>{fmt(summary.messages)}</strong>
-                <span className={styles.heroNote}>{messages(summary.messages)}</span>
+                <span className={styles.mobileHeroLine}>сообщений за выбранный период</span>
                 <div className={styles.splitTrack} role="img" aria-label={`От тебя ${pct(summary.own, summary.messages)}, от собеседников ${pct(summary.peer, summary.messages)}`}>
                   <span style={{ width: `${summary.messages ? (100 * summary.own) / summary.messages : 0}%` }} />
                 </div>
                 <p className={styles.balance}>
                   <span><i className={styles.dotOwn} />Ты {pct(summary.own, summary.messages)} · {fmt(summary.own)}</span>
                   <span><i className={styles.dotPeer} />Собеседники {pct(summary.peer, summary.messages)} · {fmt(summary.peer)}</span>
+                  <Link to="/cards" className={styles.mobileHeroAction}>Создать карточку ↘</Link>
                 </p>
               </section>
               <ActivityChart days={first.days || []} title="Общение по дням" />
-              <KpiStrip items={rankingItems} />
+              <div className={styles.mobileHide}>
+                <KpiStrip items={rankingItems} />
+              </div>
             </div>
           ) : null}
 
@@ -262,9 +272,9 @@ export function AnalyticsPage() {
               <KpiStrip
                 items={[
                   { label: 'Твоих сообщений', value: fmt(mine.messages ?? summary.own ?? 0), lead: true },
-                  { label: 'Начатых разговоров', value: fmt(mine.starts ?? 0), hint: 'После паузы больше 4 часов' },
-                  { label: 'Средняя длина', value: fmt(mine.length_mean ?? 0), hint: 'Символов · подробная история' },
-                  { label: 'Голосом', value: duration(mine.voice_seconds ?? 0), hint: `${fmt(mine.voice ?? 0)} ${plural(mine.voice ?? 0, 'голосовое', 'голосовых', 'голосовых')}` },
+                  { label: 'Начатых разговоров', value: fmt(mine.starts ?? 0) },
+                  { label: 'Средняя длина', value: fmt(mine.length_mean ?? 0) },
+                  { label: 'Голосом', value: duration(mine.voice_seconds ?? 0) },
                 ]}
               />
               <section className={styles.panel}>
@@ -275,7 +285,6 @@ export function AnalyticsPage() {
                   <div><dt>Голосовых без длительности</dt><dd className="tnum">{fmt(mine.voice_missing ?? 0)}</dd></div>
                 </dl>
               </section>
-              <p className={styles.note}>Цифры считаются по подробной истории и могут отличаться от накопленных итогов старых чатов.</p>
             </div>
           ) : null}
 
@@ -283,18 +292,13 @@ export function AnalyticsPage() {
             <div className={styles.stack}>
               <div className={styles.rankBar}>
                 <label className={styles.inlineField}>
-                  <span>Показатель:</span>
+                  <span>Показатель</span>
                   <select className={styles.select} aria-label="Показатель рейтинга" value={rank} onChange={(event) => update({ rank: event.target.value === 'total_messages' ? null : event.target.value })}>
                     {RANKS.map((item) => (
                       <option key={item.value} value={item.value}>{item.label}</option>
                     ))}
                   </select>
                 </label>
-                <p className={styles.note}>
-                  {first.rank_comparison && (first.rank_comparison as { available?: boolean }).available
-                    ? 'Сравнение с прошлым периодом доступно в сводке.'
-                    : period === '30' ? 'Для сравнения с прошлым периодом выбери 7 дней.' : 'Рейтинг по выбранному показателю.'}
-                </p>
               </div>
               <ol className={styles.rankingList} aria-label="Рейтинг собеседников">
                 {shown.map((chat, index) => {
@@ -317,7 +321,7 @@ export function AnalyticsPage() {
                   {query.isFetchingNextPage ? 'Загружаем…' : 'Ещё собеседники'}
                 </button>
               ) : null}
-              {!rankedChats.length ? <p className={styles.empty}>Пока нет данных для рейтинга</p> : null}
+              {!rankedChats.length ? <p className={styles.empty}>Нет данных</p> : null}
             </div>
           ) : null}
         </>

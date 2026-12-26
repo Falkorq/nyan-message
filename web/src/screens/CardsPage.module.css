@@ -68,9 +68,9 @@
 
 .segmented {
   display: inline-flex;
-  gap: 2px;
-  padding: 3px;
-  border-radius: 10px;
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--radius-pill);
   background: var(--subtle);
 }
 
@@ -86,9 +86,9 @@
 }
 
 .segActive {
-  background: var(--surface);
-  color: var(--text);
-  box-shadow: var(--shadow);
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: 0 8px 18px -8px color-mix(in srgb, var(--accent) 70%, transparent);
 }
 
 .input,

@@ -20,6 +20,10 @@
   border-right: 0;
 }
 
+.lead {
+  background: linear-gradient(135deg, var(--accent-soft) 0%, transparent 85%);
+}
+
 .label {
   color: var(--muted);
   font-size: 12px;
@@ -31,15 +35,16 @@
 }
 
 .value {
-  font-size: 22px;
+  font-size: 24px;
   font-weight: 700;
   line-height: 1.15;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.025em;
   color: var(--text);
 }
 
 .lead .value {
-  font-size: 32px;
+  font-size: 38px;
+  color: var(--accent);
 }
 
 .hint {
@@ -62,10 +67,10 @@
   }
 
   .value {
-    font-size: 18px;
+    font-size: 20px;
   }
 
   .lead .value {
-    font-size: 22px;
+    font-size: 28px;
   }
 }

@@ -10,7 +10,7 @@ export type NavItem = {
 
 export const NAV_ITEMS: NavItem[] = [
   { to: '/chats', label: 'Чаты', icon: 'chats', dock: true, group: 'main' },
-  { to: '/archive', label: 'Архив', icon: 'archive', dock: true, group: 'main' },
+  { to: '/archive', label: 'Архив', icon: 'archive', dock: false, group: 'main' },
   { to: '/analytics', label: 'Аналитика', icon: 'analytics', dock: true, group: 'main' },
   { to: '/cards', label: 'Карточки', icon: 'cards', dock: false, group: 'main' },
   { to: '/settings', label: 'Настройки', icon: 'settings', dock: true, group: 'footer' },

@@ -8,14 +8,15 @@ import {
 } from '../api/archive';
 import { Avatar } from '../components/Avatar';
 import { Icon } from '../components/Icon';
+import { MobileMore } from '../components/MobileMore';
 import { Paywall } from '../components/Paywall';
 import { fmt, mskDateTime, plural } from '../lib/format';
 import styles from './Archive.module.css';
 
 const MODES: { value: ArchiveMode; label: string }[] = [
   { value: 'all', label: 'Все' },
-  { value: 'edited', label: 'Правки' },
-  { value: 'deleted', label: 'Удаления' },
+  { value: 'deleted', label: 'Удалённые' },
+  { value: 'edited', label: 'Изменённые' },
 ];
 
 function isMode(value: string | null): value is ArchiveMode {
@@ -73,7 +74,7 @@ export function ArchivePage() {
   const error = query.error as ApiError | null;
 
   if (error && (error.status === 403 || error.code === 'pro_required')) {
-    return <Paywall note="Архив переписки с историей правок открывается в подписке Pro." />;
+    return <Paywall />;
   }
 
   const chats = query.data?.pages.flatMap((page) => page.chats) || [];
@@ -82,12 +83,17 @@ export function ArchivePage() {
   return (
     <div className={styles.page}>
       <header className={styles.head}>
-        <div>
-          <p className={styles.eyebrow}>Переписка</p>
-          <h1>Архив</h1>
-          <p className={styles.subtitle}>Сохранённые сообщения, правки и удаления</p>
+        <div className={styles.headRow}>
+          <h1>Архив переписки</h1>
+          <MobileMore />
         </div>
+        <p className={styles.mobileSubtitle}>Сохранённые сообщения</p>
       </header>
+
+      <div className={styles.mobileNavRow}>
+        <Link to="/chats" className={styles.mobileBack}><Icon name="arrow-left" size={18} /><span>К чатам</span></Link>
+        <span>Все твои аккаунты</span>
+      </div>
 
       <div className={styles.toolbar}>
         <label className={styles.search}>
@@ -96,7 +102,7 @@ export function ArchivePage() {
             type="search"
             value={text}
             onChange={(event) => setText(event.target.value)}
-            placeholder="Найти чат в архиве"
+            placeholder="Поиск чата"
             aria-label="Поиск чатов в архиве"
             maxLength={200}
           />
@@ -121,7 +127,7 @@ export function ArchivePage() {
       <div className={styles.panel}>
         {loading ? <p className={styles.loading} role="status">Загружаем архив…</p> : null}
         {!loading && !error && !chats.length ? (
-          <p className={styles.empty}>{urlQ ? 'Ничего не найдено' : 'В архиве пока ничего нет'}</p>
+          <p className={styles.empty}>{urlQ ? 'Ничего не найдено' : 'Архив пуст'}</p>
         ) : null}
         {chats.map((chat) => {
           const name = chatName(chat);
@@ -138,7 +144,7 @@ export function ArchivePage() {
               <span className={styles.chatCopy}>
                 <span className={styles.chatName}>{name}</span>
                 <span className={styles.chatMeta}>
-                  {chat.last_at ? `Последнее · ${mskDateTime(chat.last_at)}` : 'Сохранённые сообщения'}
+                  {chat.last_at ? mskDateTime(chat.last_at) : '—'}
                 </span>
               </span>
               <span className={styles.chatCount}>

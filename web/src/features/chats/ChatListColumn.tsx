@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import type { ChatRow } from '../../api/types';
+import type { Period } from '../../api/overview';
 import { Icon } from '../../components/Icon';
+import { MobileMore } from '../../components/MobileMore';
+import { MobilePeriodPill } from '../../components/MobilePeriodPill';
+import { plural } from '../../lib/format';
 import { isPinned } from '../../lib/pins';
 import { ChatRowView } from './ChatRow';
 import styles from './ChatListColumn.module.css';
@@ -21,6 +26,8 @@ export type ChatListColumnProps = {
   loadingMore?: boolean;
   onLoadMore?: () => void;
   periodControl?: ReactNode;
+  period?: Period;
+  onPeriod?: (value: Period) => void;
   selectedChatId?: number;
 };
 
@@ -40,6 +47,8 @@ export function ChatListColumn({
   loadingMore,
   onLoadMore,
   periodControl,
+  period,
+  onPeriod,
   selectedChatId,
 }: ChatListColumnProps) {
   const [text, setText] = useState(q);
@@ -74,10 +83,11 @@ export function ChatListColumn({
         <div className={styles.titleRow}>
           <h2>Чаты</h2>
           <span className={`${styles.count} tnum`}>{total}</span>
+          <MobileMore />
         </div>
         {periodControl ? <div className={styles.mobilePeriod}>{periodControl}</div> : null}
         <label className={styles.search}>
-          <Icon name="search" size={17} />
+          <Icon name="search" size={22} />
           <input
             ref={inputRef}
             type="search"
@@ -90,28 +100,43 @@ export function ChatListColumn({
           />
           <kbd className={styles.kbd}>/</kbd>
         </label>
+        <Link to="/archive" className={styles.mobileArchive}>
+          <Icon name="archive" size={19} />
+          <span>Архив переписки</span>
+        </Link>
         <div className={styles.filters}>
           <div className={styles.chips} role="group" aria-label="Фильтр чатов">
             <button type="button" aria-pressed={!favorites} className={!favorites ? `${styles.chip} ${styles.chipActive}` : styles.chip} onClick={() => onFavorites(false)}>
               Все
             </button>
             <button type="button" aria-pressed={favorites} className={favorites ? `${styles.chip} ${styles.chipActive}` : styles.chip} onClick={() => onFavorites(true)}>
+              <Icon name="pin" size={15} />
               Закреплённые
             </button>
           </div>
-          <select
-            className={styles.sort}
-            aria-label="Сортировка"
-            value={sort}
-            onChange={(event) => onSort(event.target.value)}
-          >
-            <option value="recent">По дате</option>
-            <option value="messages">По сообщениям</option>
-            <option value="peer_messages">Сообщения собеседника</option>
-            <option value="voice">Голосовые</option>
-            <option value="deleted">Удаления</option>
-          </select>
+          <span className={`${styles.mobileCount} tnum`}>{total} {plural(total, 'чат', 'чата', 'чатов')}</span>
+          <label className={styles.sortPill}>
+            <Icon name="filter" size={16} />
+            <select
+              className={styles.sort}
+              aria-label="Сортировка"
+              value={sort}
+              onChange={(event) => onSort(event.target.value)}
+            >
+              <option value="recent">Недавние</option>
+              <option value="messages">По сообщениям</option>
+              <option value="peer_messages">Сообщения собеседника</option>
+              <option value="voice">Голосовые</option>
+              <option value="deleted">Удаления</option>
+            </select>
+            <Icon name="chevron-down" size={16} />
+          </label>
         </div>
+        {period && onPeriod ? (
+          <div className={styles.mobilePeriodPill}>
+            <MobilePeriodPill value={period} onChange={onPeriod} ariaLabel="Период списка" />
+          </div>
+        ) : null}
       </div>
 
       <div className={styles.list}>

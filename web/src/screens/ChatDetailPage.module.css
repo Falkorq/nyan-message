@@ -101,36 +101,31 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  padding: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--subtle);
 }
 
 .tab {
   position: relative;
-  min-height: 36px;
-  padding: 0 12px;
+  min-height: 40px;
+  padding: 0 20px;
   color: var(--muted);
-  font-size: 13.5px;
+  font-size: 14.5px;
   font-weight: 600;
-  border-radius: 8px;
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
+  transition: background 0.14s var(--ease), color 0.14s var(--ease);
 }
 
 .tab:hover {
   color: var(--text);
-  background: var(--subtle);
 }
 
 .tabActive {
-  color: var(--text);
-}
-
-.tabActive::after {
-  content: '';
-  position: absolute;
-  left: 10px;
-  right: 10px;
-  bottom: -11px;
-  height: 2px;
-  border-radius: 2px;
   background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: 0 8px 20px -8px color-mix(in srgb, var(--accent) 70%, transparent);
 }
 
 .controls {
@@ -138,6 +133,18 @@
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.controlLabel {
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.mobilePeriod {
+  display: none;
 }
 
 .sideControl {
@@ -160,9 +167,8 @@
 }
 
 .sideActive {
-  background: var(--surface);
-  color: var(--text);
-  box-shadow: var(--shadow);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .body {
@@ -203,7 +209,9 @@
   align-items: center;
   gap: 12px 28px;
   padding: 24px 26px 26px;
-  background: var(--surface);
+  background:
+    linear-gradient(120deg, var(--accent-soft) 0%, transparent 55%),
+    var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
 }
@@ -221,10 +229,11 @@
 }
 
 .heroValue {
-  font-size: 48px;
+  font-size: 52px;
   font-weight: 700;
-  letter-spacing: -0.035em;
+  letter-spacing: -0.04em;
   line-height: 1.05;
+  color: var(--accent);
 }
 
 .heroSub {
@@ -628,70 +637,184 @@
 
 @media (max-width: 639px) {
   .page {
-    padding: 12px 14px 28px;
+    max-width: 680px;
+    padding: 6px 20px 28px;
   }
 
   .topRow {
     margin-bottom: 12px;
   }
 
+  .back {
+    height: 44px;
+    margin-left: -8px;
+    border-radius: 999px;
+    color: var(--m3-on-surface);
+    font-size: 14px;
+  }
+
   .actions {
     width: 100%;
+    gap: 8px;
   }
 
   .action {
-    height: 36px;
-    padding: 0 9px;
+    height: 44px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--m3-surface-container);
+    color: var(--m3-on-surface-variant);
+    font-size: 13px;
+  }
+
+  .actionActive {
+    background: var(--m3-primary-container);
+    color: var(--m3-on-primary-container);
+    border-color: transparent;
   }
 
   .identity {
-    gap: 12px;
-    margin-bottom: 14px;
+    gap: 14px;
+    margin-bottom: 16px;
+  }
+
+  .identity > :first-child {
+    width: 56px !important;
+    height: 56px !important;
+    background: var(--m3-primary-container);
+    color: var(--m3-on-primary-container);
   }
 
   .identityText h1 {
-    font-size: 22px;
+    font-size: 26px;
+    letter-spacing: -0.02em;
+  }
+
+  .identityText p {
+    font-size: 13px;
   }
 
   .toolbar {
     align-items: stretch;
-    gap: 8px;
+    gap: 12px;
+    margin-bottom: 14px;
+    padding-bottom: 12px;
   }
 
   .tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
     width: 100%;
-    justify-content: flex-start;
+    padding: 4px;
+    border-radius: 999px;
+    background: var(--m3-surface-container);
+    overflow: visible;
   }
 
   .tab {
-    padding: 0 8px;
-    font-size: 13px;
+    min-height: 48px;
+    padding: 0 10px;
+    border-radius: 999px;
+    font-size: 13.5px;
   }
 
-  .tabActive::after {
-    bottom: -11px;
+  .tabActive {
+    background: var(--m3-primary);
+    color: var(--m3-on-primary);
+    box-shadow: none;
   }
 
   .controls {
     width: 100%;
-    justify-content: space-between;
+    justify-content: flex-start;
+    gap: 8px;
+  }
+
+  .controlLabel {
+    display: none;
+  }
+
+  .periodWrap {
+    display: none;
+  }
+
+  .mobilePeriod {
+    display: block;
+  }
+
+  .sideControl {
+    border-radius: 999px;
+    background: var(--m3-surface-container);
+  }
+
+  .sideOption {
+    min-height: 44px;
+    padding: 0 14px;
+    border-radius: 999px;
+    font-size: 13.5px;
+  }
+
+  .sideActive {
+    background: var(--m3-primary-container);
+    color: var(--m3-on-primary-container);
   }
 
   .hero {
     grid-template-columns: minmax(0, 1fr);
-    padding: 18px 16px;
+    gap: 14px;
+    padding: 22px 22px 24px;
+    border: 0;
+    border-radius: 28px;
+    background: var(--m3-primary-container);
+    color: var(--m3-on-primary-container);
+  }
+
+  .heroLabel {
+    color: inherit;
+    font-size: 16px;
+    font-weight: 700;
   }
 
   .heroValue {
-    font-size: 40px;
+    font-size: 64px;
+    line-height: 1.05;
+    color: inherit;
+  }
+
+  .heroSub {
+    color: inherit;
+    font-size: 15px;
+    font-weight: 400;
   }
 
   .heroSides {
-    gap: 18px;
+    gap: 22px;
   }
 
   .sideStat {
     align-items: flex-start;
+  }
+
+  .sideStat span,
+  .sideStat small {
+    color: inherit;
+  }
+
+  .sideStat strong {
+    font-size: 24px;
+  }
+
+  .splitTrack {
+    height: 12px;
+    border-radius: 999px;
+    background: var(--m3-surface-lowest);
+    box-shadow: inset 0 0 0 1px var(--m3-outline);
+  }
+
+  .splitFill {
+    background: var(--m3-primary);
   }
 
   .replyGrid {
@@ -699,11 +822,38 @@
   }
 
   .panel {
-    padding: 14px 14px;
+    padding: 22px 20px;
+    background: var(--m3-surface-container-low);
+    border: 0;
+    border-radius: 28px;
   }
 
   .panelHead {
     flex-wrap: wrap;
+    margin-bottom: 14px;
+  }
+
+  .panelHead h3 {
+    font-size: 21px;
+    line-height: 1.3;
+  }
+
+  .rows > div {
+    padding: 10px 0;
+    font-size: 14px;
+  }
+
+  .details {
+    border: 0;
+    border-radius: 20px;
+    background: var(--m3-surface-container-low);
+  }
+
+  .lastRow,
+  .infoNote {
+    border: 0;
+    border-radius: 20px;
+    background: var(--m3-surface-container-low);
   }
 
   .stateWrap {

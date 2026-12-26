@@ -1,4 +1,5 @@
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { DOCK_ITEMS, NAV_ITEMS } from './nav';
 import { Icon } from './Icon';
 import { AvatarStatusProvider } from '../api/avatars';
@@ -34,11 +35,17 @@ function NavRail() {
   );
 }
 
+const MOBILE_TOPBAR_ROOTS = ['/archive', '/settings', '/info', '/cards'];
+
 function TopBar() {
   const location = useLocation();
+  const queryClient = useQueryClient();
   const current = NAV_ITEMS.find((item) => location.pathname === item.to || location.pathname.startsWith(item.to + '/'));
+  // Mini App parity: Chats, Analytics and chat detail start directly with the
+  // large page title; Archive / Settings / Cards / Info keep the brand row.
+  const showOnMobile = MOBILE_TOPBAR_ROOTS.some((root) => location.pathname === root || location.pathname.startsWith(root + '/'));
   return (
-    <header className={styles.topbar}>
+    <header className={showOnMobile ? `${styles.topbar} ${styles.topbarVisible}` : styles.topbar}>
       <NavLink to="/chats" className={styles.topBrand}>
         <img src="/nyan-icon.webp" alt="" width={28} height={28} />
         <span>Nyan message</span>
@@ -52,6 +59,14 @@ function TopBar() {
         ))}
       </nav>
       <span className={styles.topTitle}>{current?.label || 'Nyan message'}</span>
+      <button
+        type="button"
+        className={styles.topRefresh}
+        aria-label="Обновить"
+        onClick={() => void queryClient.invalidateQueries()}
+      >
+        <Icon name="refresh" size={22} />
+      </button>
     </header>
   );
 }

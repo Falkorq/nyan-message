@@ -45,6 +45,7 @@
 
 .card:first-child {
   grid-column: 1 / -1;
+  background: linear-gradient(125deg, var(--accent-soft) 0%, var(--surface) 70%);
 }
 
 .card h2 {

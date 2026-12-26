@@ -43,7 +43,7 @@ describe('AppRoutes and shell', () => {
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Чаты' })).toBeInTheDocument());
     const dock = document.querySelector('nav[aria-label="Основные разделы"]');
     expect(dock).not.toBeNull();
-    expect(dock!.querySelectorAll('a').length).toBe(4);
+    expect(dock!.querySelectorAll('a').length).toBe(3);
     expect(document.querySelector('a[href="/settings"]')?.getAttribute('aria-current')).toBeNull();
   });
 
@@ -56,6 +56,6 @@ describe('AppRoutes and shell', () => {
 
   it('redirects legacy hashes to clean paths', async () => {
     renderAt('/#archive', true);
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Архив' })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Архив переписки' })).toBeInTheDocument());
   });
 });

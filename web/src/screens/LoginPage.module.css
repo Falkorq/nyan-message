@@ -12,8 +12,8 @@
   justify-content: space-between;
   padding: 44px 48px;
   overflow: hidden;
-  background: #1a1533;
-  color: #f4f1ff;
+  background: linear-gradient(155deg, #24164f 0%, #5a3fc0 52%, #b04d78 115%);
+  color: #ffffff;
 }
 
 .asideGlow {
@@ -22,7 +22,7 @@
   width: 560px;
   height: 560px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(130, 96, 255, 0.5), rgba(130, 96, 255, 0) 68%);
+  background: radial-gradient(circle, rgba(255, 214, 234, 0.55), rgba(255, 214, 234, 0) 68%);
   pointer-events: none;
 }
 
@@ -58,20 +58,20 @@
 }
 
 .kicker {
-  margin-bottom: 18px;
-  color: #c7b9ff;
-  font-size: 12px;
-  font-weight: 600;
+  margin: 0;
+  color: #ffe0ec;
+  font-size: 14px;
+  font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;
 }
 
 .hero {
-  margin: 0 0 20px;
-  font-size: clamp(34px, 3.6vw, 52px);
+  margin: 0 0 14px;
+  font-size: clamp(44px, 4.6vw, 76px);
   font-weight: 700;
-  line-height: 1.06;
-  letter-spacing: -0.035em;
+  line-height: 1;
+  letter-spacing: -0.045em;
 }
 
 .asideText {
@@ -135,18 +135,18 @@
 
 .card {
   width: 100%;
-  max-width: 420px;
-  padding: 36px 34px 30px;
+  max-width: 440px;
+  padding: 36px 34px 28px;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow);
+  border-radius: 28px;
+  box-shadow: var(--shadow-pop);
 }
 
 .card h1 {
-  margin: 0 0 8px;
-  font-size: 28px;
-  letter-spacing: -0.025em;
+  margin: 0 0 22px;
+  font-size: 32px;
+  letter-spacing: -0.03em;
 }
 
 .lead {
@@ -171,24 +171,28 @@
   gap: 4px;
   padding: 4px;
   margin-bottom: 22px;
-  border-radius: 10px;
+  border-radius: var(--radius-pill);
   background: var(--subtle);
 }
 
 .tab {
   flex: 1;
-  min-height: 38px;
-  border-radius: 8px;
+  min-height: 42px;
+  border-radius: var(--radius-pill);
   color: var(--muted);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   transition: background 0.14s var(--ease), color 0.14s var(--ease);
 }
 
-.tabActive {
-  background: var(--surface);
+.tab:hover {
   color: var(--text);
-  box-shadow: var(--shadow);
+}
+
+.tabActive {
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: 0 8px 20px -8px color-mix(in srgb, var(--accent) 70%, transparent);
 }
 
 .panel {
@@ -224,13 +228,14 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: 44px;
-  padding: 0 18px;
-  border-radius: 10px;
+  min-height: 48px;
+  padding: 0 20px;
+  border-radius: 16px;
   background: var(--accent);
   color: var(--accent-ink);
-  font-weight: 600;
-  font-size: 14px;
+  font-weight: 700;
+  font-size: 14.5px;
+  box-shadow: 0 10px 22px -10px color-mix(in srgb, var(--accent) 75%, transparent);
   transition: filter 0.14s var(--ease), transform 0.1s var(--ease);
 }
 
@@ -317,18 +322,24 @@
 }
 
 .footerNote {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
   margin: 24px 0 0;
-  padding-top: 18px;
+  padding-top: 16px;
   border-top: 1px solid var(--line);
   color: var(--muted);
   font-size: 12px;
+  font-weight: 600;
   line-height: 1.5;
 }
 
 .footerNote a {
-  color: var(--text-2);
-  text-decoration: underline;
-  text-underline-offset: 2px;
+  color: var(--muted);
+}
+
+.footerNote a:hover {
+  color: var(--accent);
 }
 
 @media (max-width: 1023px) {

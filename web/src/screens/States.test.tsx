@@ -57,9 +57,9 @@ describe('Sheet', () => {
 describe('Paywall', () => {
   it('uses web checkout and shows price when web checkout enabled', () => {
     render(<Paywall pricing={{ price_rub: '149', price_stars: 199, web_checkout_enabled: true, payment_bot_username: 'pay_bot' }} />);
-    expect(screen.getByRole('heading', { name: 'Эта функция доступна в Pro' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Доступно в Pro' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Оформить Pro' })).toHaveAttribute('href', '/pay');
-    expect(screen.getByRole('link', { name: 'Мой тариф' })).toHaveAttribute('href', '/settings/subscription');
+    expect(screen.getByRole('link', { name: 'Тариф' })).toHaveAttribute('href', '/settings/subscription');
     expect(screen.getByText(/149 ₽ \/ 30 дней/)).toBeInTheDocument();
     expect(screen.getByText(/199 Stars/)).toBeInTheDocument();
   });
@@ -72,7 +72,7 @@ describe('Paywall', () => {
   it('falls back to /pay without pricing', () => {
     render(<Paywall />);
     expect(screen.getByRole('link', { name: 'Оформить Pro' })).toHaveAttribute('href', '/pay');
-    expect(screen.getByRole('link', { name: 'Мой тариф' })).toHaveAttribute('href', '/settings/subscription');
+    expect(screen.getByRole('link', { name: 'Тариф' })).toHaveAttribute('href', '/settings/subscription');
     expect(screen.queryByText(/₽/)).not.toBeInTheDocument();
   });
 });
@@ -145,7 +145,7 @@ describe('Pro onboarding', () => {
   it('shows once when needed, claims on server, marks local storage and closes', async () => {
     const { fetchMock } = renderOnboarding();
     const dialog = await screen.findByRole('dialog', { name: 'Pro включён' });
-    expect(dialog).toHaveTextContent('Архив, подробная статистика, карточки и импорт теперь доступны');
+    expect(dialog).toHaveTextContent('Удалённые');
     expect(localStorage.getItem('nyan-pro-onboarding:7')).toBe('1');
     expect(fetchMock.mock.calls.some(([input, init]) => String(input) === '/api/pro-onboarding' && init?.method === 'POST')).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Понятно' }));
@@ -157,7 +157,7 @@ describe('Pro onboarding', () => {
   it('navigates from onboarding action button', async () => {
     renderOnboarding();
     await screen.findByRole('dialog', { name: 'Pro включён' });
-    fireEvent.click(screen.getByRole('button', { name: 'Найти удалённые' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Удалённые' }));
     expect(screen.getByText('archive-page')).toBeInTheDocument();
   });
 

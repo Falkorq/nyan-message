@@ -117,18 +117,14 @@ export function ChatsPage() {
         <section className={styles.freeCard}>
           <span className={styles.proBadge}>Pro</span>
           <h1>Чаты</h1>
-          <p className={styles.freeLead}>
-            Подробная статистика по каждому собеседнику, графики активности и архив переписки доступны в подписке Pro.
-          </p>
           <div className={styles.freeStats}>
-            <div><span>Сообщений за 7 дней</span><strong className="tnum">{fmt((first.messages as number) ?? 0)}</strong></div>
+            <div><span>Сообщений</span><strong className="tnum">{fmt((first.messages as number) ?? 0)}</strong></div>
             <div><span>Правок</span><strong className="tnum">{fmt((first.edits as number) ?? 0)}</strong></div>
             <div><span>Удалений</span><strong className="tnum">{fmt((first.deleted as number) ?? 0)}</strong></div>
           </div>
           <a className={styles.primaryLink} href={cta}>
-            {pricing?.web_checkout_enabled ? 'Оформить Pro на сайте' : 'Оформить Pro'}
+            Оформить Pro
           </a>
-          <p className={styles.freeNote}>Оплата на сайте или через платёжного бота в Telegram.</p>
         </section>
       </div>
     );
@@ -137,7 +133,7 @@ export function ChatsPage() {
   const summary = (first?.summary || { messages: first?.total ?? 0, own: 0, peer: 0, chats: rows.length }) as OverviewSummary;
   const media = (first?.media_summary || {}) as { voice?: number; edits?: number; deleted?: number };
   const kpiItems: KpiItem[] = [
-    { label: 'Сообщения', value: fmt(summary.messages ?? 0), lead: true, hint: period === 'today' ? 'сегодня' : 'за период' },
+    { label: 'Сообщения', value: fmt(summary.messages ?? 0), lead: true },
     { label: 'От тебя', value: fmt(summary.own ?? 0) },
     { label: 'От собеседников', value: fmt(summary.peer ?? 0) },
     { label: 'Активные чаты', value: fmt(summary.chats ?? rows.length) },
@@ -169,13 +165,14 @@ export function ChatsPage() {
         loadingMore={query.isFetchingNextPage}
         onLoadMore={() => void query.fetchNextPage()}
         periodControl={<PeriodControl value={period} onChange={setPeriod} />}
+        period={period}
+        onPeriod={setPeriod}
       />
 
       <section className={styles.content}>
         <header className={styles.pageHead}>
           <div className={styles.titleBlock}>
-            <p className={styles.eyebrow}>Сводка</p>
-            <h1>Сводка по чатам</h1>
+            <h1>Сводка</h1>
             <p className={styles.subtitle}>
               {period === 'all' ? 'Всё время' : period === 'today' ? 'Сегодня' : period === 'month' ? 'Прошлый месяц' : `${period} дн.`}
               {first?.pagination ? ` · ${fmt(totalCount)} ${plural(totalCount, 'чат', 'чата', 'чатов')}` : ''}
@@ -230,7 +227,6 @@ export function ChatsPage() {
               <section className={styles.topCard} aria-label="Топ чатов">
                 <header className={styles.cardHead}>
                   <h3>Топ чатов</h3>
-                  <span>По числу сообщений</span>
                 </header>
                 {topChats.length ? (
                   <ol className={styles.topList}>
@@ -249,7 +245,7 @@ export function ChatsPage() {
                     })}
                   </ol>
                 ) : (
-                  <p className={styles.emptyTop}>Пока нет данных за этот период</p>
+                  <p className={styles.emptyTop}>Нет данных</p>
                 )}
               </section>
             </div>

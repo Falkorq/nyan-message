@@ -35,6 +35,12 @@
   flex-wrap: wrap;
 }
 
+.mobileActions,
+.mobileHeroLine,
+.mobileHeroAction {
+  display: none;
+}
+
 .select {
   height: 36px;
   padding: 0 26px 0 10px;
@@ -50,29 +56,34 @@
 .viewTabs {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  padding: 3px;
+  gap: 4px;
+  padding: 4px;
   margin-bottom: 18px;
-  border-radius: 10px;
+  border-radius: var(--radius-pill);
   background: var(--subtle);
   max-width: 100%;
   overflow-x: auto;
 }
 
 .viewTab {
-  min-height: 34px;
-  padding: 0 14px;
-  border-radius: 8px;
+  min-height: 40px;
+  padding: 0 20px;
+  border-radius: var(--radius-pill);
   color: var(--muted);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   white-space: nowrap;
+  transition: background 0.14s var(--ease), color 0.14s var(--ease);
+}
+
+.viewTab:hover {
+  color: var(--text);
 }
 
 .viewTabActive {
-  background: var(--surface);
-  color: var(--text);
-  box-shadow: var(--shadow);
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: 0 8px 20px -8px color-mix(in srgb, var(--accent) 70%, transparent);
 }
 
 .stack {
@@ -86,31 +97,33 @@
   flex-direction: column;
   gap: 4px;
   padding: 24px 26px;
-  background: var(--surface);
+  background:
+    linear-gradient(120deg, var(--accent-soft) 0%, transparent 55%),
+    var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
 }
 
 .heroLabel {
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 600;
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 700;
 }
 
 .heroValue {
-  font-size: 48px;
+  font-size: 56px;
   font-weight: 700;
-  letter-spacing: -0.035em;
-  line-height: 1.05;
+  letter-spacing: -0.04em;
+  line-height: 1.02;
+  color: var(--accent);
 }
 
 .heroNote {
-  color: var(--muted);
-  font-size: 12.5px;
+  display: none;
 }
 
 .splitTrack {
-  height: 8px;
+  height: 10px;
   margin-top: 12px;
   border-radius: 99px;
   background: var(--chart-peer);
@@ -128,10 +141,10 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px 20px;
-  margin: 8px 0 0;
-  color: var(--muted);
-  font-size: 12.5px;
-  font-weight: 600;
+  margin: 10px 0 0;
+  color: var(--text-2);
+  font-size: 13.5px;
+  font-weight: 700;
 }
 
 .balance span {
@@ -359,42 +372,203 @@
 
 @media (max-width: 639px) {
   .page {
-    padding: 16px 14px 28px;
+    max-width: 680px;
+    padding: 8px 20px 28px;
   }
 
   .head {
-    align-items: flex-start;
+    align-items: stretch;
+    flex-direction: column;
+    gap: 14px;
+    margin-bottom: 16px;
+  }
+
+  .head h1 {
+    font-size: 32px;
+    line-height: 1.2;
+    letter-spacing: -1px;
   }
 
   .headControls {
+    display: none;
+  }
+
+  .mobileActions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     width: 100%;
+    min-width: 0;
+  }
+
+  .mobileActions :global(.m3-period-pill) {
+    flex: 0 1 auto;
+    min-width: 0;
+    padding: 0 12px;
+    gap: 6px;
+  }
+
+  .mobileActions :global(.m3-period-pill select) {
+    width: 88px;
+  }
+
+  .mobileCardAction {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 44px;
+    padding: 0 14px;
+    border-radius: 999px;
+    background: var(--m3-secondary-container);
+    color: var(--m3-on-secondary-container);
+    font-size: 14px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .mobileActions :global(.m3-more) {
+    margin-left: auto;
+    margin-right: -10px;
   }
 
   .viewTabs {
-    display: flex;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
     width: 100%;
+    padding: 4px;
+    border-radius: 999px;
+    background: var(--m3-surface-container);
+    overflow: visible;
+    margin-bottom: 16px;
   }
 
   .viewTab {
-    flex: 1;
+    min-height: 48px;
     padding: 0 8px;
+    border-radius: 999px;
+    color: var(--m3-on-surface-variant);
+    font-size: 13.5px;
+  }
+
+  .viewTabActive {
+    background: var(--m3-primary);
+    color: var(--m3-on-primary);
+    box-shadow: none;
+  }
+
+  .stack {
+    gap: 16px;
   }
 
   .hero {
-    padding: 18px 16px;
+    gap: 2px;
+    padding: 22px 22px 24px;
+    border: 0;
+    border-radius: 28px;
+    background: var(--m3-primary-container);
+    color: var(--m3-on-primary-container);
+  }
+
+  .heroLabel {
+    color: inherit;
+    font-size: 16px;
+    font-weight: 700;
   }
 
   .heroValue {
-    font-size: 40px;
+    font-size: 64px;
+    line-height: 1.05;
+    letter-spacing: -1.5px;
+    color: inherit;
+  }
+
+  .mobileHeroLine {
+    display: block;
+    margin-top: 2px;
+    color: inherit;
+    font-size: 15px;
+    font-weight: 400;
+  }
+
+  .splitTrack {
+    height: 12px;
+    margin-top: 16px;
+    border-radius: 999px;
+    background: var(--m3-surface-lowest);
+    box-shadow: inset 0 0 0 1px var(--m3-outline);
+  }
+
+  .splitTrack span {
+    background: var(--m3-primary);
+  }
+
+  .balance {
+    align-items: center;
+    gap: 6px 14px;
+    margin-top: 12px;
+    color: inherit;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .dotOwn {
+    background: var(--m3-on-primary-container);
+  }
+
+  .dotPeer {
+    background: color-mix(in srgb, var(--m3-on-primary-container) 45%, transparent);
+  }
+
+  .mobileHeroAction {
+    display: inline-flex;
+    margin-left: auto;
+    color: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .mobileHide {
+    display: none;
+  }
+
+  .panel,
+  .rankingList {
+    padding: 22px 20px;
+    background: var(--m3-surface-container-low);
+    border: 0;
+    border-radius: 28px;
+  }
+
+  .rankingList {
+    padding: 8px;
+    gap: 4px;
+  }
+
+  .panel h2 {
+    font-size: 21px;
+    margin-bottom: 14px;
   }
 
   .rankRow {
     grid-template-columns: 38px 36px minmax(0, 1fr) auto;
-    padding: 8px 6px;
+    min-height: 64px;
+    padding: 10px 12px;
+    border-radius: 20px;
+  }
+
+  .rankRow strong {
+    font-size: 18px;
   }
 
   .rankBar {
     align-items: flex-start;
     flex-direction: column;
+    padding: 0 4px;
+  }
+
+  .empty {
+    padding: 22px;
   }
 }

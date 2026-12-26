@@ -84,16 +84,15 @@ export function ProOnboarding() {
 
   return (
     <Sheet open={open} onClose={() => setOpen(false)} title="Pro включён">
-      <p className={styles.copy}>Архив, подробная статистика, карточки и импорт теперь доступны. С чего начнём?</p>
       <div className={styles.actions}>
         <button type="button" className={styles.action} onClick={() => go('/archive?mode=deleted')}>
-          Найти удалённые
+          Удалённые
         </button>
         <button type="button" className={styles.action} onClick={() => go('/cards')}>
-          Собрать карточку
+          Карточка
         </button>
         <button type="button" className={styles.action} onClick={() => go('/analytics')}>
-          Обзор статистики
+          Аналитика
         </button>
       </div>
       <button type="button" className={styles.ok} onClick={() => setOpen(false)}>

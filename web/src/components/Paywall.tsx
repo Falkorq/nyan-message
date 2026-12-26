@@ -2,8 +2,8 @@ import type { Pricing } from '../api/types';
 import styles from './Paywall.module.css';
 
 export function Paywall({
-  title = 'Эта функция доступна в Pro',
-  note = 'Оформи подписку Pro, чтобы открыть эту возможность.',
+  title = 'Доступно в Pro',
+  note,
   pricing,
 }: {
   title?: string;
@@ -19,7 +19,7 @@ export function Paywall({
     <section className={styles.card} aria-label={title}>
       <span className={styles.badge}>Pro</span>
       <h1>{title}</h1>
-      <p className={styles.note}>{note}</p>
+      {note ? <p className={styles.note}>{note}</p> : null}
       {priceRub !== undefined || priceStars !== undefined ? (
         <p className={styles.price}>
           {priceRub !== undefined ? <strong>{String(priceRub)} ₽ / 30 дней</strong> : null}
@@ -31,7 +31,7 @@ export function Paywall({
           Оформить Pro
         </a>
         <a className={styles.secondary} href="/settings/subscription">
-          Мой тариф
+          Тариф
         </a>
       </div>
     </section>

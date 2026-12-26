@@ -5,6 +5,7 @@ import { apiFetch, apiRaw, ApiError } from '../api/client';
 import { useAuth } from '../api/auth';
 import { useSharedOverview } from '../api/overview';
 import { Icon, type IconName } from '../components/Icon';
+import { MobileMore } from '../components/MobileMore';
 import { useTheme, type AccentName, type DensityName, type ThemeName } from '../lib/theme';
 import { date, fmt, mskDateTime } from '../lib/format';
 import styles from './Settings.module.css';
@@ -12,11 +13,11 @@ import styles from './Settings.module.css';
 type PanelKey = 'appearance' | 'notifications' | 'account' | 'subscription' | 'import';
 
 const PANELS: { key: PanelKey; label: string; icon: IconName }[] = [
-  { key: 'appearance', label: 'Оформление', icon: 'palette' },
   { key: 'notifications', label: 'Уведомления', icon: 'bell' },
-  { key: 'account', label: 'Аккаунт и вход', icon: 'user' },
+  { key: 'account', label: 'Аккаунт', icon: 'user' },
   { key: 'subscription', label: 'Подписка', icon: 'spark' },
   { key: 'import', label: 'Импорт', icon: 'import' },
+  { key: 'appearance', label: 'Оформление', icon: 'palette' },
 ];
 
 function isPanel(value: string | undefined): value is PanelKey {
@@ -49,7 +50,6 @@ function AppearancePanel() {
     <div className={styles.stack}>
       <section className={styles.card}>
         <h2>Тема</h2>
-        <p className={styles.note}>Применяется ко всему рабочему пространству и запоминается в этом браузере.</p>
         <div className={styles.segmented} role="group" aria-label="Тема">
           {themes.map((item) => (
             <button
@@ -104,7 +104,6 @@ function AppearancePanel() {
         <label className={styles.switchRow}>
           <span>
             <strong>Показывать аватарки</strong>
-            <small>Фотографии собеседников подгружаются через Telegram. Если выключить, останутся инициалы.</small>
           </span>
           <input
             type="checkbox"
@@ -151,7 +150,7 @@ function NotificationsPanel() {
     }
   };
 
-  if (query.isLoading && !prefs) return <p className={styles.note} role="status">Загружаем настройки уведомлений…</p>;
+  if (query.isLoading && !prefs) return <p className={styles.note} role="status">Загрузка…</p>;
   if (query.isError && !prefs) {
     return (
       <div className={styles.card} role="alert">
@@ -162,40 +161,26 @@ function NotificationsPanel() {
   }
   if (!prefs) return null;
 
-  const rows: { key: keyof PreferencesResponse; label: string; help: string; checked: boolean; onToggle: () => void }[] = [
+  const rows: { key: keyof PreferencesResponse; label: string; checked: boolean; onToggle: () => void }[] = [
     {
-      key: 'paused', label: 'Получать уведомления', help: 'Сбор статистики при этом продолжается.',
-      checked: !prefs.paused, onToggle: () => void patch({ paused: !prefs.paused ? true : false }, 'enabled'),
+      key: 'paused', label: 'Уведомления', checked: !prefs.paused,
+      onToggle: () => void patch({ paused: !prefs.paused ? true : false }, 'enabled'),
     },
-    {
-      key: 'own', label: 'Мои сообщения', help: 'Собственные сообщения и их изменения.',
-      checked: prefs.own, onToggle: () => void patch({ own: !prefs.own }, 'own'),
-    },
-    {
-      key: 'peers', label: 'Сообщения собеседников', help: 'Новые сообщения от собеседников.',
-      checked: prefs.peers, onToggle: () => void patch({ peers: !prefs.peers }, 'peers'),
-    },
-    {
-      key: 'edits', label: 'Правки сообщений', help: 'Когда собеседник редактирует сообщение.',
-      checked: prefs.edits, onToggle: () => void patch({ edits: !prefs.edits }, 'edits'),
-    },
-    {
-      key: 'deletions', label: 'Удаления сообщений', help: 'Когда сообщение удалено.',
-      checked: prefs.deletions, onToggle: () => void patch({ deletions: !prefs.deletions }, 'deletions'),
-    },
+    { key: 'own', label: 'Мои сообщения', checked: prefs.own, onToggle: () => void patch({ own: !prefs.own }, 'own') },
+    { key: 'peers', label: 'Сообщения собеседников', checked: prefs.peers, onToggle: () => void patch({ peers: !prefs.peers }, 'peers') },
+    { key: 'edits', label: 'Правки сообщений', checked: prefs.edits, onToggle: () => void patch({ edits: !prefs.edits }, 'edits') },
+    { key: 'deletions', label: 'Удаления сообщений', checked: prefs.deletions, onToggle: () => void patch({ deletions: !prefs.deletions }, 'deletions') },
   ];
 
   return (
     <div className={styles.stack}>
       <section className={styles.card}>
         <h2>Уведомления в Telegram</h2>
-        <p className={styles.note}>Настройки общие с ботом: изменения сразу видны и там.</p>
         <div className={styles.switchList}>
           {rows.map((row) => (
             <label key={row.label} className={styles.switchRow}>
               <span>
                 <strong>{row.label}</strong>
-                <small>{row.help}</small>
               </span>
               <input
                 type="checkbox"
@@ -207,9 +192,9 @@ function NotificationsPanel() {
             </label>
           ))}
         </div>
-        {saving ? <p className={styles.note} role="status">Сохраняем…</p> : null}
+        {saving ? <p className={styles.note} role="status">Сохранение…</p> : null}
         {error ? <p className={styles.error} role="alert">{error}</p> : null}
-        {prefs.paused ? <p className={styles.warn}>Уведомления выключены; настройки сохранены и продолжат действовать после включения.</p> : null}
+        {prefs.paused ? <p className={styles.warn}>Уведомления выключены</p> : null}
       </section>
     </div>
   );
@@ -246,7 +231,7 @@ function AccountPanel() {
     try {
       await apiFetch('/api/auth/email/bind/start', { method: 'POST', body: { email: email.trim() } });
       setPendingEmail(email.trim());
-      setNotice('Код отправлен на почту. Введи его ниже.');
+      setNotice('Код отправлен');
     } catch (err) {
       setError(messageOf(err, 'Не удалось отправить код.'));
     } finally {
@@ -264,7 +249,7 @@ function AccountPanel() {
       setPendingEmail('');
       setCode('');
       setEmailInput('');
-      setNotice('Почта привязана. Теперь по ней можно входить в кабинет.');
+      setNotice('Почта привязана');
       try {
         await refresh();
       } catch {
@@ -284,7 +269,7 @@ function AccountPanel() {
     try {
       await apiFetch('/api/auth/email', { method: 'DELETE' });
       setEmail(null);
-      setNotice('Почта отвязана.');
+      setNotice('Почта отвязана');
       try {
         await refresh();
       } catch {
@@ -302,9 +287,9 @@ function AccountPanel() {
   return (
     <div className={styles.stack}>
       <section className={styles.card}>
-        <h2>Вход в кабинет</h2>
+        <h2>Вход</h2>
         <p className={styles.note}>
-          {me?.email ? `Привязана почта: ${me.email}. По ней можно входить на сайте в браузере.` : emailAvailable ? 'Почта не привязана. Привяжи её, чтобы входить в кабинет по коду из письма.' : 'Привязка почты недоступна: отправка писем не настроена на сервере.'}
+          {me?.email ? `Почта: ${me.email}` : emailAvailable ? 'Почта не привязана' : 'Почта недоступна'}
         </p>
 
         {me?.email ? (
@@ -333,7 +318,7 @@ function AccountPanel() {
                   Изменить почту
                 </button>
               </div>
-              <p className={styles.note}>Код отправлен на {pendingEmail}</p>
+              <p className={styles.note}>Код отправлен: {pendingEmail}</p>
             </div>
           ) : (
             <div className={styles.form}>
@@ -359,7 +344,6 @@ function AccountPanel() {
 
       <section className={styles.card}>
         <h2>Сессии</h2>
-        <p className={styles.note}>Выход завершит текущую сессию в этом браузере. «Выйти везде» — на всех устройствах.</p>
         <div className={styles.formActions}>
           <button type="button" className={styles.secondaryButton} onClick={() => void signOut(false)} disabled={busy}>
             <Icon name="logout" size={16} /> Выйти
@@ -387,7 +371,7 @@ function SubscriptionPanel() {
     queryFn: ({ signal }) => apiFetch<BillingStatus>('/api/billing/status', { signal }),
     staleTime: 10_000,
   });
-  if (query.isLoading) return <p className={styles.note} role="status">Загружаем подписку…</p>;
+  if (query.isLoading) return <p className={styles.note} role="status">Загрузка…</p>;
   if (query.isError || !query.data) {
     return (
       <div className={styles.card} role="alert">
@@ -402,23 +386,19 @@ function SubscriptionPanel() {
   return (
     <div className={styles.stack}>
       <section className={styles.card}>
-        <span className={pro ? styles.planBadgePro : styles.planBadge}>Nyan {pro ? 'Pro' : 'Free'}</span>
-        <h2>{pro ? 'Подписка Pro активна' : 'Базовая версия'}</h2>
-        <p className={styles.note}>
-          {pro
-            ? membership.complimentary
-              ? 'Pro активен по complimentary-доступу.'
-              : membership.pro_until
-                ? `Действует до ${date(membership.pro_until)}.`
-                : 'Pro активен.'
-            : 'Оформи Pro, чтобы открыть подробную статистику по чатам, архив и карточки.'}
-        </p>
+        <span className={pro ? styles.planBadgePro : styles.planBadge}>{pro ? 'Pro' : 'Free'}</span>
+        <h2>{pro ? 'Активен' : 'Базовый тариф'}</h2>
+        {pro && (membership.complimentary || membership.pro_until) ? (
+          <p className={styles.note}>
+            {membership.complimentary ? 'По приглашению' : `До ${date(membership.pro_until)}`}
+          </p>
+        ) : null}
         <div className={styles.formActions}>
           <a href="/pay" className={styles.primaryButton}>{pro ? 'Продлить Pro' : 'Оформить Pro'}</a>
           <span className={styles.price}>{data.price_rub} ₽ / 30 дней</span>
         </div>
         {data.providers?.length ? (
-          <p className={styles.note}>Способы оплаты: {data.providers.map((item) => `${item.label}${item.buyer_amount ? ` (${item.buyer_amount} ${item.currency || ''})` : ''}`).join(', ')}.</p>
+          <p className={styles.note}>Оплата: {data.providers.map((item) => `${item.label}${item.buyer_amount ? ` (${item.buyer_amount} ${item.currency || ''})` : ''}`).join(', ')}</p>
         ) : null}
       </section>
 
@@ -582,8 +562,7 @@ function ImportPanel({ pollMs = 1000 }: { pollMs?: number }) {
     return (
       <section className={styles.card}>
         <span className={styles.planBadgePro}>Pro</span>
-        <h2>Импорт доступен в Pro</h2>
-        <p className={styles.note}>Загрузить экспорт переписки из Telegram можно на подписке Pro.</p>
+        <h2>Доступно в Pro</h2>
         <a href="/pay" className={styles.primaryButton}>Оформить Pro</a>
       </section>
     );
@@ -593,11 +572,7 @@ function ImportPanel({ pollMs = 1000 }: { pollMs?: number }) {
   return (
     <div className={styles.stack}>
       <section className={styles.card}>
-        <h2>Импорт переписки</h2>
-        <p className={styles.note}>
-          Загрузи JSON-экспорт отдельного личного чата из Telegram Desktop. Файл не покидает сервер Nyan и после проверки
-          добавляет сообщения в статистику.
-        </p>
+        <h2>Импорт</h2>
 
         {!job ? (
           <div className={styles.form}>
@@ -608,7 +583,7 @@ function ImportPanel({ pollMs = 1000 }: { pollMs?: number }) {
                 <option key={item.id} value={String(item.id)}>{item.name}</option>
               ))}
             </select>
-            <label htmlFor="import-file">Файл экспорта Telegram</label>
+            <label htmlFor="import-file">Файл экспорта</label>
             <input
               id="import-file"
               type="file"
@@ -623,8 +598,7 @@ function ImportPanel({ pollMs = 1000 }: { pollMs?: number }) {
 
         {job?.state === 'reading' ? (
           <div className={styles.progressBox} role="status">
-            <strong>Читаем файл…</strong>
-            <p>Проверяем структуру экспорта и отправителей.</p>
+            <strong>Чтение файла…</strong>
             <button type="button" className={styles.secondaryButton} onClick={() => void cancel()} disabled={busy}>Отменить</button>
           </div>
         ) : null}
@@ -641,7 +615,7 @@ function ImportPanel({ pollMs = 1000 }: { pollMs?: number }) {
             </dl>
             <div className={styles.formActions}>
               <button type="button" className={styles.primaryButton} onClick={() => void start()} disabled={busy}>
-                {busy ? 'Запускаем…' : 'Начать импорт'}
+                {busy ? 'Запуск…' : 'Начать импорт'}
               </button>
               <button type="button" className={styles.secondaryButton} onClick={() => void cancel()} disabled={busy}>Отменить</button>
             </div>
@@ -650,7 +624,7 @@ function ImportPanel({ pollMs = 1000 }: { pollMs?: number }) {
 
         {job?.state === 'importing' ? (
           <div className={styles.progressBox} role="status">
-            <strong>Импортируем сообщения…</strong>
+            <strong>Импорт…</strong>
             <p className="tnum">
               Обработано: {fmt(job.processed ?? 0)} · Добавлено: {fmt(job.added ?? 0)} · Пропущено: {fmt(job.skipped ?? 0)}
             </p>
@@ -671,7 +645,7 @@ function ImportPanel({ pollMs = 1000 }: { pollMs?: number }) {
         {job && (job.state === 'error' || job.state === 'stopped') ? (
           <div className={styles.errorBox} role="alert">
             <strong>{job.state === 'stopped' ? 'Импорт остановлен' : 'Не удалось завершить импорт'}</strong>
-            <p>{job.error || 'Попробуй загрузить файл заново.'}</p>
+            <p>{job.error || 'Ошибка импорта'}</p>
             <button type="button" className={styles.secondaryButton} onClick={() => { setJob(null); setFile(null); }}>
               Загрузить заново
             </button>
@@ -684,16 +658,40 @@ function ImportPanel({ pollMs = 1000 }: { pollMs?: number }) {
   );
 }
 
+function MobileProCard() {
+  const overviewParams = useMemo(
+    () => ({ period: '30' as const, account: '', q: '', sort: 'recent', favorites: false, pins: [], offset: 0, ranking: false }),
+    [],
+  );
+  const overview = useSharedOverview(overviewParams);
+  const pro = overview.data?.membership?.plan !== 'free';
+  return (
+    <section className={styles.mobileProCard} aria-label="Тариф">
+      <div>
+        <strong>{pro ? 'Pro' : 'Free'}</strong>
+        <p>Подробная статистика, архив и карточки.</p>
+      </div>
+      <Link to="/settings/subscription" className={styles.mobileProButton}>
+        {pro ? 'Подписка' : 'Оформить'}
+      </Link>
+    </section>
+  );
+}
+
 export function SettingsPage({ importPollMs = 1000 }: { importPollMs?: number } = {}) {
   const { panel: panelRaw } = useParams();
-  const panel: PanelKey = isPanel(panelRaw) ? panelRaw : 'appearance';
+  const panel: PanelKey = isPanel(panelRaw) ? panelRaw : 'notifications';
 
   return (
     <div className={styles.page}>
       <header className={styles.head}>
-        <p className={styles.eyebrow}>Профиль</p>
-        <h1>Настройки</h1>
+        <div className={styles.headRow}>
+          <h1>Настройки</h1>
+          <MobileMore />
+        </div>
       </header>
+
+      <MobileProCard />
 
       <div className={styles.layout}>
         <nav className={styles.nav} aria-label="Разделы настроек">

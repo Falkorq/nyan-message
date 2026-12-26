@@ -137,7 +137,7 @@ describe('ChatsPage', () => {
       accounts: [{ id: 1, name: 'Main' }],
     }));
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Чаты', level: 1 })).toBeInTheDocument());
-    const link = screen.getByRole('link', { name: 'Оформить Pro на сайте' });
+    const link = screen.getByRole('link', { name: 'Оформить Pro' });
     expect(link).toHaveAttribute('href', '/pay');
     expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/api/avatars/status'))).toBe(false);
   });

@@ -15,7 +15,7 @@ function dayLabel(day: SeriesDay): string {
   return '';
 }
 
-export function ActivityChart({ days, title = 'Активность по дням' }: { days: SeriesDay[]; title?: string }) {
+export function ActivityChart({ days, title = 'Сообщения по дням' }: { days: SeriesDay[]; title?: string }) {
   const [active, setActive] = useState<number | null>(null);
   const rows = useMemo(
     () =>
@@ -79,10 +79,7 @@ export function ActivityChart({ days, title = 'Активность по дня�
   return (
     <section className={styles.card} aria-label={title}>
       <header className={styles.head}>
-        <div>
-          <h3>{title}</h3>
-          <p className={styles.sub}>Сообщения от тебя и от собеседников</p>
-        </div>
+        <h3>{title}</h3>
         <div className={styles.legend} aria-hidden="true">
           <span><i className={styles.dotOwn} />Ты</span>
           <span><i className={styles.dotPeer} />Собеседник</span>
@@ -90,7 +87,7 @@ export function ActivityChart({ days, title = 'Активность по дня�
       </header>
 
       {!hasData ? (
-        <div className={styles.empty}>Пока нет данных за этот период</div>
+        <div className={styles.empty}>Нет данных</div>
       ) : (
         <div className={styles.chartWrap}>
           <svg
@@ -193,12 +190,10 @@ export function ActivityChart({ days, title = 'Активность по дня�
             {activeRow ? (
               <>
                 <strong>{activeRow.label}</strong>
-                <span>ты: {activeRow.own === null ? '—' : fmt(activeRow.own)}</span>
-                <span>собеседник: {activeRow.peer === null ? '—' : fmt(activeRow.peer)}</span>
+                <span>Ты: {activeRow.own === null ? '—' : fmt(activeRow.own)}</span>
+                <span>Собеседник: {activeRow.peer === null ? '—' : fmt(activeRow.peer)}</span>
               </>
-            ) : (
-              <span>Наведи на график, чтобы увидеть день</span>
-            )}
+            ) : null}
           </div>
         </div>
       )}

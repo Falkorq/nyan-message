@@ -30,7 +30,8 @@ export type IconName =
   | 'user'
   | 'lock'
   | 'send'
-  | 'image';
+  | 'image'
+  | 'calendar';
 
 const PATHS: Record<IconName, string[]> = {
   chats: ['M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 3.5V16H6.5A2.5 2.5 0 0 1 4 13.5Z'],
@@ -63,6 +64,7 @@ const PATHS: Record<IconName, string[]> = {
   lock: ['M6 11h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1Z', 'M8 11V8a4 4 0 0 1 8 0v3'],
   send: ['m21 3-9.5 18-2.7-7.8L1 10.5Z', 'M21 3 8.8 13.2'],
   image: ['M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5Z', 'M4 16l4.5-4.5 4 4 2.5-2.5L20 18', 'M9 9.5h.01'],
+  calendar: ['M5 6h14a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Z', 'M4 10h16', 'M8 3.5V7', 'M16 3.5V7'],
 };
 
 export function Icon({

@@ -88,11 +88,11 @@ describe('CardsPage', () => {
     expect(previewBodies[0]).toEqual({
       template: 'summary', title: 'Мои переписки', style: 'dark', palette: 'lavender', hide_names: false, hide_avatars: false,
     });
-    expect(screen.getByRole('status')).toHaveTextContent('У 1 собеседника Telegram не открыл фото; показаны инициалы.');
+    expect(screen.getByRole('status')).toHaveTextContent('Без фото: 1');
     const image = screen.getByRole('img', { name: 'Предпросмотр карточки' });
     expect(image).toHaveAttribute('src', 'blob:card');
     fireEvent.click(screen.getByRole('button', { name: 'Отправить в бота' }));
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Карточка в твоём чате с ботом.'));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Отправлено'));
     expect(sendBodies).toEqual([{ token: 'tok-9' }]);
   });
 

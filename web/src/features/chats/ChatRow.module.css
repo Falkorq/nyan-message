@@ -73,6 +73,69 @@
   white-space: nowrap;
 }
 
+@media (max-width: 639px) {
+  .row {
+    grid-template-columns: 48px minmax(0, 1fr) auto;
+    gap: 12px;
+    min-height: 76px;
+    padding: 14px;
+    border-radius: 20px;
+    background: var(--m3-surface-container-low);
+  }
+
+  .row:hover {
+    background: var(--m3-surface-container);
+  }
+
+  .row[aria-current='page'] {
+    background: var(--m3-primary-container);
+  }
+
+  .row > :first-child {
+    width: 48px !important;
+    height: 48px !important;
+    background: var(--m3-primary-container);
+    color: var(--m3-on-primary-container);
+  }
+
+  .row > :first-child[data-state='ready'] {
+    background: var(--m3-primary-container);
+  }
+
+  .name {
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+
+  .pinMark {
+    color: var(--m3-primary);
+  }
+
+  .meta {
+    margin-top: 3px;
+    font-size: 13px;
+    color: var(--m3-on-surface-variant);
+  }
+
+  .value {
+    gap: 6px;
+    align-self: stretch;
+    justify-content: space-between;
+    padding: 1px 0 1px;
+  }
+
+  .value strong {
+    font-size: 20px;
+    line-height: 1.2;
+  }
+
+  .value small {
+    font-size: 12px;
+    font-weight: 400;
+  }
+}
+
 @media (max-width: 360px) {
   .value small {
     display: none;

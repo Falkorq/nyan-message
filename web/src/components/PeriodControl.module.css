@@ -31,6 +31,6 @@
 
 .active {
   background: var(--surface);
-  color: var(--text);
+  color: var(--accent);
   box-shadow: var(--shadow);
 }

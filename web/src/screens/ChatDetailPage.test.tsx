@@ -128,12 +128,12 @@ describe('ChatDetailPage', () => {
     fireEvent.click(screen.getByRole('button', { name: /Скачать CSV/ }));
     expect(createObjectURL).toHaveBeenCalledTimes(1);
     expect(clickSpy).toHaveBeenCalled();
-    expect(screen.getByRole('status')).toHaveTextContent('CSV подготовлен к скачиванию');
+    expect(screen.getByRole('status')).toHaveTextContent('CSV скачан');
   });
 
   it('shows paywall on pro_required', async () => {
     renderDetail('/chats/200?account=all', () => jsonResponse({ error: 'Эта функция доступна в Pro', code: 'pro_required' }, 403));
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Эта функция доступна в Pro' })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Доступно в Pro' })).toBeInTheDocument());
     expect(screen.getByRole('link', { name: 'Оформить Pro' })).toHaveAttribute('href', '/pay');
   });
 

@@ -16,6 +16,7 @@ import { Avatar } from '../components/Avatar';
 import { Icon } from '../components/Icon';
 import { ActivityChart } from '../components/ActivityChart';
 import { PeriodControl } from '../components/PeriodControl';
+import { MobilePeriodPill } from '../components/MobilePeriodPill';
 import { buildChatCsv, csvFileSummary, downloadCsv } from '../lib/csv';
 import { Paywall } from '../components/Paywall';
 import { isPinned, readPins, togglePin } from '../lib/pins';
@@ -68,7 +69,7 @@ function RepliesPanel({ detail }: { detail: ChatDetail }) {
     { key: 'p', label: 'Собеседник' },
   ];
   return (
-    <Panel title="Время ответа" note="Обычно · без пауз дольше 4 часов">
+    <Panel title="Время ответа">
       <div className={styles.replyGrid}>
         {sides.map(({ key, label }) => {
           const r = detail.replies?.[key];
@@ -89,7 +90,6 @@ function RepliesPanel({ detail }: { detail: ChatDetail }) {
           );
         })}
       </div>
-      <p className={styles.footNote}>Считаем от последнего сообщения серии внутри каждого диалога. Обычное время — медиана ответов в пределах четырёх часов.</p>
     </Panel>
   );
 }
@@ -125,7 +125,7 @@ function OverviewTab({ detail }: { detail: ChatDetail }) {
         <div className={styles.heroMain}>
           <span className={styles.heroLabel}>Сообщений</span>
           <strong className={`${styles.heroValue} tnum`}>{fmt(total)}</strong>
-          <span className={styles.heroSub}>{fmt(detail.active_days ?? 0)} дней общения</span>
+          <span className={styles.heroSub}>Дней: {fmt(detail.active_days ?? 0)}</span>
         </div>
         <div className={styles.heroSides}>
           <div className={styles.sideStat}>
@@ -149,45 +149,43 @@ function OverviewTab({ detail }: { detail: ChatDetail }) {
       </section>
 
       {coverage.undetailed ? (
-        <p className={styles.infoNote}>
-          Часть сообщений без подробной истории: {fmt(coverage.undetailed)}. Показатели уточняются по мере накопления данных.
-        </p>
+        <p className={styles.infoNote}>Без деталей: {fmt(coverage.undetailed)}</p>
       ) : null}
 
       <ActivityChart days={series} title="Сообщения по дням" />
 
       <div className={styles.grid2}>
-        <Panel title="Что запомнилось">
+        <Panel title="Рекорды">
           <Rows
             rows={[
-              ['Самый активный день', records.day ? `${date(records.day)}: ${fmt(records.day_messages ?? 0)}` : 'Нет данных'],
-              ['Дней подряд', fmt(records.streak ?? 0)],
-              ['Твоя средняя длина', `${fmt(lengths.o?.mean ?? 0)} символов`],
-              ['Длина собеседника', `${fmt(lengths.p?.mean ?? 0)} символов`],
+              ['Активный день', records.day ? `${date(records.day)}: ${fmt(records.day_messages ?? 0)}` : 'Нет данных'],
+              ['Серия дней', fmt(records.streak ?? 0)],
+              ['Средняя длина — ты', `${fmt(lengths.o?.mean ?? 0)} символов`],
+              ['Средняя длина — собеседник', `${fmt(lengths.p?.mean ?? 0)} символов`],
             ]}
           />
         </Panel>
 
-        <Panel title="Медиа" note="По типам вложений">
+        <Panel title="Медиа">
           {media.length ? (
             <Rows
               rows={media.slice(0, 8).map((item) => [item.name || item.kind || 'Медиа', `${fmt(item.own ?? 0)} / ${fmt(item.peer ?? 0)}`])}
             />
           ) : (
-            <p className={styles.emptyPanel}>Вложений за период нет</p>
+            <p className={styles.emptyPanel}>Нет вложений</p>
           )}
         </Panel>
       </div>
 
       {detail.last ? (
         <p className={styles.lastRow}>
-          <span>{detail.last.side === 'o' ? 'Последним написал ты' : 'Последним написал собеседник'}</span>
-          <strong className="tnum">{mskDateTime(Number(detail.last.sent_at ?? 0))}</strong>
+          <span>Последнее сообщение</span>
+          <strong className="tnum">{detail.last.side === 'o' ? 'Ты' : 'Собеседник'} · {mskDateTime(Number(detail.last.sent_at ?? 0))}</strong>
         </p>
       ) : null}
 
       {detail.words?.length ? (
-        <Panel title="Частые слова" note="Без учёта стоп-слов">
+        <Panel title="Частые слова">
           <ul className={styles.wordCloud}>
             {detail.words.slice(0, 24).map((word) => (
               <li key={String(word.word)}>
@@ -201,7 +199,7 @@ function OverviewTab({ detail }: { detail: ChatDetail }) {
 
       {series.length ? (
         <details className={styles.details}>
-          <summary>Таблица по дням</summary>
+          <summary>По дням</summary>
           <div className={styles.tableWrap}>
             <table>
               <thead>
@@ -240,34 +238,30 @@ function ActivityTab({ detail, period }: { detail: ChatDetail; period: Period })
     <>
       <RepliesPanel detail={detail} />
       <div className={styles.grid2}>
-        <Panel title="По дням недели" note="Сообщения в каждый день недели">
+        <Panel title="По дням недели">
           <Bars values={weekdays} labels={WEEKDAYS} title="Активность по дням недели" />
         </Panel>
-        <Panel title="По часам" note="Московское время">
+        <Panel title="По часам (МСК)">
           <Bars values={hours} labels={Array.from({ length: 24 }, (_, i) => (i % 3 === 0 ? String(i) : ''))} title="Активность по часам" />
         </Panel>
       </div>
 
-      <Panel title="По сравнению с прошлым периодом" note="Равные интервалы до текущего времени">
+      <Panel title="Сравнение с прошлым периодом">
         {comparison.available ? (
           <Rows
             rows={[
               ['Раньше', fmt(comparison.previous ?? 0)],
               ['Сейчас', fmt(comparison.current ?? 0)],
-              ['Изменение', comparison.percent === null || comparison.percent === undefined ? 'База равна нулю' : `${(comparison.percent ?? 0) > 0 ? '+' : ''}${comparison.percent}%`],
+              ['Изменение', comparison.percent === null || comparison.percent === undefined ? '—' : `${(comparison.percent ?? 0) > 0 ? '+' : ''}${comparison.percent}%`],
             ]}
           />
         ) : (
-          <p className={styles.emptyPanel}>
-            {period === 'all' ? 'Выбери 7 или 30 дней для сравнения.' : 'Не хватает подробной истории за предыдущий период.'}
-          </p>
+          <p className={styles.emptyPanel}>Нет данных</p>
         )}
       </Panel>
 
       {detail.imported_messages ? (
-        <p className={styles.infoNote}>
-          Данные из экспорта могут быть неполными: в экспорте нет сведений об удалённых сообщениях и всех версиях правок.
-        </p>
+        <p className={styles.infoNote}>Импортировано: {fmt(detail.imported_messages)}</p>
       ) : null}
 
       <div className={styles.grid2}>
@@ -276,7 +270,7 @@ function ActivityTab({ detail, period }: { detail: ChatDetail; period: Period })
           const e = events[key] || {};
           const count = key === 'o' ? own : peer;
           return (
-            <Panel key={key} title={label} note="По дате отправки исходного сообщения">
+            <Panel key={key} title={label}>
               <Rows
                 rows={[
                   ['Удалено', `${fmt(e.deleted ?? 0)} · ${pct(Number(e.deleted ?? 0), count)}`],
@@ -287,11 +281,6 @@ function ActivityTab({ detail, period }: { detail: ChatDetail; period: Period })
             </Panel>
           );
         })}
-      </div>
-
-      <div className={styles.callout}>
-        <strong>Что означает удаление</strong>
-        <p>Telegram не сообщает, кто удалил сообщение. Удаление отображается по исходному автору сообщения; действие другого участника определить нельзя.</p>
       </div>
     </>
   );
@@ -366,7 +355,7 @@ export function ChatDetailPage() {
   const handleDownloadCsv = () => {
     if (!detail) return;
     downloadCsv(csvFileSummary(detail), buildChatCsv(detail, periodLabel(period)));
-    setNotice('CSV подготовлен к скачиванию');
+    setNotice('CSV скачан');
   };
 
   return (
@@ -439,7 +428,18 @@ export function ChatDetailPage() {
           ))}
         </div>
         <div className={styles.controls}>
-          <PeriodControl value={period} onChange={(value) => update({ period: value === '30' ? null : value })} />
+          <span className={styles.controlLabel}>Период</span>
+          <div className={styles.periodWrap}>
+            <PeriodControl value={period} onChange={(value) => update({ period: value === '30' ? null : value })} />
+          </div>
+          <div className={styles.mobilePeriod}>
+            <MobilePeriodPill
+              value={period}
+              onChange={(value) => update({ period: value === '30' ? null : value })}
+              ariaLabel="Период чата"
+            />
+          </div>
+          <span className={styles.controlLabel}>Автор</span>
           <div className={styles.sideControl} role="group" aria-label="Автор сообщений">
             {SIDE_OPTIONS.map((item) => (
               <button

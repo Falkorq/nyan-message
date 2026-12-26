@@ -92,15 +92,15 @@ describe('SettingsPage', () => {
       }
       return undefined;
     });
-    await waitFor(() => expect(screen.getByRole('switch', { name: /Получать уведомления/ })).toBeChecked());
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Уведомления' })).toBeChecked());
     expect(screen.getByRole('switch', { name: /Правки сообщений/ })).toBeChecked();
     expect(screen.getByRole('switch', { name: /Мои сообщения/ })).not.toBeChecked();
-    fireEvent.click(screen.getByRole('switch', { name: /Получать уведомления/ }));
-    await waitFor(() => expect(screen.getByRole('switch', { name: /Получать уведомления/ })).not.toBeChecked());
+    fireEvent.click(screen.getByRole('switch', { name: 'Уведомления' }));
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Уведомления' })).not.toBeChecked());
     const patches = calls.filter((call) => call.url.pathname === '/api/preferences' && call.init?.method === 'PATCH');
     expect(patches.length).toBe(1);
     expect(jsonBody(patches[0])).toEqual({ paused: true });
-    expect(screen.getByText(/Уведомления выключены; настройки сохранены/)).toBeInTheDocument();
+    expect(screen.getByText('Уведомления выключены')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('switch', { name: /Правки сообщений/ }));
     await waitFor(() => {
       const all = calls.filter((call) => call.url.pathname === '/api/preferences' && call.init?.method === 'PATCH');
@@ -121,7 +121,7 @@ describe('SettingsPage', () => {
     await waitFor(() => expect(screen.getByLabelText('Код из письма')).toBeInTheDocument());
     fireEvent.change(screen.getByLabelText('Код из письма'), { target: { value: '123456' } });
     fireEvent.click(screen.getByRole('button', { name: 'Подтвердить' }));
-    await waitFor(() => expect(screen.getByText(/Привязана почта: user@example.com/)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('Почта: user@example.com')).toBeInTheDocument());
     const startCall = calls.find((call) => call.url.pathname === '/api/auth/email/bind/start');
     expect(jsonBody(startCall)).toEqual({ email: 'user@example.com' });
     const verifyCall = calls.find((call) => call.url.pathname === '/api/auth/email/bind/verify');
@@ -169,10 +169,10 @@ describe('SettingsPage', () => {
       }
       return undefined;
     });
-    await waitFor(() => expect(screen.getByLabelText('Файл экспорта Telegram')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByLabelText('Файл экспорта')).toBeInTheDocument());
     await waitFor(() => expect(screen.getByLabelText('Аккаунт')).toHaveValue('1'));
     const file = new File(['{}'], 'chat.json', { type: 'application/json' });
-    fireEvent.change(screen.getByLabelText('Файл экспорта Telegram'), { target: { files: [file] } });
+    fireEvent.change(screen.getByLabelText('Файл экспорта'), { target: { files: [file] } });
     fireEvent.click(screen.getByRole('button', { name: 'Загрузить и проверить' }));
     await waitFor(() => expect(screen.getByText('Экспорт проверен')).toBeInTheDocument());
     expect(screen.getByText('Петя')).toBeInTheDocument();
@@ -194,7 +194,7 @@ describe('SettingsPage', () => {
       }
       return undefined;
     });
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Импорт доступен в Pro' })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Доступно в Pro' })).toBeInTheDocument());
     expect(screen.getByRole('link', { name: 'Оформить Pro' })).toHaveAttribute('href', '/pay');
   });
 
@@ -210,7 +210,7 @@ describe('SettingsPage', () => {
       }
       return undefined;
     });
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Базовая версия' })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Базовый тариф' })).toBeInTheDocument());
     expect(screen.getByRole('link', { name: 'Оформить Pro' })).toHaveAttribute('href', '/pay');
   });
 });

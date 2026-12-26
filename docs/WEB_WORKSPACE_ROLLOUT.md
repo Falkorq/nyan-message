@@ -100,6 +100,72 @@ Regression tests: `LoginPage.test.tsx` covers the bot flow through `RequireAuth`
 (2 `/api/auth/me` calls, no bounce) and email verify refresh. Build:
 `index-DIWV01wO.js` + `index-DXP8g-PG.css`, deployed to both `web_next` copies.
 
+## Design pass 2026-12-26 ~17:40 MSK — M3 Expressive language and less copy
+
+Feedback on the first web build: too dull/monochrome, no accent; tab pills looked
+alike and the eye did not know where to look; secondary/primary copy was treated
+the same, with explanatory paragraphs where the UI should be self-evident; and the
+new mobile web layout felt generic compared with the long-built M3 Expressive
+Mini App (the Mini App on `stats.nyaaa.moe` itself was **not** rewritten).
+
+Changes in `web/`:
+
+- Tokens switched to the lavender Material 3 Expressive palette used by the Mini App
+  (`#f6f1fb` surface, `#6549c8` primary, `#b04d78`/pink tertiary, `#141218` dark),
+  with larger M3 radii (12/18/24/28) and a soft accent glow behind the workspace.
+- Filled accent active states: navigation rail, mobile dock pill, primary tabs
+  (`viewTabs`, chat tabs, login tabs, settings/archive/cards segmented controls)
+  use primary fill; period control is now secondary (white pill with accent text);
+  chat detail `.sideControl` is tonal accent-soft with explicit «Период» / «Автор» labels.
+- Typography/hierarchy: large page titles (32px), large accent hero numbers and lead
+  KPI cell tinted accent-soft, accent-tinted first info card, larger chart/card titles.
+- Copy stripped to official/terse wording: removed explanatory subtitles, eyebrow
+  labels, footnotes, callouts, onboarding paragraphs, helper hints (`Наведи на график…`,
+  `По числу сообщений`, `Обычно · без пауз…`, `Что означает удаление`, etc.); empty
+  states reduced to `Нет данных` / `Нет записей`; error messages shortened.
+- Login page: accent gradient aside with only `Nyan message` + `Статистика переписки`,
+  no lead paragraph; compact legal links.
+- `ActivityChart`: no subtitle; readout only appears on hover; default title
+  `Сообщения по дням`; single-day values still render as dots.
+- `Paywall`: default title `Доступно в Pro`, secondary action `Тариф`, optional note.
+
+Verification: Vitest 84 tests OK, production build `index-DF4Zf5x_.js` +
+`index-DJahW8Oz.css`, Playwright matrix 11 viewport/theme cases × 13 screens OK
+(`tests/browser_web_workspace.py`, screenshots in `outputs/web-m3/`).
+`.gitattributes` added so `deploy/` and `docs/` stay LF on Windows checkouts.
+
+## Mobile parity pass 2026-12-26 ~18:00 MSK — phone layout is a copy of the M3 Mini App
+
+Feedback: on phones the web workspace must not merely follow Material 3 in spirit —
+it must be the same interface as the Mini App on `stats.nyaaa.moe` (which stays
+untouched). Added `web/src/styles/m3-mobile.css` (loaded after tokens/base) with the
+lavender HCT palette from `business_tools/web/m3-palettes.css`, M3 radii and
+component skins for `max-width: 639px`:
+
+- **Chats**: no brand top bar; 32px title + 48px dots menu; 52px outlined search
+  pill; full-width tonal «Архив переписки» button; filter chips «Все» /
+  «Закреплённые» + «65 чатов»; sort pill «Недавние» and period pill «7 дней»;
+  76px rounded chat cards with 48px primary-container avatars, 20px counts.
+- **Analytics**: 32px title; period pill + «Карточка» + dots; 3-column filled tab
+  pill; primary-container hero «Твоё общение» with 64px number, outlined progress
+  track and «Создать карточку ↘»; KPI strip hidden on phones as in the Mini App.
+- **Archive**: brand row with refresh; «Архив переписки» + subtitle; back row
+  «К чатам / Все твои аккаунты»; outlined search; 3-column pill «Все / Удалённые /
+  Изменённые»; rounded chat/entry cards.
+- **Settings**: brand row; 32px title; Pro card; 2-row pill nav (default panel is
+  now «Уведомления» like the Mini App); rounded cards; M3 switches (52×32).
+- **Chat detail**: pill tabs, period pill + author chips, primary-container hero,
+  rounded panels.
+- **Shell**: floating 64px pill dock (20px side insets, 3 items: Чаты / Аналитика /
+  Настройки) with primary-container active pill; brand row only on Archive,
+  Settings, Info and Cards (hidden on Chats, Analytics and chat detail, matching
+  the Mini App); refresh button in the brand row.
+- `tests/browser_web_workspace.py` now asserts the Mini App top-bar rule per screen.
+
+Verification: Vitest 84 tests OK, build `index-COTbMaJV.js` +
+`index-iprua16o.css`, Playwright matrix 11 viewport/theme cases × 13 screens OK
+(`outputs/web-m3-final/`), Python suite 853 tests OK (1 skipped).
+
 ## Owner follow-up / notes
 
 - **Telegram Login Widget**: add `web.nyaaa.moe` in BotFather (`/setdomain`) for `@nya_app` (and keep `stats.nyaaa.moe` if the widget was configured there). Until then the widget on `web.nyaaa.moe` may refuse the domain; bot one-tap login and Telegram link still work.

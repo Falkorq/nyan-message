@@ -1,0 +1,261 @@
+/*
+ * Material 3 Expressive mobile skin for web.nyaaa.moe.
+ * The palette, shapes and navigation mirror the Telegram Mini App on
+ * stats.nyaaa.moe (m3-palettes.css, lavender scheme) so the phone layout of the
+ * web workspace is the same interface, not an imitation.
+ */
+:root,
+:root[data-palette='lavender'][data-theme='light'] {
+  --m3-surface: #fdf7ff;
+  --m3-surface-lowest: #ffffff;
+  --m3-surface-low: #f8f2fa;
+  --m3-surface-container: #f2ecf4;
+  --m3-surface-high: #ece6ee;
+  --m3-surface-highest: #e6e0e9;
+  --m3-on-surface: #1d1b20;
+  --m3-on-surface-variant: #49454e;
+  --m3-outline: #7a757f;
+  --m3-outline-variant: #cac4cf;
+  --m3-primary: #65558f;
+  --m3-on-primary: #ffffff;
+  --m3-primary-container: #e9ddff;
+  --m3-on-primary-container: #4d3d75;
+  --m3-secondary: #625b71;
+  --m3-secondary-container: #e8def8;
+  --m3-on-secondary-container: #4a4458;
+  --m3-tertiary: #7e5260;
+  --m3-tertiary-container: #ffd9e3;
+  --m3-on-tertiary-container: #633b48;
+  --m3-surface-container-lowest: #ffffff;
+  --m3-surface-container-low: #f8f2fa;
+  --m3-surface-container: #f2ecf4;
+  --m3-surface-container-high: #ece6ee;
+  --m3-surface-container-highest: #e6e0e9;
+}
+
+:root[data-palette='lavender'][data-theme='dark'],
+:root[data-theme='dark'] {
+  --m3-surface: #141218;
+  --m3-surface-lowest: #0f0d13;
+  --m3-surface-low: #1d1b20;
+  --m3-surface-container: #211f24;
+  --m3-surface-high: #2b292f;
+  --m3-surface-highest: #36343a;
+  --m3-on-surface: #e6e0e9;
+  --m3-on-surface-variant: #cac4cf;
+  --m3-outline: #948f99;
+  --m3-outline-variant: #49454e;
+  --m3-primary: #cfbdfe;
+  --m3-on-primary: #36275d;
+  --m3-primary-container: #4d3d75;
+  --m3-on-primary-container: #e9ddff;
+  --m3-secondary: #cbc2db;
+  --m3-secondary-container: #4a4458;
+  --m3-on-secondary-container: #e8def8;
+  --m3-tertiary: #efb8c8;
+  --m3-tertiary-container: #633b48;
+  --m3-on-tertiary-container: #ffd9e3;
+  --m3-surface-container-lowest: #0f0d13;
+  --m3-surface-container-low: #1d1b20;
+  --m3-surface-container: #211f24;
+  --m3-surface-container-high: #2b292f;
+  --m3-surface-container-highest: #36343a;
+}
+
+.m3-more {
+  display: none;
+}
+
+@media (max-width: 639px) {
+  :root,
+  :root[data-theme='light'] {
+    --bg: var(--m3-surface);
+    --surface: var(--m3-surface-low);
+    --surface-2: var(--m3-surface-container);
+    --subtle: var(--m3-surface-container);
+    --subtle-2: var(--m3-surface-high);
+    --text: var(--m3-on-surface);
+    --text-2: var(--m3-on-surface-variant);
+    --muted: var(--m3-on-surface-variant);
+    --line: var(--m3-outline-variant);
+    --line-strong: var(--m3-outline);
+    --accent: var(--m3-primary);
+    --accent-ink: var(--m3-on-primary);
+    --accent-soft: var(--m3-primary-container);
+    --accent-soft-2: #d7c9f5;
+    --tertiary: var(--m3-tertiary);
+    --tertiary-soft: var(--m3-tertiary-container);
+    --shadow: 0 1px 2px rgba(29, 27, 32, 0.08), 0 8px 24px -12px rgba(40, 26, 80, 0.24);
+    --shadow-pop: 0 12px 32px -10px rgba(40, 26, 80, 0.28), 0 2px 8px rgba(29, 27, 32, 0.1);
+    --chart-own: var(--m3-primary);
+    --chart-peer: #b8a7de;
+    --chart-grid: var(--m3-outline-variant);
+    --chart-label: var(--m3-on-surface-variant);
+    --radius-xs: 14px;
+    --radius-sm: 20px;
+    --radius-md: 28px;
+    --radius-lg: 28px;
+    --topbar-h: 56px;
+    --dock-h: 64px;
+  }
+
+  :root[data-theme='dark'] {
+    --bg: var(--m3-surface);
+    --surface: var(--m3-surface-low);
+    --surface-2: var(--m3-surface-container);
+    --subtle: var(--m3-surface-container);
+    --subtle-2: var(--m3-surface-high);
+    --text: var(--m3-on-surface);
+    --text-2: var(--m3-on-surface-variant);
+    --muted: var(--m3-on-surface-variant);
+    --line: var(--m3-outline-variant);
+    --line-strong: var(--m3-outline);
+    --accent: var(--m3-primary);
+    --accent-ink: var(--m3-on-primary);
+    --accent-soft: var(--m3-primary-container);
+    --accent-soft-2: #5c4a8c;
+    --tertiary: var(--m3-tertiary);
+    --tertiary-soft: var(--m3-tertiary-container);
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 8px 24px -12px rgba(0, 0, 0, 0.65);
+    --shadow-pop: 0 12px 32px -10px rgba(0, 0, 0, 0.7), 0 2px 8px rgba(0, 0, 0, 0.45);
+    --chart-own: var(--m3-primary);
+    --chart-peer: #8f80b8;
+    --chart-grid: var(--m3-outline-variant);
+    --chart-label: var(--m3-on-surface-variant);
+  }
+
+  /* Keep the chosen accent palettes working on phones without leaving M3. */
+  :root[data-accent='ocean'] {
+    --accent: #39608f;
+    --accent-ink: #ffffff;
+    --accent-soft: #d3e4ff;
+    --accent-soft-2: #bfd6fa;
+    --chart-own: #39608f;
+    --chart-peer: #a9c7ee;
+  }
+
+  :root[data-theme='dark'][data-accent='ocean'] {
+    --accent: #a3c9fe;
+    --accent-ink: #00315b;
+    --accent-soft: #23415f;
+    --accent-soft-2: #31567b;
+    --chart-own: #a3c9fe;
+    --chart-peer: #6f8fb5;
+  }
+
+  :root[data-accent='graphite'] {
+    --accent: #4a4658;
+    --accent-ink: #ffffff;
+    --accent-soft: #e6e0ec;
+    --accent-soft-2: #d8d1e0;
+    --chart-own: #4a4658;
+    --chart-peer: #b6b0c2;
+  }
+
+  :root[data-theme='dark'][data-accent='graphite'] {
+    --accent: #d9d2e8;
+    --accent-ink: #1d1a25;
+    --accent-soft: #322e3b;
+    --accent-soft-2: #403b4c;
+    --chart-own: #d9d2e8;
+    --chart-peer: #90889e;
+  }
+
+  .m3-period-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    justify-content: center;
+    min-height: 44px;
+    padding: 0 14px;
+    border-radius: 999px;
+    background: var(--m3-primary-container);
+    color: var(--m3-on-primary-container);
+    font-size: 14px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .m3-period-pill[data-tone='secondary'] {
+    background: var(--m3-surface-container);
+    color: var(--m3-on-surface-variant);
+  }
+
+  .m3-period-pill select {
+    appearance: none;
+    -webkit-appearance: none;
+    border: 0;
+    padding: 0;
+    margin: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    outline: none;
+    cursor: pointer;
+  }
+
+  .m3-period-pill select option {
+    color: var(--m3-on-surface);
+    background: var(--m3-surface-lowest);
+  }
+
+  .m3-more {
+    display: block;
+    position: relative;
+    flex: none;
+    margin-left: auto;
+  }
+
+  .m3-more > summary {
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    color: var(--m3-on-surface);
+    cursor: pointer;
+    list-style: none;
+  }
+
+  .m3-more > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .m3-more > summary:hover,
+  .m3-more[open] > summary {
+    background: var(--m3-surface-container-high);
+  }
+
+  .m3-more-menu {
+    position: absolute;
+    right: 0;
+    top: 52px;
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 220px;
+    padding: 8px;
+    border-radius: 20px;
+    background: var(--m3-surface-high);
+    box-shadow: var(--shadow-pop);
+  }
+
+  .m3-more-menu a,
+  .m3-more-menu button {
+    display: flex;
+    align-items: center;
+    min-height: 48px;
+    padding: 0 16px;
+    border-radius: 14px;
+    color: var(--m3-on-surface);
+    font-size: 15px;
+    font-weight: 600;
+    text-align: left;
+  }
+
+  .m3-more-menu a:hover,
+  .m3-more-menu button:hover {
+    background: var(--m3-surface-highest);
+  }
+}

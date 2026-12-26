@@ -24,7 +24,7 @@ export function LoginPage() {
   const { me, loading: authLoading, loginMethods, refresh } = useAuth();
   const methods = authLoading ? null : loginMethods;
   const [tab, setTab] = useState<'telegram' | 'email'>('telegram');
-  const [error, setError] = useState(params.get('login_error') ? 'Не удалось войти через Telegram. Попробуй ещё раз или войди через бота.' : '');
+  const [error, setError] = useState(params.get('login_error') ? 'Ошибка входа через Telegram' : '');
   const [busy, setBusy] = useState(false);
   const [botChallenge, setBotChallenge] = useState<{ token: string; bot_url: string } | null>(null);
   const [botStatus, setBotStatus] = useState('');
@@ -113,7 +113,7 @@ export function LoginPage() {
       const data = await apiFetch<{ token: string; bot_url?: string }>('/api/auth/telegram/start', { method: 'POST' });
       if (!data.bot_url) throw new Error('Имя бота не настроено на сервере (BOT_USERNAME).');
       setBotChallenge({ token: data.token, bot_url: data.bot_url });
-      setBotStatus('Открой бота и нажми «Подтвердить вход» — эта страница обновится сама.');
+      setBotStatus('Подтверди вход в боте.');
       window.open(data.bot_url, '_blank', 'noopener');
       schedulePoll(data.token);
     } catch (err) {
@@ -165,22 +165,9 @@ export function LoginPage() {
           <span>Nyan message</span>
         </div>
         <div className={styles.asideBody}>
-          <p className={styles.kicker}>Статистика переписок</p>
-          <p className={styles.hero}>
-            Твои чаты.
-            <br />
-            В одной спокойной сводке.
-          </p>
-          <p className={styles.asideText}>
-            Сообщения, ритм общения, правки и удаления — без лишнего шума и только для тебя.
-          </p>
-          <ul className={styles.asideList}>
-            <li><span className={styles.listDot} />Сводка по каждому собеседнику и периоду</li>
-            <li><span className={styles.listDot} />Архив переписки с историей правок</li>
-            <li><span className={styles.listDot} />Карточки итогов в PNG</li>
-          </ul>
+          <p className={styles.hero}>Nyan message</p>
+          <p className={styles.kicker}>Статистика переписки</p>
         </div>
-        <p className={styles.asideFoot}>Nyan message · статистика Telegram Business</p>
       </aside>
 
       <main className={styles.main}>
@@ -190,7 +177,6 @@ export function LoginPage() {
         </div>
         <div className={styles.card}>
           <h1>Вход</h1>
-          <p className={styles.lead}>Войди, чтобы открыть статистику и архив переписки в браузере.</p>
 
           {error ? (
             <p className={styles.alert} role="alert">{error}</p>
@@ -233,21 +219,17 @@ export function LoginPage() {
                 <div className={styles.challenge} role="status">
                   <p>{botStatus}</p>
                   <a href={botChallenge.bot_url} target="_blank" rel="noopener noreferrer" className={styles.textLink}>
-                    Открыть бота ещё раз <Icon name="external" size={14} />
+                    Открыть бота <Icon name="external" size={14} />
                   </a>
                 </div>
-              ) : (
-                <p className={styles.note}>
-                  Бот пришлёт кнопку подтверждения. Войти можно через Telegram-виджет выше или одноразовую ссылку.
-                </p>
-              )}
+              ) : null}
             </div>
           ) : (
             <div role="tabpanel" aria-label="Вход по почте" className={styles.panel}>
               {!methods ? (
-                <p className={styles.note}>Проверяем доступные способы входа…</p>
+                <p className={styles.note} role="status">Загрузка…</p>
               ) : !emailAvailable ? (
-                <p className={styles.note}>Вход по почте сейчас недоступен: отправка писем не настроена.</p>
+                <p className={styles.note}>Вход по почте недоступен</p>
               ) : !pendingEmail ? (
                 <form className={styles.form} onSubmit={startEmailLogin}>
                   <label htmlFor="login-email">Почта</label>
@@ -264,7 +246,6 @@ export function LoginPage() {
                   <button type="submit" className={styles.primaryButton} disabled={busy}>
                     Отправить код
                   </button>
-                  <p className={styles.note}>Пришлём шестизначный код. Он действует 10 минут.</p>
                 </form>
               ) : (
                 <form className={styles.form} onSubmit={verifyEmailLogin}>
@@ -279,11 +260,9 @@ export function LoginPage() {
                     placeholder="123456"
                     value={code}
                     onChange={(event) => setCode(event.target.value)}
-                    aria-describedby="login-code-hint"
                     autoFocus
                     required
                   />
-                  <span id="login-code-hint" className={styles.note}>6 цифр из письма</span>
                   <button type="submit" className={styles.primaryButton} disabled={busy}>
                     Подтвердить
                   </button>
@@ -295,11 +274,11 @@ export function LoginPage() {
             </div>
           )}
 
-          <p className={styles.footerNote}>
-            Продолжая, ты соглашаешься с <a href="https://nyaaa.moe/terms">условиями</a> и{' '}
-            <a href="https://nyaaa.moe/privacy">политикой данных</a>. Вернуться на{' '}
-            <a href="https://nyaaa.moe">главную</a>.
-          </p>
+          <nav className={styles.footerNote} aria-label="Документы">
+            <a href="https://nyaaa.moe/terms">Условия</a>
+            <a href="https://nyaaa.moe/privacy">Конфиденциальность</a>
+            <a href="https://nyaaa.moe">nyaaa.moe</a>
+          </nav>
         </div>
       </main>
     </div>

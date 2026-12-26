@@ -117,7 +117,7 @@ describe('Archive screens', () => {
   it('lists saved chats, searches by name and opens a chat scope', async () => {
     const { fetchMock } = renderArchive('/archive');
     await waitFor(() => expect(screen.getByText('Петя')).toBeInTheDocument());
-    expect(screen.getByRole('heading', { name: 'Архив' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Архив переписки' })).toBeInTheDocument();
     const first = archiveCalls(fetchMock)[0];
     expect(first.pathname).toBe('/api/archive');
     expect(first.searchParams.get('feed')).toBe('logical');
@@ -141,7 +141,7 @@ describe('Archive screens', () => {
     expect(screen.getByText('Секретное сообщение')).toBeInTheDocument();
     expect(screen.getByText('Текст не сохранился.')).toBeInTheDocument();
     expect(document.querySelectorAll('article[data-entry-id]').length).toBe(3);
-    fireEvent.click(screen.getByRole('button', { name: 'Удаления' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Удалённые' }));
     await waitFor(() => expect(screen.getByTestId('location').textContent).toContain('mode=deleted'));
     await waitFor(() => {
       expect(archiveCalls(fetchMock).some((url) => url.searchParams.get('mode') === 'deleted')).toBe(true);
@@ -158,7 +158,7 @@ describe('Archive screens', () => {
     await waitFor(() => {
       expect(archiveCalls(fetchMock).some((url) => url.searchParams.get('q') === 'zzz')).toBe(true);
     }, { timeout: 2000 });
-    await waitFor(() => expect(screen.getByText('По этому запросу ничего не найдено')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('Ничего не найдено')).toBeInTheDocument());
   });
 
   it('loads version history on demand and renders old versions', async () => {
@@ -180,7 +180,7 @@ describe('Archive screens', () => {
 
   it('shows paywall on pro_required', async () => {
     renderArchive('/archive', () => jsonResponse({ error: 'Нужен Pro', code: 'pro_required' }, 403));
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Эта функция доступна в Pro' })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Доступно в Pro' })).toBeInTheDocument());
     expect(screen.getByRole('link', { name: 'Оформить Pro' })).toHaveAttribute('href', '/pay');
   });
 });
